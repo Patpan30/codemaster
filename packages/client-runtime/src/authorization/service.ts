@@ -269,11 +269,10 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       const descriptor = yield* verifyDirectEndpoint(input);
       const socket =
         options.directWebSocketHeaders === true
-          ? yield* resolveDirectBearerWebSocketConnection({
+          ? resolveDirectBearerWebSocketConnection({
               wsBaseUrl: input.wsBaseUrl,
               bearerToken: input.bearerToken,
               clientMetadata: presentation.metadata,
-              connectionMethod: input.connectionMethod,
             })
           : {
               socketUrl: yield* resolveRemoteWebSocketConnectionUrl({
@@ -281,7 +280,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                 httpBaseUrl: input.httpBaseUrl,
                 bearerToken: input.bearerToken,
                 clientMetadata: presentation.metadata,
-                connectionMethod: input.connectionMethod,
               }).pipe(
                 Effect.mapError(mapRemoteEnvironmentError),
                 Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -323,7 +321,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
             ),
           ),
         clientMetadata: presentation.metadata,
-        connectionMethod: directEndpoint === undefined ? "relay" : "direct",
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
     },
@@ -663,7 +660,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                 ),
               ),
           clientMetadata: presentation.metadata,
-          connectionMethod: "direct",
         }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
       let credential = yield* directDpopToken(connection);
       let socket = yield* openSocket(credential);

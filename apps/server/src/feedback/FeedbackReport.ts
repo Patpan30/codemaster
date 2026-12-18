@@ -48,10 +48,7 @@ export const FeedbackReport = Schema.Struct({
   trace: Schema.NullOr(FeedbackTrace),
 });
 
-export const automaticFeedbackNote = (sent: boolean) =>
-  sent
-    ? "Queued metadata for delivery, including kind and subject. The report text (expected, actual, workaround), threadId, id and createdAt stayed local. No conversation was sent."
-    : "Saved locally. Nothing was sent.";
+export const AUTOMATIC_FEEDBACK_NOTE = "Saved locally. Nothing was sent.";
 
 /** The local report and delivery status for automatic feedback. */
 export const FeedbackSubmitResult = Schema.Struct({
@@ -89,10 +86,6 @@ export type FeedbackSource = "mcp" | "cli";
 export const MAX_REPORTS_PER_TURN = 3;
 // Reports from no turn, such as `t3 feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
-
-// One machine sends a problem (a subject and the failed call it follows) once in this long, so a
-// day's reports of a problem count machines. Repeats are kept here and not sent.
-export const REPEAT_REPORT_WINDOW_HOURS = 24;
 
 export class FeedbackLimitError extends Schema.TaggedError<FeedbackLimitError>()(
   "FeedbackLimitError",
