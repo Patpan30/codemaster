@@ -12775,7 +12775,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
           status: pending
             ? "waiting"
-            : command.feedbackStatus === "sent" || command.feedbackStatus === "saved"
+            : command.feedbackStatus === "sent"
               ? "completed"
               : "cancelled",
           title: "Feedback report",
@@ -12789,6 +12789,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { conversationTrace: command.conversationTrace }),
           feedbackStatus: command.feedbackStatus,
+          ...(command.localOnly === true ? { localOnly: true } : {}),
         },
       });
     },

@@ -4,6 +4,7 @@ import {
   feedbackCardPreview,
   feedbackConversationHint,
   feedbackPreviewFields,
+  feedbackCardCopy,
   feedbackRequestDisplay,
   feedbackRequestFailureMessage,
   type FeedbackRequestItem,
@@ -114,15 +115,12 @@ function PendingFeedbackRequest(props: {
     );
   };
 
+  const copy = feedbackCardCopy(props.item, m);
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="gap-1">
-        <Text className="font-t3-bold text-base text-foreground">
-          <T>Save this report on this machine?</T>
-        </Text>
-        <Text className="font-sans text-xs text-foreground-muted">
-          <T>This report stays on this machine. Nothing is saved unless you tap Save.</T>
-        </Text>
+        <Text className="font-t3-bold text-base text-foreground">{copy.question}</Text>
+        <Text className="font-sans text-xs text-foreground-muted">{copy.note}</Text>
       </View>
       {props.item.conversationTrace !== undefined ? (
         <View className="flex-row items-center gap-3">
@@ -148,19 +146,17 @@ function PendingFeedbackRequest(props: {
           {error}
         </Text>
       ) : !canAnswer ? (
-        <Text className="font-sans text-xs text-foreground-muted">
-          <T>Only someone who can run agents on this machine can save or discard it.</T>
-        </Text>
+        <Text className="font-sans text-xs text-foreground-muted">{copy.readOnly}</Text>
       ) : null}
       <Button
-        label={gt`Save`}
+        label={copy.confirm}
         tone="primary"
         fullWidth
         disabled={submitting || !canAnswer}
         onPress={() => void send("send")}
       />
       <Button
-        label={gt`Discard`}
+        label={copy.decline}
         tone="text"
         disabled={submitting || !canAnswer}
         onPress={() => void send("decline")}

@@ -44,9 +44,7 @@ export type AgentFeedbackPreview = typeof AgentFeedbackPreview.Type;
 
 export const AgentFeedbackRequestStatus = Schema.Literals([
   "pending",
-  // Answered before reports stayed local; kept so older cards still decode.
   "sent",
-  "saved",
   "declined",
   "cancelled",
 ]);

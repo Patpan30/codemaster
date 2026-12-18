@@ -59,7 +59,7 @@ export const FeedbackSubmitResult = Schema.Struct({
 });
 
 export const FEEDBACK_AWAITING_APPROVAL_NOTE =
-  "The user sees this report in a card and chooses there whether to save it on this machine and whether to include the conversation. Nothing is saved until they do, and nothing leaves the machine; you will not learn their choice. Do not wait for it or save it another way. Call again only if the user asks to change it; that shows a new card.";
+  "The user sees this report in a card and chooses there whether to keep it as a feedback report on this machine and whether to include the conversation. It never leaves the machine, and you will not learn their choice. Do not wait for it or save it another way. Call again only if the user asks to change it; that shows a new card.";
 
 /** What `t3_feedback` answers for a requested report: shown to the user, not yet saved. */
 export const FeedbackAwaitingApproval = Schema.Struct({

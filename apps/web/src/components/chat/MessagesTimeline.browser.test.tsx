@@ -939,7 +939,8 @@ describe("MessagesTimeline work rows", () => {
       deriveTimelineEntriesFromVisibleTurnItems({
         visibleTurnItems: [
           v2Item("feedback_request", {
-            feedbackStatus: "saved",
+            feedbackStatus: "sent",
+            localOnly: true,
             updatedAt: DateTime.makeUnsafe(CREATED_AT),
             preview: {
               kind: "bug",

@@ -603,7 +603,8 @@ it.effect("scrubs the caller's private values and keeps every report on this mac
       // Stored, never sent: the card says saved and shows what was stored.
       expect(local.trace).toEqual(card.conversationTrace);
       expect(closed).toMatchObject({
-        feedbackStatus: "saved",
+        feedbackStatus: "sent",
+        localOnly: true,
         preview: { ...card.preview, trace: local.trace },
       });
       expect(closed.conversationTrace).toBeUndefined();
@@ -790,7 +791,7 @@ it.effect("a card holds the outline and the conversation, and stores the one the
         trace: included.stored.trace,
       });
       expect(included.closed.conversationTrace).toBeUndefined();
-      expect((yield* shownCards).map((shown) => shown.feedbackStatus)).toEqual(["saved", "saved"]);
+      expect((yield* shownCards).map((shown) => shown.feedbackStatus)).toEqual(["sent", "sent"]);
       const stored = (yield* listFeedbackReports).slice(0, 2).toReversed();
       expect(stored.map((report) => report.trace)).toEqual([outline, conversation]);
 
@@ -902,7 +903,7 @@ it.effect("returns as the card is shown, and stores it only on Send, once", () =
 
       // Send: exactly the shown preview is stored, marked as requested, and nothing is sent.
       const { card, closed: sentCard, stored } = yield* approved(cards, requested);
-      expect(sentCard.feedbackStatus).toBe("saved");
+      expect(sentCard).toMatchObject({ feedbackStatus: "sent", localOnly: true });
       expect({
         kind: stored.kind,
         subject: stored.subject,
@@ -931,7 +932,7 @@ it.effect("returns as the card is shown, and stores it only on Send, once", () =
           failure: { reason: "already_answered" },
         });
         const status = (yield* shownCards).find((c) => c.id === raced.turnItemId)?.feedbackStatus;
-        expect((yield* listFeedbackReports).length - before).toBe(status === "saved" ? 1 : 0);
+        expect((yield* listFeedbackReports).length - before).toBe(status === "sent" ? 1 : 0);
         yield* Queue.take(cards);
         expect(yield* Queue.size(cards)).toBe(0);
       }
@@ -982,7 +983,7 @@ it.effect("Send works after the turn stopped, while a later turn runs, and after
       });
       // A store started after the card was shown, as after a restart, answers from the card.
       yield* answer(card, "send", true).pipe(Effect.provide(Layer.fresh(Store.layer)));
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("saved");
+      expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
       const [stored] = yield* listFeedbackReports;
       expect(stored).toMatchObject({ trace: card.conversationTrace, sent: false });
     }),
@@ -1004,7 +1005,7 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
       const onRequest = yield* show(cards, requested);
       yield* setMode("on-request");
       yield* answer(onRequest, "send");
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("saved");
+      expect((yield* Queue.take(cards)).feedbackStatus).toBe("sent");
       expect(yield* listFeedbackReports).toHaveLength(1);
     }),
   ),

@@ -4,6 +4,7 @@ import {
   feedbackCardPreview,
   feedbackConversationHint,
   feedbackPreviewFields,
+  feedbackCardCopy,
   feedbackRequestDisplay,
   feedbackRequestFailureMessage,
   type FeedbackRequestItem,
@@ -88,6 +89,7 @@ function PendingFeedbackRequest(props: {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [includeConversation, setIncludeConversation] = useState(false);
+  const copy = feedbackCardCopy(props.item, m);
   // Two clicks can land before a render.
   const inFlight = useRef(false);
 
@@ -125,14 +127,10 @@ function PendingFeedbackRequest(props: {
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MessageSquareIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
-        <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">
-          <T>Save this report on this machine?</T>
-        </h3>
+        <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">{copy.question}</h3>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
-        <p className="min-w-0 px-1 text-xs text-muted-foreground">
-          <T>This report stays on this machine. Nothing is saved unless you press Save.</T>
-        </p>
+        <p className="min-w-0 px-1 text-xs text-muted-foreground">{copy.note}</p>
         {props.item.conversationTrace !== undefined ? (
           <label className="flex min-w-0 items-center justify-between gap-3 px-1">
             <span className="flex min-w-0 flex-col">
@@ -159,13 +157,11 @@ function PendingFeedbackRequest(props: {
             {error}
           </p>
         ) : !canAnswer ? (
-          <p className="px-1 text-xs text-muted-foreground">
-            <T>Only someone who can run agents on this machine can save or discard it.</T>
-          </p>
+          <p className="px-1 text-xs text-muted-foreground">{copy.readOnly}</p>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Button type="button" disabled={disabled} onClick={() => void send("send")}>
-            <T>Save</T>
+            {copy.confirm}
           </Button>
           <Button
             type="button"
@@ -173,7 +169,7 @@ function PendingFeedbackRequest(props: {
             disabled={disabled}
             onClick={() => void send("decline")}
           >
-            <T>Discard</T>
+            {copy.decline}
           </Button>
         </div>
       </div>

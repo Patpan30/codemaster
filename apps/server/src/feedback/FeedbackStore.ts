@@ -110,6 +110,7 @@ const make = Effect.gen(function* () {
     card: Omit<FeedbackCard, "conversationTrace">,
     feedbackStatus: AgentFeedbackRequestStatus,
     conversationTrace?: AgentFeedbackTrace,
+    localOnly = true,
   ) =>
     threads
       .dispatch({
@@ -122,6 +123,7 @@ const make = Effect.gen(function* () {
         preview: card.preview,
         ...(conversationTrace === undefined ? {} : { conversationTrace }),
         feedbackStatus,
+        ...(localOnly ? { localOnly } : {}),
       })
       .pipe(Effect.mapError(storageError));
 
@@ -264,8 +266,11 @@ const make = Effect.gen(function* () {
       nodeId: item.nodeId,
     };
     // Settles the card with the trace it saved. Without one, it keeps only the outline.
-    const settle = (status: AgentFeedbackRequestStatus, trace = item.preview.trace) =>
-      record({ ...card, preview: { ...item.preview, trace } }, status);
+    const settle = (
+      status: AgentFeedbackRequestStatus,
+      trace = item.preview.trace,
+      localOnly = true,
+    ) => record({ ...card, preview: { ...item.preview, trace } }, status, undefined, localOnly);
     // One answer at a time, from the claim through settling the card, so no other answer can
     // settle it differently in between.
     yield* answering
@@ -276,9 +281,12 @@ const make = Effect.gen(function* () {
             WHERE turn_item_id = ${item.id} AND status = 'waiting'`;
           if (waiting === undefined) return yield* fail("already_answered");
           // Stored before its card was settled, by a crash or a failed record: settle it now.
-          const [stored] = yield* sql<{ readonly trace: string | null }>`
-            SELECT trace FROM agent_feedback WHERE id = ${card.reportId}`;
-          if (stored !== undefined) return yield* settle("saved", yield* decodeTrace(stored.trace));
+          const [stored] = yield* sql<{ readonly sent: number; readonly trace: string | null }>`
+            SELECT sent, trace FROM agent_feedback WHERE id = ${card.reportId}`;
+          if (stored !== undefined) {
+            // An older server delivered it before crashing: keep saying so.
+            return yield* settle("sent", yield* decodeTrace(stored.trace), stored.sent !== 1);
+          }
           if (input.answer === "decline") return yield* settle("declined");
 
           const trace =
@@ -302,7 +310,7 @@ const make = Effect.gen(function* () {
             yield* settle("cancelled");
             return yield* fail("feedback_off");
           }
-          yield* settle("saved", trace);
+          yield* settle("sent", trace);
         }),
       )
       .pipe(

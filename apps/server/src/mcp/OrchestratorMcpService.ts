@@ -1383,7 +1383,11 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
     case "secret_request":
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
     case "feedback_request":
-      return `Asked the user to approve saving a ${item.preview.kind} report about ${item.preview.subject}: ${item.feedbackStatus}.`;
+      return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject}: ${
+        item.feedbackStatus === "sent" && item.localOnly === true
+          ? "saved locally"
+          : item.feedbackStatus
+      }.`;
     case "handoff_request":
       return `Asked the user to move this thread${item.label === undefined ? "" : ` to ${item.label}`}: ${
         item.failure === undefined
