@@ -30,7 +30,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Switch } from "../ui/switch";
 import { WorkLogButton } from "./WorkLog";
 
-const TITLE = msg("Feedback for the T3 team");
+const TITLE = msg("Feedback report");
 
 export function FeedbackRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -126,12 +126,12 @@ function PendingFeedbackRequest(props: {
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MessageSquareIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
         <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">
-          <T>Send this report to the T3 team?</T>
+          <T>Save this report on this machine?</T>
         </h3>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
         <p className="min-w-0 px-1 text-xs text-muted-foreground">
-          <T>This is everything that leaves your machine. Nothing is sent unless you press Send.</T>
+          <T>This report stays on this machine. Nothing is saved unless you press Save.</T>
         </p>
         {props.item.conversationTrace !== undefined ? (
           <label className="flex min-w-0 items-center justify-between gap-3 px-1">
@@ -160,12 +160,12 @@ function PendingFeedbackRequest(props: {
           </p>
         ) : !canAnswer ? (
           <p className="px-1 text-xs text-muted-foreground">
-            <T>Only someone who can run agents on this machine can send or decline it.</T>
+            <T>Only someone who can run agents on this machine can save or discard it.</T>
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Button type="button" disabled={disabled} onClick={() => void send("send")}>
-            <T>Send</T>
+            <T>Save</T>
           </Button>
           <Button
             type="button"
@@ -173,7 +173,7 @@ function PendingFeedbackRequest(props: {
             disabled={disabled}
             onClick={() => void send("decline")}
           >
-            <T>Don't send</T>
+            <T>Discard</T>
           </Button>
         </div>
       </div>

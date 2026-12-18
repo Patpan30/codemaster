@@ -12775,10 +12775,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
           status: pending
             ? "waiting"
-            : command.feedbackStatus === "sent"
+            : command.feedbackStatus === "sent" || command.feedbackStatus === "saved"
               ? "completed"
               : "cancelled",
-          title: "Feedback for the T3 team",
+          title: "Feedback report",
           startedAt: existing?.startedAt ?? now,
           completedAt: pending ? null : now,
           updatedAt: now,

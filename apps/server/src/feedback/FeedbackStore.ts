@@ -71,7 +71,7 @@ export class FeedbackStore extends Context.Service<
     readonly showCard: (
       card: FeedbackCard,
     ) => Effect.Effect<void, FeedbackLimitError | FeedbackStorageError>;
-    /** Send stores what the card shows; either answer closes it, once. */
+    /** Send saves what the card shows; either answer closes it, once. */
     readonly answer: (
       input: AgentFeedbackAnswerInput,
     ) => Effect.Effect<void, AgentFeedbackRequestError>;
@@ -263,7 +263,7 @@ const make = Effect.gen(function* () {
       runId: item.runId,
       nodeId: item.nodeId,
     };
-    // Settles the card with the trace it sent. Without one, it keeps only the outline.
+    // Settles the card with the trace it saved. Without one, it keeps only the outline.
     const settle = (status: AgentFeedbackRequestStatus, trace = item.preview.trace) =>
       record({ ...card, preview: { ...item.preview, trace } }, status);
     // One answer at a time, from the claim through settling the card, so no other answer can
@@ -276,12 +276,9 @@ const make = Effect.gen(function* () {
             WHERE turn_item_id = ${item.id} AND status = 'waiting'`;
           if (waiting === undefined) return yield* fail("already_answered");
           // Stored before its card was settled, by a crash or a failed record: settle it now.
-          const [stored] = yield* sql<{ readonly sent: number; readonly trace: string | null }>`
-            SELECT sent, trace FROM agent_feedback WHERE id = ${card.reportId}`;
-          if (stored !== undefined) {
-            if (stored.sent !== 1) return yield* settle("cancelled");
-            return yield* settle("sent", yield* decodeTrace(stored.trace));
-          }
+          const [stored] = yield* sql<{ readonly trace: string | null }>`
+            SELECT trace FROM agent_feedback WHERE id = ${card.reportId}`;
+          if (stored !== undefined) return yield* settle("saved", yield* decodeTrace(stored.trace));
           if (input.answer === "decline") return yield* settle("declined");
 
           const trace =
@@ -305,8 +302,7 @@ const make = Effect.gen(function* () {
             yield* settle("cancelled");
             return yield* fail("feedback_off");
           }
-          // Reports stay on this machine, so the card says not sent.
-          yield* settle("cancelled");
+          yield* settle("saved", trace);
         }),
       )
       .pipe(

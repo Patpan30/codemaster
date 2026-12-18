@@ -20,6 +20,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -599,9 +600,12 @@ it.effect("scrubs the caller's private values and keeps every report on this mac
         source: "mcp",
         sent: false,
       });
-      // Stored, never sent: the card says so, and keeps only the outline.
+      // Stored, never sent: the card says saved and shows what was stored.
       expect(local.trace).toEqual(card.conversationTrace);
-      expect(closed).toMatchObject({ feedbackStatus: "cancelled", preview: card.preview });
+      expect(closed).toMatchObject({
+        feedbackStatus: "saved",
+        preview: { ...card.preview, trace: local.trace },
+      });
       expect(closed.conversationTrace).toBeUndefined();
 
       const unprompted = yield* feedback.submit(
@@ -654,7 +658,7 @@ it.effect("stores the code of the failed call a report follows", () =>
       yield* TestClock.adjust(ToolFailures.TOOL_FAILURE_REPORT_WINDOW_MS + 1);
       yield* feedback.submit(input, fromThread);
       // A report the user approves carries no code.
-      failures.note(threadId, "t3_thread_read", "invalid_request", 0);
+      failures.note(threadId, "t3_thread_read", "invalid_request", yield* Clock.currentTimeMillis);
       yield* approved(cards, requested);
       expect(yield* storedCodes).toEqual(["thread_not_found", null, null]);
     }),
@@ -676,14 +680,14 @@ it.effect(
           );
         // Only a thread can show the user a requested report to approve.
         expect(yield* refused({ userRequested: true }, { source: "cli" })).toBe(
-          "A report the user asks for is shown to them for approval in their thread, and this call has no active thread turn, so nothing was sent.",
+          "A report the user asks for is shown to them for approval in their thread, and this call has no active thread turn, so nothing was saved.",
         );
         yield* setMode("on-request");
         expect(yield* refused({}, fromThread)).toBe(
-          "Agent feedback is set to When I ask: send a report only when the user asks for one.",
+          "Agent feedback is set to When I ask: file a report only when the user asks for one.",
         );
         expect(yield* refused({}, { source: "cli" })).toBe(
-          "Agent feedback is set to When I ask: ask your agent in a thread to send it, so you can approve what is sent.",
+          "Agent feedback is set to When I ask: ask your agent in a thread to file it, so you can approve what is saved.",
         );
         yield* setMode("auto");
         yield* Effect.replicateEffect(feedback.submit(input, fromThread), 3, { discard: true });
@@ -700,13 +704,13 @@ it.effect(
           yield* Effect.replicateEffect(feedback.submit(input, fromThread), 3, { discard: true });
         }
         expect((yield* Effect.flip(feedback.submit(input, fromThread))).message).toBe(
-          "This turn already sent 3 agent feedback reports; nothing was sent.",
+          "This turn already saved 3 agent feedback reports; nothing was saved.",
         );
         // Outside a turn, such as `t3 feedback`, 10 an hour.
         const fromCli = { source: "cli" as const };
         yield* Effect.replicateEffect(feedback.submit(input, fromCli), 10, { discard: true });
         expect((yield* Effect.flip(feedback.submit(input, fromCli))).message).toBe(
-          "This machine already sent 10 agent feedback reports outside a turn in the last hour; nothing was sent.",
+          "This machine already saved 10 agent feedback reports outside a turn in the last hour; nothing was saved.",
         );
         yield* TestClock.adjust("1 hour");
         yield* feedback.submit(input, fromCli);
@@ -778,15 +782,15 @@ it.effect("a card holds the outline and the conversation, and stores the one the
       const withoutText = yield* Queue.take(cards);
       expect(withoutText.preview).toEqual(card.preview);
       expect(withoutText.conversationTrace).toBeUndefined();
-      // On: the conversation is stored, and the unsent card still keeps only the outline.
+      // On: the conversation is stored, and the card shows it.
       const included = yield* approved(cards, fiveTurns, true);
       expect(included.stored.trace).toEqual(included.card.conversationTrace);
-      expect(included.closed.preview).toEqual(included.card.preview);
+      expect(included.closed.preview).toEqual({
+        ...included.card.preview,
+        trace: included.stored.trace,
+      });
       expect(included.closed.conversationTrace).toBeUndefined();
-      expect((yield* shownCards).map((shown) => shown.feedbackStatus)).toEqual([
-        "cancelled",
-        "cancelled",
-      ]);
+      expect((yield* shownCards).map((shown) => shown.feedbackStatus)).toEqual(["saved", "saved"]);
       const stored = (yield* listFeedbackReports).slice(0, 2).toReversed();
       expect(stored.map((report) => report.trace)).toEqual([outline, conversation]);
 
@@ -898,7 +902,7 @@ it.effect("returns as the card is shown, and stores it only on Send, once", () =
 
       // Send: exactly the shown preview is stored, marked as requested, and nothing is sent.
       const { card, closed: sentCard, stored } = yield* approved(cards, requested);
-      expect(sentCard.feedbackStatus).toBe("cancelled");
+      expect(sentCard.feedbackStatus).toBe("saved");
       expect({
         kind: stored.kind,
         subject: stored.subject,
@@ -927,7 +931,7 @@ it.effect("returns as the card is shown, and stores it only on Send, once", () =
           failure: { reason: "already_answered" },
         });
         const status = (yield* shownCards).find((c) => c.id === raced.turnItemId)?.feedbackStatus;
-        expect((yield* listFeedbackReports).length - before).toBe(status === "cancelled" ? 1 : 0);
+        expect((yield* listFeedbackReports).length - before).toBe(status === "saved" ? 1 : 0);
         yield* Queue.take(cards);
         expect(yield* Queue.size(cards)).toBe(0);
       }
@@ -978,7 +982,7 @@ it.effect("Send works after the turn stopped, while a later turn runs, and after
       });
       // A store started after the card was shown, as after a restart, answers from the card.
       yield* answer(card, "send", true).pipe(Effect.provide(Layer.fresh(Store.layer)));
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("cancelled");
+      expect((yield* Queue.take(cards)).feedbackStatus).toBe("saved");
       const [stored] = yield* listFeedbackReports;
       expect(stored).toMatchObject({ trace: card.conversationTrace, sent: false });
     }),
@@ -1000,7 +1004,7 @@ it.effect("Send refuses while Off and closes the card; When I ask and Automatic 
       const onRequest = yield* show(cards, requested);
       yield* setMode("on-request");
       yield* answer(onRequest, "send");
-      expect((yield* Queue.take(cards)).feedbackStatus).toBe("cancelled");
+      expect((yield* Queue.take(cards)).feedbackStatus).toBe("saved");
       expect(yield* listFeedbackReports).toHaveLength(1);
     }),
   ),

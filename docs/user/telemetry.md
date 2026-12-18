@@ -1,6 +1,6 @@
 # Diagnostics and agent feedback
 
-T3 Code sends no product usage analytics. The only diagnostics that leave your machine are T3 Connect relay connection traces and, on mobile, the crash reports and traces you opt into. Prompts, responses, file contents, and credentials are never included.
+T3 Code sends no product usage analytics. The only diagnostics that leave your machine are T3 Connect relay connection traces and, on mobile, crash reports and connection traces (on by default; you can turn them off). Prompts, responses, file contents, and credentials are never included.
 
 ## Disable relay tracing
 
@@ -18,8 +18,8 @@ T3 Connect sends connection timings, request paths, environment/thread IDs, and 
 Optional tool for agents to record T3 Code bugs or missing capabilities. Reports are saved on your machine only and are never sent anywhere. Configure in **Settings → Labs → Agent feedback**:
 
 - **Off** (default): Feedback tools and `t3 feedback` are disabled.
-- **When I ask**: Agents file a report only when you ask, shown as an approval card; **Send** saves it locally and the card then reads **Not sent**.
-- **Automatic**: Agents also save minimal reports (problem kind + tool/command name only—no text or conversation) when they hit a T3 tool failure; enables `t3 feedback` (up to 10/hour).
+- **When I ask**: Agents file a report only when you ask, shown as an approval card; **Save** stores it locally and the card then reads **Saved on this machine**.
+- **Automatic**: Agents also save reports on their own when they hit a T3 tool failure, without a card. These keep the problem kind, tool or command name, error code, and the agent's scrubbed expected/actual/workaround text, but no conversation; enables `t3 feedback` (up to 10/hour).
 
 Approval cards show exactly what is saved (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving. Inspect reports with `t3 feedback list [--json]`.
 

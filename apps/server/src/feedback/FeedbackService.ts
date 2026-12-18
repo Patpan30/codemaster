@@ -40,7 +40,7 @@ export class FeedbackApprovalError extends Schema.TaggedError<FeedbackApprovalEr
   {},
 ) {
   override get message() {
-    return "A report the user asks for is shown to them for approval in their thread, and this call has no active thread turn, so nothing was sent.";
+    return "A report the user asks for is shown to them for approval in their thread, and this call has no active thread turn, so nothing was saved.";
   }
 }
 
@@ -54,7 +54,7 @@ export class FeedbackService extends Context.Service<
   {
     /**
      * Sends an unprompted report at once. A requested one is shown to the user in a card and
-     * returns at once; it is stored and sent only if they choose Send.
+     * returns at once; it is stored only if they choose Save.
      */
     readonly submit: (
       input: FeedbackInput,
