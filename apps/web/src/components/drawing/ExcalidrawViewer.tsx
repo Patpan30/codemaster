@@ -10,7 +10,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
-import { use, useRef, useState, type DragEvent, type SyntheticEvent } from "react";
+import { use, useLayoutEffect, useRef, useState, type DragEvent, type SyntheticEvent } from "react";
 
 import { FileSurfaceAction } from "~/components/files/fileSurfaceChrome";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -130,7 +130,8 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
   } | null>(null);
   const [view, setView] = useState<View>({ zoom: 1, selection: {}, anchor: null });
   const ownerWindow = useOwnerWindow();
-  const forwardingDrag = useRef(false);
+  const releaseDrag = useRef<(() => void) | null>(null);
+  const releaseSpace = useRef<(() => void) | null>(null);
   const shapes = drawingShapesForSelection(
     props.scene.elements,
     new Set(Object.keys(view.selection)),
@@ -194,28 +195,55 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
     event.dataTransfer.dropEffect = "none";
   };
   // Excalidraw follows a drag on this page's window, which a thread pop-out's pointer events never
-  // reach. It ignores a move whose target is not an element, so they go to this page's root.
-  const forwardDragFromPopout = () => {
-    if (ownerWindow === window || forwardingDrag.current) return;
-    forwardingDrag.current = true;
-    const forward = (event: PointerEvent) => {
-      document.documentElement.dispatchEvent(new PointerEvent(event.type, event));
-      if (event.type === "pointermove") return;
-      forwardingDrag.current = false;
+  // reach. It ignores a move whose target is not an element, so they go to this page's root. It
+  // never hears the pop-out's blur or a pointercancel, so those end the drag with a pointerup.
+  const forwardDragFromPopout = (down: PointerEvent) => {
+    if (ownerWindow === window || releaseDrag.current) return;
+    let last = down;
+    const end = (pointerUp: PointerEvent) => {
+      releaseDrag.current = null;
       for (const type of DRAG_EVENTS) ownerWindow.removeEventListener(type, forward);
+      ownerWindow.removeEventListener("blur", release);
+      document.documentElement.dispatchEvent(new PointerEvent("pointerup", pointerUp));
+    };
+    const release = () => end(last);
+    const forward = (event: PointerEvent) => {
+      if (event.pointerId !== down.pointerId) return;
+      if (event.type === "pointermove") {
+        last = event;
+        document.documentElement.dispatchEvent(new PointerEvent("pointermove", event));
+      } else end(event.type === "pointerup" ? event : last);
     };
     for (const type of DRAG_EVENTS) ownerWindow.addEventListener(type, forward);
+    ownerWindow.addEventListener("blur", release);
+    releaseDrag.current = release;
   };
   // Excalidraw ends a Space-drag on this page's document, which a pop-out's keys never reach either.
-  const forwardSpaceUpFromPopout = () => {
-    if (ownerWindow === window) return;
-    const forward = (event: KeyboardEvent) => {
-      if (event.key !== " ") return;
+  const holdSpaceInPopout = () => {
+    if (ownerWindow === window || releaseSpace.current) return;
+    const end = (keyUp: KeyboardEventInit) => {
+      releaseSpace.current = null;
       ownerWindow.removeEventListener("keyup", forward, true);
-      document.dispatchEvent(new KeyboardEvent("keyup", event));
+      ownerWindow.removeEventListener("blur", release);
+      document.dispatchEvent(new KeyboardEvent("keyup", keyUp));
+    };
+    const release = () => end({ key: " ", code: "Space" });
+    const forward = (event: KeyboardEvent) => {
+      if (event.key === " ") end(event);
     };
     ownerWindow.addEventListener("keyup", forward, true);
+    ownerWindow.addEventListener("blur", release);
+    releaseSpace.current = release;
   };
+  // A layout cleanup runs before Excalidraw's own unmount removes the listeners these releases reach.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a pop-out drag or Space hold must not outlive the canvas
+  useLayoutEffect(
+    () => () => {
+      releaseDrag.current?.();
+      releaseSpace.current?.();
+    },
+    [],
+  );
 
   return (
     <div
@@ -259,7 +287,7 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
         <div
           className="absolute inset-0"
           aria-keyshortcuts="Space"
-          onPointerDownCapture={forwardDragFromPopout}
+          onPointerDownCapture={(event) => forwardDragFromPopout(event.nativeEvent)}
           onKeyDownCapture={(event) => {
             const space =
               event.key === " " &&
@@ -268,7 +296,7 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
               !event.metaKey &&
               !event.altKey;
             if (space) {
-              if (!event.repeat) forwardSpaceUpFromPopout();
+              holdSpaceInPopout();
               return;
             }
             event.stopPropagation();
