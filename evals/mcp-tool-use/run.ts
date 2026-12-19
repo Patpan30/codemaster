@@ -70,7 +70,7 @@ import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
 import {
-  automaticFeedbackNote,
+  AUTOMATIC_FEEDBACK_NOTE,
   FEEDBACK_AWAITING_APPROVAL_NOTE,
   FeedbackInput,
   FeedbackNotRequestedError,
@@ -2616,8 +2616,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       threadId: "thread-1",
       createdAt: `${base.environment.date ?? "2026-01-01"}T12:00:00.000Z`,
       source: "mcp",
-      sent: true,
-      note: automaticFeedbackNote(true),
+      sent: false,
+      note: AUTOMATIC_FEEDBACK_NOTE,
     });
   }
   // The real tool refuses an incomplete layout, so a mock must not accept one.

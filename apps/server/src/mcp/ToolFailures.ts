@@ -1,6 +1,6 @@
 // The MCP result of a failed tool call keeps the failure's message and drops its code. So the
-// code travels beside the result: the handler leaves it in the call's cell for analytics, and the
-// latest one per thread and tool stays in memory for a feedback report to name.
+// code travels beside the result: the handler leaves it in the call's cell, and the latest one
+// per thread and tool stays in memory for a feedback report to name.
 import { OrchestratorMcpFailure, type ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -33,6 +33,39 @@ export const declaredFailureCode = (error: unknown) => {
   const tag = typeof error === "object" && error !== null && "_tag" in error ? error._tag : null;
   return typeof tag === "string" ? tag : undefined;
 };
+
+const ERROR_CODE_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+type Fields = Readonly<Record<string, unknown>>;
+const asFields = (value: unknown): Fields =>
+  typeof value === "object" && value !== null ? (value as Fields) : {};
+const stringField = (fields: Fields, key: string) =>
+  typeof fields[key] === "string" ? (fields[key] as string) : undefined;
+
+/**
+ * The closed failure code of a tool call, or undefined when it succeeded. `declared` is the code
+ * its handler failed with: the result of a declared failure carries only the message.
+ */
+export function failureCode(
+  result:
+    | { readonly isError?: boolean | undefined; readonly structuredContent?: unknown }
+    | undefined,
+  declared?: string,
+): string | undefined {
+  // Codes and tags are identifiers; anything else may be a message or a value.
+  const closed = (code: string | undefined, fallback: string) =>
+    code !== undefined && ERROR_CODE_SHAPE.test(code) ? code : fallback;
+  if (result === undefined) return closed(declared, "exception");
+  const content = asFields(result.structuredContent);
+  // Results built by hand carry a closed `code` or an error tag in their structured content; the
+  // MCP layer does not always set isError for them. The handler's own code is the more exact.
+  const code =
+    stringField(content, "code") ?? declared ?? stringField(asFields(content.error), "_tag");
+  if (result.isError === true || (content._tag !== undefined && code !== undefined)) {
+    return closed(code, "unknown");
+  }
+  return undefined;
+}
 
 /** How long after a tool failed a feedback report about that tool is taken to mean that failure. */
 export const TOOL_FAILURE_REPORT_WINDOW_MS = 10 * 60_000;
