@@ -1127,6 +1127,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const [savingKeys, setSavingKeys] = useState(false);
   const savingRef = useRef(false);
+  // A server without the capability drops a drawing comment as context it cannot read.
+  const dropsDrawingComments = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config !== null && config.environment.capabilities.drawingComments !== true,
+  );
   const attachmentBlockReason =
     (keys.length
       ? duplicateNames
@@ -1137,6 +1142,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !supportsQuestionAttachments &&
     (composerImages.length > 0 || composerFiles.length > 0)
       ? gt`Update this server to send files with question answers`
+      : null) ??
+    (composerDrawingComments.length > 0 && dropsDrawingComments
+      ? gt`Update this server to send drawing comments`
       : null) ??
     fileCapabilityBlockReason ??
     (supportsAttachmentUploads

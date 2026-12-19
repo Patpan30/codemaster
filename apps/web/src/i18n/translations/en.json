@@ -9322,6 +9322,7 @@
   "f375755981ab2e2b": "Resolve duplicate key names before sending.",
   "32137d14e14a2f21": "Secure or remove pending keys before sending.",
   "8178a60ae9696668": "Update this server to send files with question answers",
+  "ebc3949784fb2eef": "Update this server to send drawing comments",
   "ed9c6eb7c5321dcf": "Attach the interrupted file again or remove it",
   "9c1fd8d1616cfe23": "Attach the interrupted files again or remove them",
   "2221248c726b52db": "Select at least one model.",
