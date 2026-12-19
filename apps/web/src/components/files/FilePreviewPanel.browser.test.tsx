@@ -205,10 +205,11 @@ import FilePreviewPanel from "./FilePreviewPanel";
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown", "t3code.renderExcalidraw"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
+  localStorage.removeItem(keys[2]!);
   state.file = null;
   state.readError = null;
   state.fileRefresh.mockReset();
@@ -775,6 +776,62 @@ describe("workspace image previews", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
     await vi.waitFor(() => expect(image()).not.toBe(loaded));
+  });
+});
+
+describe("excalidraw drawings", () => {
+  const drawingFile = (contents: string, truncated = false) => {
+    state.file = {
+      relativePath: "docs/a.excalidraw",
+      contents,
+      byteLength: truncated ? 6_000_000 : contents.length,
+      truncated,
+    };
+    return (
+      <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
+        {filePreview("docs/a.excalidraw")}
+      </div>
+    );
+  };
+  const shownSource = () =>
+    [...document.querySelectorAll("*")]
+      .map((element) => element.shadowRoot?.textContent ?? "")
+      .join("");
+
+  it("shows a .excalidraw file as a drawing, and its JSON behind the source toggle", async () => {
+    using _settings = setup();
+    const contents = JSON.stringify({
+      type: "excalidraw",
+      elements: [{ id: "r1", type: "rectangle", x: 0, y: 0, width: 200, height: 100 }],
+    });
+    const canvas = () => screen.container.querySelector("[data-excalidraw-viewer] canvas");
+    await using screen = await render(drawingFile(contents));
+    // Loading Excalidraw is the slow part.
+    await vi.waitFor(() => expect(canvas()).not.toBeNull(), { timeout: 10_000 });
+    const loaded = canvas();
+
+    await screen.rerender(drawingFile(contents));
+    expect(canvas(), "an unchanged drawing was remounted").toBe(loaded);
+
+    await screen.getByRole("button", { name: "Show Excalidraw source" }).click();
+    await vi.waitFor(() => expect(shownSource()).toContain('"id":"r1"'));
+    expect(screen.container.querySelector("[data-excalidraw-viewer]")).toBeNull();
+  });
+
+  it("shows the source of a .excalidraw file it cannot draw, with a note saying why", async () => {
+    using _settings = setup();
+    await using screen = await render(drawingFile('{"type":"excalidraw","elements":[{"id":"r1",'));
+    await expect
+      .element(screen.getByText("This file is not a valid drawing. Showing its source."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(shownSource()).toContain('"elements":[{"id":"r1",'));
+
+    // A drawing over 1 MB arrives cut off at the panel's read limit.
+    await screen.rerender(drawingFile('{"type":"excalidraw","elements":[', true));
+    await expect
+      .element(screen.getByText("This drawing is too large to show. Showing its source."))
+      .toBeVisible();
+    expect(screen.container.querySelector("[data-excalidraw-viewer]")).toBeNull();
   });
 });
 

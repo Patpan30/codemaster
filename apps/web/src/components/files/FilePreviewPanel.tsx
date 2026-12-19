@@ -112,6 +112,7 @@ import { AttachmentFilePreview } from "./AttachmentFilePreview";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
+import { ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";
@@ -138,6 +139,7 @@ import {
   FileSurfaceAction,
   FileSurfaceFailure,
   FileSurfaceLoading,
+  FileSurfaceNotice,
 } from "./fileSurfaceChrome";
 import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
 import {
@@ -1442,12 +1444,16 @@ function RenderedMarkdownSurface({
 }
 
 function renderedToggleLabel(
-  mode: "markdown" | "mermaid" | "html" | "table",
+  mode: "markdown" | "mermaid" | "excalidraw" | "html" | "table",
   rendered: boolean,
   resolve: MessageResolver,
 ): string {
   if (mode === "mermaid")
     return rendered ? resolve(msg("Show Mermaid source")) : resolve(msg("Show rendered diagram"));
+  if (mode === "excalidraw")
+    return rendered
+      ? resolve(msg("Show Excalidraw source"))
+      : resolve(msg("Show rendered drawing"));
   if (mode === "markdown")
     return rendered ? resolve(msg("Show markdown source")) : resolve(msg("Show rendered markdown"));
   if (mode === "table") return rendered ? resolve(msg("Show source")) : resolve(msg("Show table"));
@@ -1628,6 +1634,12 @@ function FilePreviewPanelContent({
     true,
     Schema.Boolean,
   );
+  const isExcalidraw = previewPath !== null && /\.excalidraw$/i.test(previewPath);
+  const [renderExcalidrawPreferred, setRenderExcalidrawPreferred] = useLocalStorage(
+    "t3code.renderExcalidraw",
+    true,
+    Schema.Boolean,
+  );
   const tableDelimiter =
     previewPath && attachment === undefined ? filePreviewDelimiter({ name: previewPath }) : null;
   const revealHandled =
@@ -1636,17 +1648,22 @@ function FilePreviewPanelContent({
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
   const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
+  // Past 1 MB the panel holds only the start of the file, which is not a whole drawing.
+  const excalidrawRenderable = isExcalidraw && file.data?.truncated !== true;
+  const renderExcalidraw = excalidrawRenderable && renderExcalidrawPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
   const renderedMode = isMermaid
     ? ("mermaid" as const)
-    : isMarkdown
-      ? ("markdown" as const)
-      : tableDelimiter
-        ? ("table" as const)
-        : isHtml
-          ? ("html" as const)
-          : null;
+    : isExcalidraw
+      ? ("excalidraw" as const)
+      : isMarkdown
+        ? ("markdown" as const)
+        : tableDelimiter
+          ? ("table" as const)
+          : isHtml
+            ? ("html" as const)
+            : null;
   // Document and binary file previews render their own actions, including the rendered toggle.
   const rendersDocumentPreview =
     !isMedia && !renderBrowserFile && (isDocument || file.readError?.failure === "binary_file");
@@ -1656,13 +1673,15 @@ function FilePreviewPanelContent({
     renderedMode !== null &&
     // HTML keeps it: it swaps in the browser preview, which the document preview cannot.
     (isHtml || !rendersDocumentPreview) &&
-    (!isMarkdown || markdownRenderable);
+    (!isMarkdown || markdownRenderable) &&
+    (!isExcalidraw || excalidrawRenderable);
   const showsRawText =
     previewPath !== null &&
     !isMedia &&
     file.data !== null &&
     !(isMarkdown && renderMarkdown) &&
     !renderMermaid &&
+    !renderExcalidraw &&
     !(tableDelimiter && renderTable) &&
     !renderBrowserFile &&
     !isDocument;
@@ -1677,6 +1696,7 @@ function FilePreviewPanelContent({
     !isDocument &&
     !renderBrowserFile &&
     !renderMermaid &&
+    !renderExcalidraw &&
     !(isMarkdown && renderMarkdown) &&
     !(tableDelimiter && renderTable);
   const copyableContents =
@@ -1753,18 +1773,22 @@ function FilePreviewPanelContent({
   };
   const rendered = isMermaid
     ? renderMermaid
-    : isMarkdown
-      ? renderMarkdown
-      : tableDelimiter
-        ? renderTable
-        : renderBrowserFile;
+    : isExcalidraw
+      ? renderExcalidraw
+      : isMarkdown
+        ? renderMarkdown
+        : tableDelimiter
+          ? renderTable
+          : renderBrowserFile;
   const setRenderedPreferred = isMermaid
     ? setRenderMermaidPreferred
-    : isMarkdown
-      ? setRenderMarkdownPreferred
-      : tableDelimiter
-        ? setRenderTablePreferred
-        : setRenderBrowserFilePreferred;
+    : isExcalidraw
+      ? setRenderExcalidrawPreferred
+      : isMarkdown
+        ? setRenderMarkdownPreferred
+        : tableDelimiter
+          ? setRenderTablePreferred
+          : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -2038,6 +2062,11 @@ function FilePreviewPanelContent({
           )}`}
         </div>
       ) : null}
+      {isExcalidraw && !excalidrawRenderable && renderExcalidrawPreferred ? (
+        <FileSurfaceNotice>
+          {m(msg("This drawing is too large to show. Showing its source."))}
+        </FileSurfaceNotice>
+      ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
@@ -2193,6 +2222,13 @@ function FilePreviewPanelContent({
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
+            ) : renderExcalidraw ? (
+              <ExcalidrawFilePreview
+                text={file.data.contents}
+                relativePath={relativePath}
+                threadRef={threadRef}
+                environmentId={environmentId}
+              />
             ) : isMarkdown && renderMarkdown ? (
               <RenderedMarkdownSurface
                 key={relativePath}
