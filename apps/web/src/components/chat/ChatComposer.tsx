@@ -1143,7 +1143,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (composerImages.length > 0 || composerFiles.length > 0)
       ? gt`Update this server to send files with question answers`
       : null) ??
-    (composerDrawingComments.length > 0 && dropsDrawingComments
+    // An answer sends a drawing comment as text, which any server reads.
+    (!activePendingProgress && composerDrawingComments.length > 0 && dropsDrawingComments
       ? gt`Update this server to send drawing comments`
       : null) ??
     fileCapabilityBlockReason ??
