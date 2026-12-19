@@ -2099,7 +2099,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger(trigger);
-    if (contextIds.length === 0 && composerContextRecords.size === 0) return;
+    // A queued drawing has no record of its own, so deleting its comment's chip still lands here.
+    if (
+      contextIds.length === 0 &&
+      composerContextRecords.size === 0 &&
+      !activeEditingQueuedAttachments?.some(({ ownerContextIds }) => ownerContextIds?.length)
+    )
+      return;
     const referenced = new Set(contextIds);
     const retained = retainedContextPayloads;
 
