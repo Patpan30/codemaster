@@ -618,6 +618,10 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           <UnavailableUserMessageContextChip {...context} />
         ),
     },
+    {
+      kind: "drawing-comment",
+      render: (_record, context) => <UnavailableUserMessageContextChip {...context} />,
+    },
   ],
   fallback: (_kind, _record, context) => <UnavailableUserMessageContextChip {...context} />,
 });

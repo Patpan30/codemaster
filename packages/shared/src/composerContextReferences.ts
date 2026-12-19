@@ -499,6 +499,27 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
         `environmentId: ${record.environmentId}`,
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
+    case "drawing-comment": {
+      const drawing =
+        record.source.type === "file"
+          ? record.source.path
+          : record.drawingContextId
+            ? `attached file ref=${record.drawingContextId}`
+            : "unavailable";
+      const lines = [`drawing: ${drawing}`];
+      if (record.comment.trim()) lines.push(`comment: ${record.comment.trim()}`);
+      if (record.shapes.length > 0) {
+        lines.push(
+          "shapes:",
+          ...record.shapes.map(
+            (shape) =>
+              `- id=${shape.id} ${shape.type}${shape.text ? ` ${JSON.stringify(shape.text)}` : ""}`,
+          ),
+        );
+      }
+      if (record.screenshotContextId) lines.push(`screenshot: ref=${record.screenshotContextId}`);
+      return lines.join("\n");
+    }
   }
 }
 
@@ -657,13 +678,18 @@ export function reidentifyComposerContext(
       records: records.map((record) => ({
         ...record,
         contextId: ids.get(record.contextId)!,
-        ...(record.kind === "preview-annotation" &&
+        ...((record.kind === "preview-annotation" || record.kind === "drawing-comment") &&
         "screenshotContextId" in record &&
         record.screenshotContextId
           ? {
               screenshotContextId:
                 ids.get(record.screenshotContextId) ?? record.screenshotContextId,
             }
+          : {}),
+        ...(record.kind === "drawing-comment" &&
+        "drawingContextId" in record &&
+        record.drawingContextId
+          ? { drawingContextId: ids.get(record.drawingContextId) ?? record.drawingContextId }
           : {}),
       })),
     },
