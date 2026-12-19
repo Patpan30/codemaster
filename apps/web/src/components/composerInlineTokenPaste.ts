@@ -17,6 +17,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
+import { linkedAttachmentContextIds } from "~/lib/composerContextRecords";
 import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
@@ -51,13 +52,8 @@ export function readPastedComposerClipboard(
   );
   const records = new Map<string, ComposerContextRecord>();
   for (const record of [...(copied?.records ?? []), ...threads.records]) {
-    if (
-      record.kind === "preview-annotation" &&
-      !("payload" in record) &&
-      pastedIds.has(record.contextId) &&
-      record.screenshotContextId
-    ) {
-      pastedIds.add(record.screenshotContextId);
+    if (pastedIds.has(record.contextId)) {
+      for (const contextId of linkedAttachmentContextIds(record)) pastedIds.add(contextId);
     }
     records.set(record.contextId, record);
   }

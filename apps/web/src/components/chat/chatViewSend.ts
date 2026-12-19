@@ -417,6 +417,10 @@ export function restoreComposerDraft(
     draftTarget,
     withRestored(current?.previewAnnotations, snapshot.previewAnnotations, (entry) => entry.id),
   );
+  store.setDrawingComments(
+    draftTarget,
+    withRestored(current?.drawingComments, snapshot.drawingComments, (comment) => comment.id),
+  );
   store.setReviewComments(
     draftTarget,
     withRestored(current?.reviewComments, snapshot.reviewComments, (comment) => comment.id),

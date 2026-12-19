@@ -54,6 +54,7 @@ function queuedEditInput(
     composerMenuOpen: false,
     isComposerCollapsedMobile: false,
     composerPreviewAnnotations: [],
+    composerDrawingComments: [],
     composerReviewComments: [],
     composerThreadContexts: [],
     attachmentTargetKey: target,

@@ -102,6 +102,7 @@ import {
   stripInlineContextReferences,
 } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  type DrawingCommentDraft,
   previewAnnotationContextLabel,
   reviewCommentContextLabel,
   terminalContextReference,
@@ -1456,6 +1457,7 @@ export interface ComposerSendContents {
   readonly terminalContexts: ReadonlyArray<TerminalContextDraft>;
   readonly sendableTerminalContexts: ReadonlyArray<TerminalContextDraft>;
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+  readonly drawingComments: ReadonlyArray<DrawingCommentDraft>;
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
@@ -1487,6 +1489,7 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
     attachments: [...images, ...files],
     terminalContexts,
     previewAnnotations: [...contents.previewAnnotations],
+    drawingComments: [...contents.drawingComments],
     reviewComments: [...contents.reviewComments],
     threadContexts: [...contents.threadContexts],
     environmentContexts: [...contents.environmentContexts],

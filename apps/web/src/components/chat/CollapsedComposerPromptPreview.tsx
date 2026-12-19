@@ -14,6 +14,7 @@ import {
   MonitorIcon,
   MousePointerClickIcon,
   QuoteIcon,
+  ShapesIcon,
   TerminalIcon,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -41,6 +42,7 @@ const CONTEXT_REFERENCE_ICONS: Record<
   file: (label, theme) => <PierreEntryIcon pathValue={label} kind="file" theme={theme} />,
   terminal: () => <TerminalIcon />,
   "preview-annotation": () => <MousePointerClickIcon />,
+  "drawing-comment": () => <ShapesIcon />,
   "review-comment": () => <MessageCircleIcon />,
   thread: () => <MessagesSquareIcon />,
   environment: () => <MonitorIcon />,

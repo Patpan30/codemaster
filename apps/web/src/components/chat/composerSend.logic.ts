@@ -20,6 +20,7 @@ export function composerDraftContentChanged(
     !sameIds(before.files, after.files) ||
     before.terminalContexts !== after.terminalContexts ||
     before.previewAnnotations !== after.previewAnnotations ||
+    before.drawingComments !== after.drawingComments ||
     before.reviewComments !== after.reviewComments ||
     before.threadContexts !== after.threadContexts ||
     before.environmentContexts !== after.environmentContexts ||

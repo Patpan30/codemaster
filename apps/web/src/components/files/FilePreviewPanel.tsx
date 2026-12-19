@@ -2153,6 +2153,7 @@ function FilePreviewPanelContent({
               delimiter={renderTable ? tableDelimiter : null}
               markdownCwd={renderMarkdown ? cwd : null}
               drawing={renderExcalidraw}
+              composerDraftTarget={composerDraftTarget}
               copyContents={copyLargeText}
               preview={file.data?.contents ?? ""}
               sizeBytes={file.data?.byteLength ?? 0}
@@ -2227,7 +2228,7 @@ function FilePreviewPanelContent({
               <ExcalidrawFilePreview
                 text={file.data.contents}
                 relativePath={relativePath}
-                threadRef={threadRef}
+                composerDraftTarget={composerDraftTarget}
                 environmentId={environmentId}
               />
             ) : isMarkdown && renderMarkdown ? (
@@ -2442,6 +2443,7 @@ export function WorkspaceLargeTextPreview(props: {
   markdownCwd: string | null;
   /** Draws the file as an Excalidraw drawing once its whole text arrives. */
   drawing: boolean;
+  composerDraftTarget: ScopedThreadRef | DraftId;
   copyContents: RefObject<(() => Promise<string>) | null>;
   /** The first megabyte already read, shown until the whole file arrives. */
   preview: string;
@@ -2510,6 +2512,7 @@ export function WorkspaceLargeTextPreview(props: {
       markdownCwd={props.markdownCwd}
       drawing={props.drawing}
       threadRef={props.threadRef}
+      composerDraftTarget={props.composerDraftTarget}
       isLocalFile={isLocalFile}
       workspaceMutationId={assetRevision}
       copyContents={props.copyContents}

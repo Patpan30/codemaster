@@ -240,6 +240,9 @@ import {
 import {
   attachmentContextRecord,
   copyableAttachmentContextRecord,
+  drawingCommentContextId,
+  drawingCommentContextRecord,
+  type DrawingCommentDraft,
   previewAnnotationContextId,
   previewAnnotationContextRecord,
   reviewCommentContextId,
@@ -475,6 +478,7 @@ export interface ChatComposerHandle {
     files: ComposerFileAttachment[];
     terminalContexts: TerminalContextDraft[];
     previewAnnotations: PreviewAnnotationPayload[];
+    drawingComments: DrawingCommentDraft[];
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
     environmentContexts: EnvironmentContextRecord[];
@@ -950,8 +954,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerVideos = composerFiles.filter((file) =>
     isPreviewableComposerVideo(file, environmentId),
   );
+  const composerDrawingComments = composerDraft.drawingComments;
+  // A drawing comment's attached drawing shows as its chip, like an annotation's screenshot.
   const composerOtherFiles = composerOtherFilesForPresentation(
-    composerFiles,
+    composerFiles.filter((file) => !composerDrawingComments.some(({ id }) => id === file.id)),
     environmentId,
     inlineFileIdSet,
   );
@@ -1067,6 +1073,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     terminalContexts: composerTerminalContexts,
     reviewComments: composerReviewComments,
     previewAnnotations: composerPreviewAnnotations,
+    drawingComments: composerDrawingComments,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
     images: composerImages,
@@ -1161,6 +1168,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const removeComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.removePreviewAnnotation,
+  );
+  const removeComposerDraftDrawingComment = useComposerDraftStore(
+    (store) => store.removeDrawingComment,
   );
   const removeComposerDraftReviewComment = useComposerDraftStore(
     (store) => store.removeReviewComment,
@@ -1488,6 +1498,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     terminalContexts: composerTerminalContexts,
     elementContextCount:
       composerPreviewAnnotations.length +
+      composerDrawingComments.length +
       composerReviewComments.length +
       composerThreadContexts.length +
       composerEnvironmentContexts.length,
@@ -1507,6 +1518,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerDraft.persistedAttachments.length === 0 &&
     composerTerminalContexts.length === 0 &&
     composerPreviewAnnotations.length === 0 &&
+    composerDrawingComments.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const {
@@ -1679,6 +1691,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const addComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.addPreviewAnnotation,
   );
+  const addComposerDraftDrawingComment = useComposerDraftStore((store) => store.addDrawingComment);
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
   const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
@@ -1698,6 +1711,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         wanted.add(toKindScopedComposerContextId("image", annotation.id));
       }
     }
+    for (const comment of composerDrawingComments) {
+      if (
+        wanted.has(drawingCommentContextId(comment.id)) &&
+        composerFiles.some((file) => file.id === comment.id)
+      ) {
+        wanted.add(toKindScopedComposerContextId("file", comment.id));
+      }
+    }
     const records: ComposerContextRecord[] = [
       ...composerTerminalContexts
         .filter((c) => wanted.has(terminalContextReference(c).contextId))
@@ -1713,6 +1734,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           previewAnnotationContextRecord(annotation, {
             screenshotContextId: composerImages.some((image) => image.id === annotation.id)
               ? annotation.id
+              : undefined,
+          }),
+        ),
+      ...composerDrawingComments
+        .filter((comment) => wanted.has(drawingCommentContextId(comment.id)))
+        .map((comment) =>
+          drawingCommentContextRecord(comment, {
+            drawingContextId: composerFiles.some((file) => file.id === comment.id)
+              ? comment.id
               : undefined,
           }),
         ),
@@ -1837,6 +1867,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const providerInputSignature = (promptValue: string) =>
     [
       composerPreviewAnnotations,
+      composerDrawingComments,
       composerReviewComments,
       composerTerminalContexts,
       promptValue,
@@ -2153,6 +2184,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       fromHistory,
       images: composerImages,
       previewAnnotations: composerPreviewAnnotations,
+      drawingComments: composerDrawingComments,
       retained: retainedContextPayloads,
     });
     for (const annotationId of attachmentChanges.annotationIdsToRemove) {
@@ -2161,6 +2193,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     for (const restored of attachmentChanges.annotationsToRestore) {
       if (restored.image) addComposerDraftImages(attachmentDraftTarget, [restored.image]);
       addComposerDraftPreviewAnnotation(composerDraftTarget, restored.annotation, {
+        appendReference: false,
+      });
+    }
+    for (const commentId of attachmentChanges.drawingCommentIdsToRemove) {
+      removeComposerDraftDrawingComment(composerDraftTarget, commentId);
+    }
+    for (const restored of attachmentChanges.drawingCommentsToRestore) {
+      if (restored.file) {
+        addComposerDraftFiles(attachmentDraftTarget, [restored.file], { allowDuplicates: true });
+      }
+      addComposerDraftDrawingComment(composerDraftTarget, restored.comment, {
         appendReference: false,
       });
     }
@@ -2936,6 +2979,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       files: latestDraft.files,
                       terminalContexts: latestDraft.terminalContexts,
                       previewAnnotations: latestDraft.previewAnnotations,
+                      drawingComments: latestDraft.drawingComments,
                       reviewComments: latestDraft.reviewComments,
                       threadContexts: latestDraft.threadContexts,
                       environmentContexts: latestDraft.environmentContexts,
@@ -3190,6 +3234,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerFilesRef.current.length === 0 &&
       composerTerminalContextsRef.current.length === 0 &&
       composerPreviewAnnotations.length === 0 &&
+      composerDrawingComments.length === 0 &&
       composerReviewComments.length === 0 &&
       composerEditorRef.current?.isCaretOnVisualEdge(edge) === true,
   );
@@ -3273,6 +3318,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerMenuOpen,
     isComposerCollapsedMobile,
     composerPreviewAnnotations,
+    composerDrawingComments,
     composerReviewComments,
     composerThreadContexts,
     attachmentTargetKey,
@@ -3395,6 +3441,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerImages.length + composerFiles.length + allPreparingComposerImages.length === 0 &&
     composerSendState.sendableTerminalContexts.length === 0 &&
     composerPreviewAnnotations.length === 0 &&
+    composerDrawingComments.length === 0 &&
     composerReviewComments.length === 0 &&
     composerThreadContexts.length === 0 &&
     composerEnvironmentContexts.length === 0;
@@ -4642,6 +4689,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         files: composerFilesRef.current,
         terminalContexts: composerTerminalContextsRef.current,
         previewAnnotations: composerPreviewAnnotations,
+        drawingComments: composerDrawingComments,
         reviewComments: composerReviewComments,
         threadContexts: composerThreadContexts,
         environmentContexts: composerEnvironmentContexts,
@@ -4681,6 +4729,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 message: validationMessage,
                 inputs: [
                   composerPreviewAnnotations,
+                  composerDrawingComments,
                   composerReviewComments,
                   composerTerminalContexts,
                   promptRef.current,
@@ -4720,6 +4769,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerFilesRef,
       composerTerminalContextsRef,
       composerPreviewAnnotations,
+      composerDrawingComments,
       composerReviewComments,
       composerThreadContexts,
       composerEnvironmentContexts,

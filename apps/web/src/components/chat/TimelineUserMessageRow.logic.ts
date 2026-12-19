@@ -25,6 +25,21 @@ export function loneImageFrameSize(natural: { width: number; height: number }) {
   return { width, height };
 }
 
+/** Drawings sent for a drawing comment show as its chip, not as file cards. */
+export function drawingCommentAttachmentIds(
+  records: ReadonlyArray<ComposerContextRecord>,
+  recordsById: ReadonlyMap<string, ComposerContextRecord>,
+): ReadonlySet<string> {
+  return new Set(
+    records.flatMap((candidate) => {
+      const record = asKnownContextRecord(candidate);
+      if (record?.kind !== "drawing-comment" || !record.drawingContextId) return [];
+      const drawing = asKnownContextRecord(recordsById.get(record.drawingContextId));
+      return drawing?.kind === "file" ? [drawing.attachmentId] : [];
+    }),
+  );
+}
+
 /** An annotation owns only the screenshot its record names; messages from before structured context matched by file name. */
 export function resolvePreviewAnnotationImage(input: {
   record: Extract<KnownComposerContextRecord, { kind: "preview-annotation" }>;

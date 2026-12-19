@@ -990,6 +990,7 @@ describe("snapshotComposerSend", () => {
     terminalContexts: [],
     sendableTerminalContexts: [],
     previewAnnotations: [],
+    drawingComments: [],
     reviewComments: [],
     threadContexts: [],
     environmentContexts: [],

@@ -4,6 +4,8 @@ import type { FileOptions } from "@pierre/diffs/react";
 import { useGT } from "gt-react";
 import { lazy, Suspense, useImperativeHandle, type RefObject } from "react";
 
+import type { DraftId } from "~/composerDraftStore";
+
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { DrawingLoading, ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
@@ -30,6 +32,7 @@ export default function LargeFilePreview(props: {
   /** Draws the file as an Excalidraw drawing once its whole text arrives. */
   readonly drawing: boolean;
   readonly threadRef: ScopedThreadRef;
+  readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly workspaceMutationId: string | null;
   readonly copyContents: RefObject<(() => Promise<string>) | null>;
   readonly onRetry: () => void;
@@ -69,7 +72,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
           <ExcalidrawFilePreview
             text={file.text}
             relativePath={props.name}
-            threadRef={props.threadRef}
+            composerDraftTarget={props.composerDraftTarget}
             environmentId={props.threadRef.environmentId}
           />
         ) : (

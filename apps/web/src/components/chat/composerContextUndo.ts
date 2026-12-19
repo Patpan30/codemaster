@@ -8,7 +8,12 @@ import type {
 import { useEffect, useState } from "react";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
-import { fileContextReference, previewAnnotationContextId } from "../../lib/composerContextRecords";
+import {
+  drawingCommentContextId,
+  type DrawingCommentDraft,
+  fileContextReference,
+  previewAnnotationContextId,
+} from "../../lib/composerContextRecords";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import {
@@ -22,6 +27,11 @@ interface RetainedPreviewAnnotation {
   image: ComposerImageAttachment | undefined;
 }
 
+interface RetainedDrawingComment {
+  comment: DrawingCommentDraft;
+  file: ComposerFileAttachment | undefined;
+}
+
 export interface QueuedAttachmentContextBinding {
   readonly attachment: ChatAttachment;
   readonly contextIds: ReadonlyArray<ComposerContextId>;
@@ -30,6 +40,7 @@ export interface QueuedAttachmentContextBinding {
 export interface RetainedAttachmentContextPayloads {
   files: Map<string, ComposerFileAttachment>;
   previewAnnotations: Map<string, RetainedPreviewAnnotation>;
+  drawingComments: Map<string, RetainedDrawingComment>;
   /** Queued images brought back because their chip reappeared. */
   restoredQueuedImageIds: Set<string>;
 }
@@ -49,6 +60,7 @@ function createRetainedContextPayloads(): RetainedContextPayloads {
     environments: new Map(),
     files: new Map(),
     previewAnnotations: new Map(),
+    drawingComments: new Map(),
     restoredQueuedImageIds: new Set(),
   };
 }
@@ -92,6 +104,7 @@ export function reconcileAttachmentContextReferences(input: {
   fromHistory?: boolean;
   images: ReadonlyArray<ComposerImageAttachment>;
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+  drawingComments: ReadonlyArray<DrawingCommentDraft>;
   retained: RetainedAttachmentContextPayloads;
 }): {
   filesToRemove: string[];
@@ -100,12 +113,17 @@ export function reconcileAttachmentContextReferences(input: {
   queuedAttachmentsToRestore: ChatAttachment[];
   annotationIdsToRemove: string[];
   annotationsToRestore: RetainedPreviewAnnotation[];
+  drawingCommentIdsToRemove: string[];
+  drawingCommentsToRestore: RetainedDrawingComment[];
 } {
   const liveFileContextIds = new Set<string>(
     input.files.map((file) => fileContextReference(file).contextId),
   );
+  // A drawing comment's drawing has no chip of its own; it goes and returns with the comment.
+  const drawingFileIds = new Set(input.drawingComments.map((comment) => comment.id));
   const filesToRemove: string[] = [];
   for (const file of input.files) {
+    if (drawingFileIds.has(file.id)) continue;
     const contextId = fileContextReference(file).contextId;
     if (input.referencedContextIds.has(contextId)) continue;
     input.retained.files.set(contextId, file);
@@ -154,6 +172,23 @@ export function reconcileAttachmentContextReferences(input: {
     return retained ? [retained] : [];
   });
 
+  const filesById = new Map(input.files.map((file) => [file.id, file]));
+  const liveDrawingContextIds = new Set<string>(
+    input.drawingComments.map((comment) => drawingCommentContextId(comment.id)),
+  );
+  const drawingCommentIdsToRemove: string[] = [];
+  for (const comment of input.drawingComments) {
+    const contextId = drawingCommentContextId(comment.id);
+    if (input.referencedContextIds.has(contextId)) continue;
+    input.retained.drawingComments.set(contextId, { comment, file: filesById.get(comment.id) });
+    drawingCommentIdsToRemove.push(comment.id);
+  }
+  const drawingCommentsToRestore = [...input.referencedContextIds].flatMap((contextId) => {
+    if (liveDrawingContextIds.has(contextId)) return [];
+    const retained = input.retained.drawingComments.get(contextId);
+    return retained ? [retained] : [];
+  });
+
   return {
     filesToRemove,
     filesToRestore,
@@ -161,5 +196,7 @@ export function reconcileAttachmentContextReferences(input: {
     queuedAttachmentsToRestore,
     annotationIdsToRemove,
     annotationsToRestore,
+    drawingCommentIdsToRemove,
+    drawingCommentsToRestore,
   };
 }

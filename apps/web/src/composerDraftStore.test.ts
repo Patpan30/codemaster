@@ -68,6 +68,7 @@ import {
   checkoutPullRequestUrlToLink,
   clearComposerDraftsEnvironment,
   composerTargetKey,
+  composerDraftHasUserContent,
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
   markPromotedDraftThreadByRef,
@@ -85,7 +86,11 @@ import {
 } from "./composerDraftStore";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import { insertInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
+import {
+  buildMessageContext,
+  type DrawingCommentDraft,
+  terminalContextReference,
+} from "./lib/composerContextRecords";
 import {
   environmentContextRecord,
   threadContextRecord,
@@ -862,6 +867,7 @@ describe("composerDraftStore environment contexts", () => {
         terminalContexts: [],
         reviewComments: [],
         previewAnnotations: [],
+        drawingComments: [],
         environmentContexts: restored?.environmentContexts ?? [],
       })?.records,
     ).toEqual([
@@ -2026,6 +2032,75 @@ describe("composerDraftStore inline context references", () => {
     );
     store.removeReviewComment(threadRef, "rc-1");
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("```ts\nconst x = 1;\n```");
+  });
+});
+
+describe("composerDraftStore drawing comments", () => {
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("thread-drawing"));
+  const comment: DrawingCommentDraft = {
+    id: "d1",
+    source: { type: "file", path: "docs/a.excalidraw" },
+    title: "a.excalidraw",
+    comment: "Split this",
+    shapes: [{ id: "r1", type: "rectangle", text: "Server" }],
+  };
+  const drawingLink =
+    "[a.excalidraw · 1 shape](t3-context://v1/drawing-comment/drawing-comment_d1)";
+  const draftOf = (ref: ScopedThreadRef) => draftFor(ref.threadId, TEST_ENVIRONMENT_ID);
+
+  beforeEach(resetComposerDraftStore);
+
+  it("adds a drawing comment with its link and removes both", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "look");
+    store.addDrawingComment(threadRef, comment);
+    expect(draftOf(threadRef)).toMatchObject({
+      prompt: `look ${drawingLink} `,
+      drawingComments: [comment],
+    });
+    store.removeDrawingComment(threadRef, "d1");
+    expect(draftOf(threadRef)).toMatchObject({ prompt: "look", drawingComments: [] });
+  });
+
+  it("keeps a draft that holds only a drawing comment", () => {
+    const store = useComposerDraftStore.getState();
+    store.addDrawingComment(threadRef, comment, { appendReference: false });
+    expect(composerDraftHasUserContent(draftOf(threadRef))).toBe(true);
+    store.removeDrawingComment(threadRef, "d1");
+    expect(draftOf(threadRef)).toBeUndefined();
+  });
+
+  it("restores a drawing comment from a persisted draft", () => {
+    useComposerDraftStore.getState().addDrawingComment(threadRef, comment);
+    const state = useComposerDraftStore.persist.getOptions().merge!(
+      JSON.parse(
+        JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+      ),
+      useComposerDraftStore.getInitialState(),
+    );
+    expect(state.draftsByThreadKey[scopedThreadKey(threadRef)]).toMatchObject({
+      prompt: `${drawingLink} `,
+      drawingComments: [comment],
+    });
+  });
+
+  it("adds a comment from another thread's panel to that thread, not the focused composer", () => {
+    const focusedRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("thread-focused"));
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(focusedRef, "focused draft");
+    const insertAtFocusedCaret = vi.fn(() => true);
+    const release = store.setContextInsertionHandler(focusedRef, insertAtFocusedCaret);
+    onTestFinished(() => release?.());
+    const focusedDraft = draftOf(focusedRef);
+
+    store.addDrawingComment(threadRef, comment);
+
+    expect(insertAtFocusedCaret).not.toHaveBeenCalled();
+    expect(draftOf(focusedRef)).toBe(focusedDraft);
+    expect(draftOf(threadRef)).toMatchObject({
+      prompt: `${drawingLink} `,
+      drawingComments: [comment],
+    });
   });
 });
 

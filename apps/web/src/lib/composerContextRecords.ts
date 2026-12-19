@@ -3,6 +3,7 @@ import {
   sourceControlClients,
 } from "@t3tools/client-runtime/source-control-clients";
 import {
+  COMPOSER_CONTEXT_DRAWING_SHAPES_MAX,
   COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX,
@@ -17,6 +18,7 @@ import type {
   ChatImageAttachment,
   ComposerContextId,
   ComposerContextRecord,
+  DrawingCommentContextRecord,
   EnvironmentContextRecord,
   EnvironmentId,
   FileContextRecord,
@@ -32,6 +34,7 @@ import type {
   ThreadContextRecord,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
@@ -544,6 +547,90 @@ export function previewAnnotationContextRecord(
   };
 }
 
+export const DrawingCommentDraftSchema = Schema.Struct({
+  id: Schema.String,
+  source: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("file"), path: Schema.String }),
+    Schema.Struct({ type: Schema.Literal("chat") }),
+  ]),
+  title: Schema.String,
+  comment: Schema.String,
+  shapes: Schema.Array(
+    Schema.Struct({ id: Schema.String, type: Schema.String, text: Schema.String }),
+  ),
+});
+export type DrawingCommentDraft = typeof DrawingCommentDraftSchema.Type;
+
+const CHAT_DRAWING_TITLE = msg({ context: "noun, a diagram drawn in a chat message" })`Drawing`;
+
+export function drawingCommentContextId(id: string): ComposerContextId {
+  return toKindScopedComposerContextId("drawing-comment", id);
+}
+
+/** Without `resolve` the label stays English, for records sent to the agent. */
+export function drawingCommentContextLabel(
+  draft: DrawingCommentDraft,
+  resolve: MessageResolver = mSource,
+): string {
+  const title = draft.source.type === "file" ? draft.title : resolve(CHAT_DRAWING_TITLE);
+  const count = draft.shapes.length;
+  return sanitizeComposerContextLabel(
+    resolve(
+      msg`${{ title }} · ${gtPlural(
+        { count },
+        { one: part`${{ count }} shape`, other: part`${{ count }} shapes` },
+      )}`,
+    ),
+    "drawing-comment",
+  );
+}
+
+const DRAWING_COMMENT_PREVIEW_MAX_CHARS = 280;
+
+export function drawingCommentPreviewText(comment: string): string {
+  return truncateString(comment.trim(), DRAWING_COMMENT_PREVIEW_MAX_CHARS);
+}
+
+export function drawingCommentContextReference(
+  draft: DrawingCommentDraft,
+): ComposerContextReference {
+  return {
+    kind: "drawing-comment",
+    contextId: drawingCommentContextId(draft.id),
+    label: drawingCommentContextLabel(draft),
+  };
+}
+
+export function drawingCommentContextRecord(
+  draft: DrawingCommentDraft,
+  options?: { drawingContextId?: string | undefined; screenshotContextId?: string | undefined },
+): DrawingCommentContextRecord {
+  const shortString = (value: string) =>
+    truncateString(value, COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS);
+  return {
+    version: 1,
+    contextId: drawingCommentContextId(draft.id),
+    kind: "drawing-comment",
+    label: drawingCommentContextLabel(draft),
+    source:
+      draft.source.type === "file"
+        ? { type: "file", path: shortString(draft.source.path) }
+        : { type: "chat" },
+    comment: clampContextText(draft.comment.trim(), COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS),
+    shapes: draft.shapes.slice(0, COMPOSER_CONTEXT_DRAWING_SHAPES_MAX).map((shape) => ({
+      id: shortString(shape.id),
+      type: shortString(shape.type),
+      text: shortString(shape.text),
+    })),
+    ...(options?.drawingContextId !== undefined
+      ? { drawingContextId: toKindScopedComposerContextId("file", options.drawingContextId) }
+      : {}),
+    ...(options?.screenshotContextId !== undefined
+      ? { screenshotContextId: toKindScopedComposerContextId("image", options.screenshotContextId) }
+      : {}),
+  };
+}
+
 export function imageContextReference(image: ComposerImageAttachment): ComposerContextReference {
   return {
     kind: "image",
@@ -630,16 +717,20 @@ export function buildMessageContext(input: {
   terminalContexts: ReadonlyArray<TerminalContextDraft>;
   reviewComments: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+  drawingComments: ReadonlyArray<DrawingCommentDraft>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   replyTo?: ResponseContextRecord | null;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
 }): OrchestrationMessageContext | undefined {
-  const screenshotAttachmentIds = new Set(
-    (input.attachments ?? []).flatMap(({ attachment }) =>
-      attachment.type === "image" ? [attachment.id] : [],
-    ),
-  );
+  const attachmentIds = (type: "image" | "file") =>
+    new Set(
+      (input.attachments ?? []).flatMap(({ attachment }) =>
+        attachment.type === type ? [attachment.id] : [],
+      ),
+    );
+  const screenshotAttachmentIds = attachmentIds("image");
+  const drawingAttachmentIds = attachmentIds("file");
   const records: ComposerContextRecord[] = [
     ...input.terminalContexts.map(terminalContextRecord),
     ...input.reviewComments.map(reviewCommentContextRecord),
@@ -649,6 +740,11 @@ export function buildMessageContext(input: {
     ...input.previewAnnotations.map((annotation) =>
       previewAnnotationContextRecord(annotation, {
         screenshotContextId: screenshotAttachmentIds.has(annotation.id) ? annotation.id : undefined,
+      }),
+    ),
+    ...input.drawingComments.map((comment) =>
+      drawingCommentContextRecord(comment, {
+        drawingContextId: drawingAttachmentIds.has(comment.id) ? comment.id : undefined,
       }),
     ),
     ...(input.attachments ?? []).map(attachmentContextRecord),
@@ -661,6 +757,21 @@ export function asKnownContextRecord(
 ): KnownComposerContextRecord | undefined {
   if (!record || "payload" in record) return undefined;
   return record;
+}
+
+/** Attachment records that travel with this record instead of having their own chip. */
+export function linkedAttachmentContextIds(
+  record: ComposerContextRecord,
+): ReadonlyArray<ComposerContextId> {
+  const known = asKnownContextRecord(record);
+  switch (known?.kind) {
+    case "preview-annotation":
+      return known.screenshotContextId ? [known.screenshotContextId] : [];
+    case "drawing-comment":
+      return known.drawingContextId ? [known.drawingContextId] : [];
+    default:
+      return [];
+  }
 }
 
 export function composerContextImportLookupIds(
@@ -693,9 +804,8 @@ export function selectedMessageContextFragment(input: {
   );
   const retainedIds = new Set(selectedIds);
   for (const record of input.records) {
-    const known = asKnownContextRecord(record);
-    if (known?.kind !== "preview-annotation" || !known.screenshotContextId) continue;
-    if (selectedIds.has(known.contextId)) retainedIds.add(known.screenshotContextId);
+    if (!selectedIds.has(record.contextId)) continue;
+    for (const contextId of linkedAttachmentContextIds(record)) retainedIds.add(contextId);
   }
   const records = input.records.filter((record) => retainedIds.has(record.contextId));
   if (records.length === 0) return null;
@@ -753,6 +863,17 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
     diff: record.diff,
     ...(record.fenceLanguage !== undefined ? { fenceLanguage: record.fenceLanguage } : {}),
     ...(record.pullRequest !== undefined ? { pullRequest: record.pullRequest } : {}),
+  };
+}
+
+export function drawingCommentFromRecord(record: DrawingCommentContextRecord): DrawingCommentDraft {
+  return {
+    id: producerIdFromComposerContextId("drawing-comment", record.contextId),
+    source: record.source,
+    title:
+      record.source.type === "file" ? basename(record.source.path) : mSource(CHAT_DRAWING_TITLE),
+    comment: record.comment,
+    shapes: record.shapes,
   };
 }
 

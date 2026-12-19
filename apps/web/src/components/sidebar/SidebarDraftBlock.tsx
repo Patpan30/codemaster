@@ -75,6 +75,7 @@ const EMPTY_COMPOSER_PARTS = {
   files: [],
   terminalContexts: [],
   previewAnnotations: [],
+  drawingComments: [],
   reviewComments: [],
 } as const;
 
@@ -169,6 +170,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     composer.files.length +
     composer.terminalContexts.length +
     composer.previewAnnotations.length +
+    composer.drawingComments.length +
     composer.reviewComments.length;
   const preview =
     promptPreview.length > 0
