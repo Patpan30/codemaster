@@ -63,9 +63,7 @@ export function feedbackCardCopy(
     : {
         question: resolve(msg("Send this report to the T3 team?")),
         note: resolve(
-          msg(
-            "This is everything that leaves your machine. Nothing is sent until you choose Send.",
-          ),
+          msg("This is the report you are approving. Nothing is sent until you choose Send."),
         ),
         readOnly: resolve(
           msg("Only someone who can run agents on this machine can send or decline it."),
