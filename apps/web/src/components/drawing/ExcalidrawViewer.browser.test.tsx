@@ -91,7 +91,10 @@ it("renders the drawing without network calls to other origins", async () => {
   const { screen } = await renderViewer();
   await using _screen = screen;
 
-  expect(screen.container.querySelector("[data-excalidraw-viewer] canvas")).not.toBeNull();
+  // Excalidraw paints the drawing on its static canvas, below the selection overlay.
+  expect(
+    screen.container.querySelector("[data-excalidraw-viewer] canvas.static")?.checkVisibility(),
+  ).toBe(true);
   // The label's hand-drawn font is what Excalidraw would otherwise fetch from esm.sh.
   await vi.waitFor(() =>
     expect(
