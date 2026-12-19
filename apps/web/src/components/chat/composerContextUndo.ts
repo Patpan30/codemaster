@@ -35,6 +35,8 @@ interface RetainedDrawingComment {
 export interface QueuedAttachmentContextBinding {
   readonly attachment: ChatAttachment;
   readonly contextIds: ReadonlyArray<ComposerContextId>;
+  /** Chips it goes and returns with in place of its own, as a drawing does with its comment. */
+  readonly ownerContextIds?: ReadonlyArray<ComposerContextId> | undefined;
 }
 
 export interface RetainedAttachmentContextPayloads {
@@ -135,11 +137,15 @@ export function reconcileAttachmentContextReferences(input: {
     return file ? [file] : [];
   });
 
+  const bindingContextIds = (entry: QueuedAttachmentContextBinding) => [
+    ...entry.contextIds,
+    ...(entry.ownerContextIds ?? []),
+  ];
   const isReferenced = (entry: QueuedAttachmentContextBinding) =>
-    entry.contextIds.some((contextId) => input.referencedContextIds.has(contextId));
+    bindingContextIds(entry).some((contextId) => input.referencedContextIds.has(contextId));
   const restoredImageIds = input.retained.restoredQueuedImageIds;
   const queuedAttachmentIdsToRemove = (input.queuedAttachments ?? []).flatMap((entry) => {
-    if (entry.contextIds.length === 0 || isReferenced(entry)) return [];
+    if (bindingContextIds(entry).length === 0 || isReferenced(entry)) return [];
     if (isQueuedFileAttachment(entry.attachment)) return [entry.attachment.id];
     // Like draft images, a queued image outlives its deleted chip, unless undo or redo
     // takes away a chip whose return had brought the image back.

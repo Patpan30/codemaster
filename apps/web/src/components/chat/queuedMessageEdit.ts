@@ -24,6 +24,7 @@ import { getMessages, msg } from "gt-react";
 import { movePendingKeys } from "./pendingKeys";
 import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
+  asKnownContextRecord,
   attachmentContextRecord,
   isSameComposerContextPayload,
 } from "../../lib/composerContextRecords";
@@ -52,6 +53,22 @@ export function attachmentContextIdsForRecord(
       ? [record.contextId]
       : [],
   );
+}
+
+/** Drawing comments whose drawing is this attachment, which has no chip of its own. */
+export function drawingCommentContextIdsForAttachment(
+  context: OrchestrationMessageContext | undefined,
+  attachment: Pick<ChatAttachment, "id" | "type">,
+): ComposerContextId[] {
+  const drawingContextIds = new Set<string>(attachmentContextIdsForRecord(context, attachment));
+  return (context?.records ?? []).flatMap((record) => {
+    const known = asKnownContextRecord(record);
+    return known?.kind === "drawing-comment" &&
+      known.drawingContextId !== undefined &&
+      drawingContextIds.has(known.drawingContextId)
+      ? [known.contextId]
+      : [];
+  });
 }
 
 export function matchRestorableQueuedAttachment(input: {

@@ -592,6 +592,7 @@ export interface ChatComposerProps {
     readonly attachment: ContractChatAttachment;
     readonly url: string | null;
     readonly contextIds?: ReadonlyArray<ComposerContextId> | undefined;
+    readonly ownerContextIds?: ReadonlyArray<ComposerContextId> | undefined;
   }> | null;
   removedEditingQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   onRemoveEditingQueuedAttachment: (attachmentId: string) => void;
@@ -879,11 +880,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const queuedEditOwnsComposer =
     questionAttachmentTarget === null && pendingUserInputs.length === 0;
   const activeEditingQueuedAttachments = queuedEditOwnsComposer ? editingQueuedAttachments : null;
+  // A drawing comment's drawing shows as the comment's chip, as in a new message.
   const queuedTiles = activeEditingQueuedAttachments?.filter(
-    ({ attachment, contextIds }) =>
-      !contextIds?.length ||
-      !isQueuedFileAttachment(attachment) ||
-      voiceMessageDuration(attachment) === null,
+    ({ attachment, contextIds, ownerContextIds }) =>
+      !ownerContextIds?.length &&
+      (!contextIds?.length ||
+        !isQueuedFileAttachment(attachment) ||
+        voiceMessageDuration(attachment) === null),
   );
   const activeRemovedEditingQueuedAttachments = queuedEditOwnsComposer
     ? removedEditingQueuedAttachments
@@ -2175,9 +2178,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       referencedContextIds: referenced,
       files: composerFiles,
       queuedAttachments: (activeEditingQueuedAttachments ?? []).map(
-        ({ attachment, contextIds }) => ({
+        ({ attachment, contextIds, ownerContextIds }) => ({
           attachment,
           contextIds: contextIds ?? [],
+          ownerContextIds,
         }),
       ),
       removedQueuedAttachments: activeRemovedEditingQueuedAttachments ?? [],

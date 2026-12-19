@@ -83,6 +83,7 @@ import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   attachmentContextIdsForRecord,
   discardQueuedEditDraft,
+  drawingCommentContextIdsForAttachment,
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
 } from "./queuedMessageEdit";
@@ -178,9 +179,12 @@ async function submitQueuedRunEdit(input: {
     if (input.draftChanged())
       return m(msg("Draft changed while preparing this message. Review it and save again."));
     // The edit draft owns thread and machine mentions, so a chip removed while editing is dropped.
+    // A drawing comment leaves with its chip, as its drawing does.
+    const editedContextIds = new Set(collectInlineContextIds(editText));
     const keptRecords = (editing.context?.records ?? []).filter(
       (record) =>
         !isDraftOwnedRecord(record) &&
+        (record.kind !== "drawing-comment" || editedContextIds.has(record.contextId)) &&
         (!("attachmentId" in record) ||
           editing.existingAttachments.some((attachment) => attachment.id === record.attachmentId)),
     );
@@ -280,6 +284,12 @@ export function useQueuedRunEdit(input: {
       : attachmentContextIdsForRecord(editing.context, attachment).filter((contextId) =>
           originalReferencedContextIds!.has(contextId),
         );
+  const ownerContextIds = (attachment: ChatAttachment) =>
+    editing === null
+      ? []
+      : drawingCommentContextIdsForAttachment(editing.context, attachment).filter((contextId) =>
+          originalReferencedContextIds!.has(contextId),
+        );
   // A stash entry holds only the draft, so it must hold everything a save would keep: thread and
   // machine records and the referenced reply live in the draft; any other kept record does not.
   const canMoveEditToStash =
@@ -298,6 +308,7 @@ export function useQueuedRunEdit(input: {
           attachment,
           url: urlByAttachmentId.get(attachment.id) ?? null,
           contextIds: attachmentContextIds(attachment),
+          ownerContextIds: ownerContextIds(attachment),
         }));
   const existingAttachmentIds = new Set(
     (editing?.existingAttachments ?? []).map((attachment) => attachment.id),
@@ -310,6 +321,7 @@ export function useQueuedRunEdit(input: {
           .map((attachment) => ({
             attachment,
             contextIds: attachmentContextIds(attachment),
+            ownerContextIds: ownerContextIds(attachment),
           }));
 
   const focusComposerSoon = () => {
