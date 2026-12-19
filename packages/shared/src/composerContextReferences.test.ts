@@ -195,10 +195,10 @@ describe("provider projection", () => {
       source: { type: "chat" },
       shapes: [{ id: "c3D4", type: "arrow", text: "" }],
     };
-    const payload = (record: DrawingCommentContextRecord) =>
+    const payload = (record: DrawingCommentContextRecord, ...others: ComposerContextRecord[]) =>
       projectComposerContextForProvider({
         text: `[${record.label}](t3-context://v1/drawing-comment/ctx_dc)`,
-        records: [record],
+        records: [record, ...others],
       })
         .split('<context kind="drawing-comment" id="ctx_dc">\n')[1]
         ?.split("\n</context>")[0];
@@ -219,6 +219,19 @@ describe("provider projection", () => {
         "- id=c3D4 arrow",
       ].join("\n"),
     );
+    const drawingFile: ComposerContextRecord = {
+      version: 1,
+      contextId: ctx("ctx_d"),
+      kind: "file",
+      label: "drawing-1a2b3c4d.excalidraw",
+      attachmentId: "att_d",
+      name: "drawing-1a2b3c4d.excalidraw",
+      mimeType: "application/json",
+      sizeBytes: 2,
+    };
+    expect(
+      payload({ ...chatComment, drawingContextId: ctx("ctx_d") }, drawingFile)?.split("\n")[0],
+    ).toBe('drawing: attached file "drawing-1a2b3c4d.excalidraw"');
     expect(
       payload({ ...chatComment, drawingContextId: ctx("ctx_d"), screenshotContextId: ctx("ctx_s") })
         ?.split("\n")
