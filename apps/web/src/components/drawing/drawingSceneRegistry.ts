@@ -18,10 +18,6 @@ export function registerDrawing(key: string, text: string): void {
   for (const listener of listeners) listener();
 }
 
-export function drawingText(key: string): string | undefined {
-  return drawings.get(key);
-}
-
 export function useDrawingText(key: string): string | undefined {
   return useSyncExternalStore(subscribe, () => drawings.get(key));
 }
