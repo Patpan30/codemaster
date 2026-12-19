@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite plugins run outside the Effect runtime.
+import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -135,6 +137,7 @@ const browserTestProject = {
       "vite-plus/test/browser",
       "@base-ui/react/autocomplete",
       "@effect/vitest",
+      "@excalidraw/excalidraw",
       "@pierre/diffs/ssr",
       "effect/testing",
       "saxes",
@@ -364,6 +367,54 @@ function wholeCjkFontsOnlyPlugin(): Plugin {
   };
 }
 
+// Excalidraw loads its fonts from window.EXCALIDRAW_ASSET_PATH and falls back to esm.sh, so the
+// app serves them at the path src/components/drawing/loadExcalidraw.ts gives it.
+const EXCALIDRAW_FONTS_PATH = "excalidraw-assets/fonts/";
+const EXCALIDRAW_FONTS_DIR = `${import.meta.dirname}/node_modules/@excalidraw/excalidraw/dist/prod/fonts`;
+
+function excalidrawFontFiles(): string[] {
+  return NodeFS.readdirSync(EXCALIDRAW_FONTS_DIR, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".woff2"))
+    .map((file) => file.replaceAll("\\", "/"));
+}
+
+function excalidrawFontsPlugin(): Plugin[] {
+  return [
+    {
+      name: "t3code:excalidraw-fonts-serve",
+      apply: "serve",
+      configureServer(server) {
+        // Only the listed files, so a request path can never reach outside the font folder.
+        const fonts = new Set(excalidrawFontFiles());
+        server.middlewares.use(
+          `${server.config.base}${EXCALIDRAW_FONTS_PATH}`,
+          (request, response, next) => {
+            const file = request.url?.split("?")[0]?.slice(1) ?? "";
+            if (!fonts.has(file)) return next();
+            response.setHeader("Content-Type", "font/woff2");
+            NodeFS.createReadStream(`${EXCALIDRAW_FONTS_DIR}/${file}`)
+              .on("error", next)
+              .pipe(response);
+          },
+        );
+      },
+    },
+    {
+      name: "t3code:excalidraw-fonts-build",
+      apply: "build",
+      generateBundle() {
+        for (const file of excalidrawFontFiles()) {
+          this.emitFile({
+            type: "asset",
+            fileName: `${EXCALIDRAW_FONTS_PATH}${file}`,
+            source: NodeFS.readFileSync(`${EXCALIDRAW_FONTS_DIR}/${file}`),
+          });
+        }
+      },
+    },
+  ];
+}
+
 // Bundled dev never evicts emitted files from memory (vitejs/vite#23781), so hashed names keep
 // a copy of every changed chunk from every rebuild. Fixed names overwrite the previous copy.
 function bundledDevStableNamesPlugin(): Plugin {
@@ -427,6 +478,7 @@ export default defineConfig(({ command, mode }) => {
       chunkCycleGuardPlugin(),
       dropUnreferencedAssetsPlugin(),
       wholeCjkFontsOnlyPlugin(),
+      excalidrawFontsPlugin(),
       builtDev
         ? undefined
         : thirdPartyLicensesPlugin({

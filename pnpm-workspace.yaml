@@ -362,6 +362,25 @@ peerDependencyRules:
     "ws@7>utf-8-validate": "6"
     # blume 2.2.7 pins oxc-transform-react 0.145 beside a plugin-react that asks for 0.152+.
     "@vitejs/plugin-react>oxc-transform-react": "0.145"
+    # Excalidraw 0.18 supports React 19 but pins Radix Tabs 1.0, whose Radix 1.0 tree stops at 18.
+    "@radix-ui/react-collection>react": "19"
+    "@radix-ui/react-collection>react-dom": "19"
+    "@radix-ui/react-compose-refs>react": "19"
+    "@radix-ui/react-context>react": "19"
+    "@radix-ui/react-direction>react": "19"
+    "@radix-ui/react-id>react": "19"
+    "@radix-ui/react-presence>react": "19"
+    "@radix-ui/react-presence>react-dom": "19"
+    "@radix-ui/react-primitive>react": "19"
+    "@radix-ui/react-primitive>react-dom": "19"
+    "@radix-ui/react-roving-focus>react": "19"
+    "@radix-ui/react-roving-focus>react-dom": "19"
+    "@radix-ui/react-slot>react": "19"
+    "@radix-ui/react-tabs>react": "19"
+    "@radix-ui/react-tabs>react-dom": "19"
+    "@radix-ui/react-use-callback-ref>react": "19"
+    "@radix-ui/react-use-controllable-state>react": "19"
+    "@radix-ui/react-use-layout-effect>react": "19"
 
 # pnpm 12 links agent skills that dependencies ship into .claude/skills once
 # approved. We curate our own skills, so deny these to keep installs quiet.
