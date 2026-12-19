@@ -780,12 +780,17 @@ describe("workspace image previews", () => {
 });
 
 describe("excalidraw drawings", () => {
-  const drawingFile = (contents: string, truncated = false) => {
+  const rectangle = JSON.stringify({
+    type: "excalidraw",
+    elements: [{ id: "r1", type: "rectangle", x: 0, y: 0, width: 200, height: 100 }],
+  });
+  // A file past the 1 MB read arrives cut off, with the whole file's byte length.
+  const drawingFile = (contents: string, byteLength = contents.length) => {
     state.file = {
       relativePath: "docs/a.excalidraw",
       contents,
-      byteLength: truncated ? 6_000_000 : contents.length,
-      truncated,
+      byteLength,
+      truncated: byteLength > contents.length,
     };
     return (
       <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
@@ -793,6 +798,19 @@ describe("excalidraw drawings", () => {
       </div>
     );
   };
+  // Each test serves its own URL: downloaded files are cached by URL.
+  const serveWholeFile = (url: string, text: string | Promise<string>) => {
+    state.assetUrl = { _tag: "Success", url, expiresAt: Number.MAX_SAFE_INTEGER };
+    const realFetch = globalThis.fetch;
+    return vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) =>
+        new URL(String(input), location.href).pathname === url
+          ? new Response(await text)
+          : realFetch(input, init),
+      );
+  };
+  const canvas = () => document.querySelector("[data-excalidraw-viewer] canvas");
   const shownSource = () =>
     [...document.querySelectorAll("*")]
       .map((element) => element.shadowRoot?.textContent ?? "")
@@ -800,22 +818,32 @@ describe("excalidraw drawings", () => {
 
   it("shows a .excalidraw file as a drawing, and its JSON behind the source toggle", async () => {
     using _settings = setup();
-    const contents = JSON.stringify({
-      type: "excalidraw",
-      elements: [{ id: "r1", type: "rectangle", x: 0, y: 0, width: 200, height: 100 }],
-    });
-    const canvas = () => screen.container.querySelector("[data-excalidraw-viewer] canvas");
-    await using screen = await render(drawingFile(contents));
+    await using screen = await render(drawingFile(rectangle));
     // Loading Excalidraw is the slow part.
     await vi.waitFor(() => expect(canvas()).not.toBeNull(), { timeout: 10_000 });
     const loaded = canvas();
 
-    await screen.rerender(drawingFile(contents));
+    await screen.rerender(drawingFile(rectangle));
     expect(canvas(), "an unchanged drawing was remounted").toBe(loaded);
 
     await screen.getByRole("button", { name: "Show Excalidraw source" }).click();
     await vi.waitFor(() => expect(shownSource()).toContain('"id":"r1"'));
     expect(screen.container.querySelector("[data-excalidraw-viewer]")).toBeNull();
+  });
+
+  it("draws a file past the 1 MB read once its whole text arrives", async () => {
+    using _settings = setup();
+    const bigDrawing = () => drawingFile(rectangle.slice(0, 20), 2_000_000);
+    await using screen = await render(bigDrawing());
+    await expect.element(screen.getByText("Loading drawing…")).toBeVisible();
+
+    const whole = Promise.withResolvers<string>();
+    using _fetch = serveWholeFile("/assets/big.excalidraw", whole.promise);
+    await screen.rerender(bigDrawing());
+    await expect.element(screen.getByText("Loading drawing…")).toBeVisible();
+
+    whole.resolve(rectangle);
+    await vi.waitFor(() => expect(canvas()).not.toBeNull(), { timeout: 10_000 });
   });
 
   it("shows the source of a .excalidraw file it cannot draw, with a note saying why", async () => {
@@ -826,11 +854,12 @@ describe("excalidraw drawings", () => {
       .toBeVisible();
     await vi.waitFor(() => expect(shownSource()).toContain('"elements":[{"id":"r1",'));
 
-    // A drawing over 1 MB arrives cut off at the panel's read limit.
-    await screen.rerender(drawingFile('{"type":"excalidraw","elements":[', true));
+    using _fetch = serveWholeFile("/assets/huge.excalidraw", `${rectangle}\n"past the 5 MB limit"`);
+    await screen.rerender(drawingFile('{"type":"excalidraw","elements":[', 6_000_000));
     await expect
       .element(screen.getByText("This drawing is too large to show. Showing its source."))
       .toBeVisible();
+    await vi.waitFor(() => expect(shownSource()).toContain("past the 5 MB limit"));
     expect(screen.container.querySelector("[data-excalidraw-viewer]")).toBeNull();
   });
 });

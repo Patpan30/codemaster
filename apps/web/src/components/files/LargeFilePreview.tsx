@@ -5,6 +5,7 @@ import { useGT } from "gt-react";
 import { lazy, Suspense, useImperativeHandle, type RefObject } from "react";
 
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { DrawingLoading, ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { countLineBreaks, useFullFileMarkdown, useFullFileText } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
@@ -26,6 +27,8 @@ export default function LargeFilePreview(props: {
   readonly delimiter: "," | "\t" | null;
   /** Renders the file as Markdown resolving links against this workspace; null shows source. */
   readonly markdownCwd: string | null;
+  /** Draws the file as an Excalidraw drawing once its whole text arrives. */
+  readonly drawing: boolean;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceMutationId: string | null;
   readonly copyContents: RefObject<(() => Promise<string>) | null>;
@@ -61,6 +64,17 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
       <CopyText copyContents={props.copyContents} text={file.done ? file.text : null} />
       {props.markdownCwd !== null ? (
         <MarkdownText {...props} markdownCwd={props.markdownCwd} file={file} />
+      ) : props.drawing ? (
+        file.done ? (
+          <ExcalidrawFilePreview
+            text={file.text}
+            relativePath={props.name}
+            threadRef={props.threadRef}
+            environmentId={props.threadRef.environmentId}
+          />
+        ) : (
+          <DrawingLoading />
+        )
       ) : (
         <SourceFilePreview
           name={props.name}

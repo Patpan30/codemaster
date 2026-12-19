@@ -490,6 +490,7 @@ describe("large text preview recovery", () => {
           name="large.txt"
           delimiter={null}
           markdownCwd={null}
+          drawing={false}
           copyContents={{ current: null }}
           preview=""
           // Past the highlighted-source cap, so the worker-backed viewer under test renders.

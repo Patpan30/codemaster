@@ -112,7 +112,7 @@ import { AttachmentFilePreview } from "./AttachmentFilePreview";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
-import { ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
+import { DrawingLoading, ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";
@@ -156,6 +156,7 @@ import { countLineBreaks } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
+import { EXCALIDRAW_MAX_BYTES } from "../drawing/excalidrawScene";
 import { projectFileCacheKey } from "./fileContentRevision";
 import {
   filePreviewReadErrorMessage,
@@ -1648,8 +1649,7 @@ function FilePreviewPanelContent({
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
   const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
-  // Past 1 MB the panel holds only the start of the file, which is not a whole drawing.
-  const excalidrawRenderable = isExcalidraw && file.data?.truncated !== true;
+  const excalidrawRenderable = isExcalidraw && (file.data?.byteLength ?? 0) <= EXCALIDRAW_MAX_BYTES;
   const renderExcalidraw = excalidrawRenderable && renderExcalidrawPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
@@ -2144,7 +2144,7 @@ function FilePreviewPanelContent({
             />
           ) : relativePath && absolutePath && showsLargeText ? (
             <WorkspaceLargeTextPreview
-              key={`${threadRef.threadId}:${absolutePath}:${renderTable}:${renderMarkdown}:${fileRefreshRevision}`}
+              key={`${threadRef.threadId}:${absolutePath}:${renderTable}:${renderMarkdown}:${renderExcalidraw}:${fileRefreshRevision}`}
               environmentId={environmentId}
               threadRef={threadRef}
               absolutePath={absolutePath}
@@ -2152,6 +2152,7 @@ function FilePreviewPanelContent({
               name={relativePath}
               delimiter={renderTable ? tableDelimiter : null}
               markdownCwd={renderMarkdown ? cwd : null}
+              drawing={renderExcalidraw}
               copyContents={copyLargeText}
               preview={file.data?.contents ?? ""}
               sizeBytes={file.data?.byteLength ?? 0}
@@ -2439,6 +2440,8 @@ export function WorkspaceLargeTextPreview(props: {
   delimiter: "," | "\t" | null;
   /** Renders the file as Markdown resolving links against this workspace; null shows source. */
   markdownCwd: string | null;
+  /** Draws the file as an Excalidraw drawing once its whole text arrives. */
+  drawing: boolean;
   copyContents: RefObject<(() => Promise<string>) | null>;
   /** The first megabyte already read, shown until the whole file arrives. */
   preview: string;
@@ -2488,7 +2491,8 @@ export function WorkspaceLargeTextPreview(props: {
         }}
       />
     );
-  if (assetUrl._tag !== "Success" || loaded === null) return <FileSurfaceLoading />;
+  if (assetUrl._tag !== "Success" || loaded === null)
+    return props.drawing ? <DrawingLoading /> : <FileSurfaceLoading />;
   const src = `${loaded.url}${loaded.url.includes("?") ? "&" : "?"}revision=${encodeURIComponent(loaded.revision)}`;
   const retry = () => {
     void refreshAssetUrl()
@@ -2504,6 +2508,7 @@ export function WorkspaceLargeTextPreview(props: {
       sizeBytes={props.sizeBytes}
       delimiter={props.delimiter}
       markdownCwd={props.markdownCwd}
+      drawing={props.drawing}
       threadRef={props.threadRef}
       isLocalFile={isLocalFile}
       workspaceMutationId={assetRevision}

@@ -34,18 +34,20 @@ export function ExcalidrawFilePreview(props: {
   }
   return (
     <RenderErrorBoundary fallback={invalid} resetKeys={[props.text]}>
-      <Suspense
-        fallback={
-          <div
-            role="status"
-            className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground"
-          >
-            <T>Loading drawing…</T>
-          </div>
-        }
-      >
+      <Suspense fallback={<DrawingLoading />}>
         <ExcalidrawViewer scene={drawing.scene} theme={theme} />
       </Suspense>
     </RenderErrorBoundary>
+  );
+}
+
+export function DrawingLoading() {
+  return (
+    <div
+      role="status"
+      className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground"
+    >
+      <T>Loading drawing…</T>
+    </div>
   );
 }
