@@ -7809,6 +7809,7 @@
   "1764defd1d3b1deb": "Gerät",
   "c3117cc485d775d5": "Einen iOS-Simulator oder Android-Emulator ansehen.",
   "e00d3a5841d2ccdc": "Stelle eine Nebenfrage, während dieser Thread weiterarbeitet.",
+  "8db449d7bc40c2f6": "Zeichnung",
   "39727ba5f67a4a40": ["Thread auf ", ["label"]],
   "f95dc5670367329e": "Genehmigung nötig",
   "89d8a5ccb300286d": "Eingabe nötig",
@@ -8578,6 +8579,7 @@
     ]
   ],
   "293377eb25ebdf48": "Vorschau-Anmerkung",
+  "ed76150af25b55b7": "Zeichnungskommentar",
   "9ffc2b5860b3aaa4": "Upload fehlgeschlagen",
   "5b472f57107b9a40": "erneut anhängen",
   "6ab65beb9ec9bbb5": ["Vorschau-Videoanhang, ", ["name"], ", ", ["size"]],
@@ -9157,6 +9159,18 @@
         "cr": "Geschlossene Änderungsanfrage",
         "mr": "Geschlossener Merge Request",
         "other": "Geschlossener Pull Request"
+      }
+    ]
+  ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Form"],
+        "other": [["count"], " Formen"]
       }
     ]
   ],
@@ -10117,6 +10131,7 @@
   "66b65f235fdd01aa": "Aktionen für Codeblock",
   "c68470373c7ae380": "Im Terminal ausführen",
   "f8c4463601e2eb2e": "Details",
+  "9c5fb18560684eee": "Zeichnung anzeigen",
   "5a3d31f639231275": "Vollständiger Pfad",
   "a8d56811af708de0": "Relativen Pfad kopieren",
   "273bbf3c4e0ccbe3": "Relativer Pfad",
@@ -10130,6 +10145,8 @@
   "ca2745d6d9c14356": ["Dateioptionen für ", ["label"]],
   "d69220a359d235f6": "Diagramm anzeigen",
   "96416bed11a3cdfc": "Code anzeigen",
+  "bbe2bab47358f5a4": "Zeichnung öffnen",
+  "e26e78eab95549a4": "Keine gültige Zeichnung",
   "b62419981ad56c12": "Tabelle kopieren",
   "6c71d251d9917587": "Als Markdown kopieren",
   "d510b122f84051a0": "Als CSV kopieren",
@@ -11305,6 +11322,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Vorschau-Anmerkung, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Zeichnungskommentar, ", ["label"]],
   "cebc83d08a9ca1ac": "Die Ausgabe ist nicht mehr verfügbar.",
   "9a96cfddf03ad9f6": "Bild aus Tool-Ausgabe",
   "518ab3d00c796a64": "Suchergebnis",
@@ -12406,6 +12424,20 @@
   "da8a86d407f89058": "Alle Ordner ausklappen",
   "7e23a7462deca63c": "Entfernt",
   "9aea542ec6a53fc9": "Hinzugefügt",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Form kommentieren"],
+        "other": [["count"], " Formen kommentieren"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Zeichnung wird geladen…",
+  "8f4518fc40bd4111": "Tab schließen",
+  "68cc052baa71d64a": "Diese Zeichnung ist nicht mehr verfügbar.",
+  "3340af4179f4d76f": "Zeichnung einpassen",
   "3f2254956e8df58c": "Mermaid-Quelltext anzeigen",
   "c7734d64c9da374f": "Gerendertes Diagramm anzeigen",
   "2677b2dcc81ecb76": "Quelltext anzeigen",
@@ -12516,6 +12548,8 @@
   "1e3cfab852f4e9e7": "Kapitel",
   "8235cb84aab88fdf": "Nächstes Kapitel",
   "2c55e87df6e25a97": ["Kapitel ", ["page"], " von ", ["count"]],
+  "074b9315bc81611a": "Diese Datei ist keine gültige Zeichnung. Der Quelltext wird angezeigt.",
+  "15bf34d22b31c31d": "Diese Zeichnung ist zu groß für die Anzeige. Der Quelltext wird angezeigt.",
   "bd3814105d61faa7": "Im unvollständigen Arbeitsbereichsindex sind keine Einträge aus diesem Ordner verfügbar.",
   "ba3207016a512c9f": "Dieser Ordner ist leer.",
   "05d9f72f0ecd2ea7": [["folder"], " durchsuchen"],
@@ -12553,6 +12587,8 @@
   "d4f11bddd5433567": "Dateipasswort",
   "51cbb1c3dc221ce0": "Entsperren",
   "d3712f31ab236465": "Diese Datei ist nicht verfügbar.",
+  "3d61778c31caa69b": "Excalidraw-Quelltext anzeigen",
+  "25e0d503b8736780": "Gerenderte Zeichnung anzeigen",
   "7cf00bd57f039338": "Datei",
   "d78cfeb7477ba03b": "Diese Verbindung kann keine Host-Dateien lesen.",
   "9fff0b93f46f5dc7": "Datei im Vorschaubrowser öffnen",

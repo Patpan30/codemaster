@@ -7681,6 +7681,7 @@
   "1764defd1d3b1deb": "Enhet",
   "c3117cc485d775d5": "Titta på en iOS-simulator eller Android-emulator.",
   "e00d3a5841d2ccdc": "Ställ en sidofråga medan tråden fortsätter arbeta.",
+  "8db449d7bc40c2f6": "Ritning",
   "39727ba5f67a4a40": ["Tråd på ", ["label"]],
   "f95dc5670367329e": "behöver godkännande",
   "89d8a5ccb300286d": "behöver input",
@@ -8469,6 +8470,7 @@
     ]
   ],
   "293377eb25ebdf48": "Anteckning i förhandsvisning",
+  "ed76150af25b55b7": "Ritningskommentar",
   "9ffc2b5860b3aaa4": "uppladdningen misslyckades",
   "5b472f57107b9a40": "bifoga igen",
   "6ab65beb9ec9bbb5": ["Videobilaga från förhandsvisning, ", ["name"], ", ", ["size"]],
@@ -9022,6 +9024,18 @@
         "cr": "Stängd ändringsbegäran",
         "mr": "Stängd merge request",
         "other": "Stängd pull request"
+      }
+    ]
+  ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " form"],
+        "other": [["count"], " former"]
       }
     ]
   ],
@@ -9982,6 +9996,7 @@
   "66b65f235fdd01aa": "Åtgärder för kodblock",
   "c68470373c7ae380": "Kör i terminalen",
   "f8c4463601e2eb2e": "Detaljer",
+  "9c5fb18560684eee": "Visa ritning",
   "5a3d31f639231275": "Fullständig sökväg",
   "a8d56811af708de0": "Kopiera relativ sökväg",
   "273bbf3c4e0ccbe3": "Relativ sökväg",
@@ -9995,6 +10010,8 @@
   "ca2745d6d9c14356": ["Filalternativ för ", ["label"]],
   "d69220a359d235f6": "Visa diagram",
   "96416bed11a3cdfc": "Visa kod",
+  "bbe2bab47358f5a4": "Öppna ritning",
+  "e26e78eab95549a4": "Ingen giltig ritning",
   "b62419981ad56c12": "Kopiera tabell",
   "6c71d251d9917587": "Kopiera som Markdown",
   "d510b122f84051a0": "Kopiera som CSV",
@@ -11135,6 +11152,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Anteckning i förhandsvisning, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Ritningskommentar, ", ["label"]],
   "cebc83d08a9ca1ac": "Utdata är inte längre tillgängliga.",
   "9a96cfddf03ad9f6": "Bild från verktygsutdata",
   "518ab3d00c796a64": "Sökresultat",
@@ -12225,6 +12243,20 @@
   "da8a86d407f89058": "Fäll ut alla mappar",
   "7e23a7462deca63c": "Borttagen",
   "9aea542ec6a53fc9": "Tillagd",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kommentera ", ["count"], " form"],
+        "other": ["Kommentera ", ["count"], " former"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Läser in ritningen…",
+  "8f4518fc40bd4111": "Stäng flik",
+  "68cc052baa71d64a": "Den här ritningen är inte längre tillgänglig.",
+  "3340af4179f4d76f": "Anpassa ritning",
   "3f2254956e8df58c": "Visa Mermaid-källa",
   "c7734d64c9da374f": "Visa renderat diagram",
   "2677b2dcc81ecb76": "Visa källa",
@@ -12335,6 +12367,8 @@
   "1e3cfab852f4e9e7": "Kapitel",
   "8235cb84aab88fdf": "Nästa kapitel",
   "2c55e87df6e25a97": ["Kapitel ", ["page"], " av ", ["count"]],
+  "074b9315bc81611a": "Den här filen är ingen giltig ritning. Visar källan.",
+  "15bf34d22b31c31d": "Den här ritningen är för stor för att visas. Visar källan.",
   "bd3814105d61faa7": "Inga poster från den här mappen finns i det partiella indexet för arbetsytan.",
   "ba3207016a512c9f": "Den här mappen är tom.",
   "05d9f72f0ecd2ea7": ["Bläddra i ", ["folder"]],
@@ -12372,6 +12406,8 @@
   "d4f11bddd5433567": "Filens lösenord",
   "51cbb1c3dc221ce0": "Lås upp",
   "d3712f31ab236465": "Den här filen är inte tillgänglig.",
+  "3d61778c31caa69b": "Visa Excalidraw-källa",
+  "25e0d503b8736780": "Visa renderad ritning",
   "7cf00bd57f039338": "Fil",
   "d78cfeb7477ba03b": "Den här anslutningen kan inte läsa värdens filer.",
   "9fff0b93f46f5dc7": "Öppna filen i förhandsvisningens webbläsare",

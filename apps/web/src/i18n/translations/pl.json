@@ -8513,6 +8513,7 @@
   "1764defd1d3b1deb": "Urządzenie",
   "c3117cc485d775d5": "Oglądaj symulator iOS lub emulator Android.",
   "e00d3a5841d2ccdc": "Zadaj poboczne pytanie, podczas gdy ten wątek dalej pracuje.",
+  "8db449d7bc40c2f6": "Rysunek",
   "39727ba5f67a4a40": ["Wątek na ", ["label"]],
   "f95dc5670367329e": "wymaga zatwierdzenia",
   "89d8a5ccb300286d": "wymaga danych wejściowych",
@@ -9463,6 +9464,7 @@
     ]
   ],
   "293377eb25ebdf48": "Adnotacja podglądu",
+  "ed76150af25b55b7": "Komentarz do rysunku",
   "9ffc2b5860b3aaa4": "przesyłanie nie powiodło się",
   "5b472f57107b9a40": "załącz ponownie",
   "6ab65beb9ec9bbb5": ["Podgląd załącznika wideo, ", ["name"], ", ", ["size"]],
@@ -10046,6 +10048,20 @@
         "cr": "Zamknięte zgłoszenie zmian",
         "mr": "Zamknięty merge request",
         "other": "Zamknięty pull request"
+      }
+    ]
+  ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " kształty"],
+        "many": [["count"], " kształtów"],
+        "one": [["count"], " kształt"],
+        "other": [["count"], " kształtów"]
       }
     ]
   ],
@@ -11032,6 +11048,7 @@
   "66b65f235fdd01aa": "Akcje bloku kodu",
   "c68470373c7ae380": "Uruchom w terminalu",
   "f8c4463601e2eb2e": "Szczegóły",
+  "9c5fb18560684eee": "Pokaż rysunek",
   "5a3d31f639231275": "Pełna ścieżka",
   "a8d56811af708de0": "Kopiuj ścieżkę względną",
   "273bbf3c4e0ccbe3": "Ścieżka względna",
@@ -11045,6 +11062,8 @@
   "ca2745d6d9c14356": ["Opcje pliku ", ["label"]],
   "d69220a359d235f6": "Pokaż diagram",
   "96416bed11a3cdfc": "Pokaż kod",
+  "bbe2bab47358f5a4": "Otwórz rysunek",
+  "e26e78eab95549a4": "Nieprawidłowy rysunek",
   "b62419981ad56c12": "Kopiuj tabelę",
   "6c71d251d9917587": "Kopiuj jako Markdown",
   "d510b122f84051a0": "Kopiuj jako CSV",
@@ -12202,6 +12221,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Adnotacja podglądu, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Komentarz do rysunku, ", ["label"]],
   "cebc83d08a9ca1ac": "Wyjście nie jest już dostępne.",
   "9a96cfddf03ad9f6": "Obraz wyjścia narzędzia",
   "518ab3d00c796a64": "Wynik wyszukiwania",
@@ -13358,6 +13378,22 @@
   "da8a86d407f89058": "Rozwiń wszystkie foldery",
   "7e23a7462deca63c": "Usunięte",
   "9aea542ec6a53fc9": "Dodane",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Skomentuj ", ["count"], " kształty"],
+        "many": ["Skomentuj ", ["count"], " kształtów"],
+        "one": ["Skomentuj ", ["count"], " kształt"],
+        "other": ["Skomentuj ", ["count"], " kształtów"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Wczytywanie rysunku…",
+  "8f4518fc40bd4111": "Zamknij kartę",
+  "68cc052baa71d64a": "Ten rysunek nie jest już dostępny.",
+  "3340af4179f4d76f": "Dopasuj rysunek",
   "3f2254956e8df58c": "Pokaż źródło Mermaid",
   "c7734d64c9da374f": "Pokaż wyrenderowany diagram",
   "2677b2dcc81ecb76": "Pokaż źródło",
@@ -13474,6 +13510,8 @@
   "1e3cfab852f4e9e7": "Rozdział",
   "8235cb84aab88fdf": "Następny rozdział",
   "2c55e87df6e25a97": ["Rozdział ", ["page"], " z ", ["count"]],
+  "074b9315bc81611a": "Ten plik nie jest prawidłowym rysunkiem. Wyświetlanie źródła.",
+  "15bf34d22b31c31d": "Ten rysunek jest zbyt duży, aby go wyświetlić. Wyświetlanie źródła.",
   "bd3814105d61faa7": "Żadne wpisy z tego folderu nie są dostępne w częściowym indeksie obszaru roboczego.",
   "ba3207016a512c9f": "Ten folder jest pusty.",
   "05d9f72f0ecd2ea7": ["Przeglądaj ", ["folder"]],
@@ -13511,6 +13549,8 @@
   "d4f11bddd5433567": "Hasło pliku",
   "51cbb1c3dc221ce0": "Odblokuj",
   "d3712f31ab236465": "Ten plik jest niedostępny.",
+  "3d61778c31caa69b": "Pokaż źródło Excalidraw",
+  "25e0d503b8736780": "Pokaż wyrenderowany rysunek",
   "7cf00bd57f039338": "Plik",
   "d78cfeb7477ba03b": "To połączenie nie może odczytać plików hosta.",
   "9fff0b93f46f5dc7": "Otwórz plik w przeglądarce podglądu",

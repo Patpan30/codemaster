@@ -158,7 +158,11 @@ function DrawingPreview(props: {
   const theme = useDeferredValue(props.theme);
   const src = use(drawingPicture(props.drawingKey, props.scene, theme));
   const picture = (
-    <img src={src} alt={gt`Drawing`} className="max-h-80 max-w-full rounded-md align-top" />
+    <img
+      src={src}
+      alt={gt({ context: "noun, a diagram drawn in a chat message" })`Drawing`}
+      className="max-h-80 max-w-full rounded-md align-top"
+    />
   );
   return (
     // Fades in as it arrives and copies as its fenced source, as a Mermaid diagram does.

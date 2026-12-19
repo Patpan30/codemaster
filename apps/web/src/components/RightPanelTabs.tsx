@@ -695,7 +695,7 @@ function surfaceTitle(
     case "workflow-run":
       return surface.title;
     case "drawing":
-      return resolve(msg("Drawing"));
+      return resolve(msg({ context: "noun, a diagram drawn in a chat message" })`Drawing`);
     case "linked-thread":
       return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
     case "preview": {

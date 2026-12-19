@@ -7743,6 +7743,7 @@
   "1764defd1d3b1deb": "Dispositivo",
   "c3117cc485d775d5": "Mira un simulador de iOS o un emulador de Android.",
   "e00d3a5841d2ccdc": "Haz una pregunta aparte mientras este hilo sigue trabajando.",
+  "8db449d7bc40c2f6": "Dibujo",
   "39727ba5f67a4a40": ["Hilo en ", ["label"]],
   "f95dc5670367329e": "necesita aprobación",
   "89d8a5ccb300286d": "necesita respuesta",
@@ -8531,6 +8532,7 @@
     ]
   ],
   "293377eb25ebdf48": "Anotación de la vista previa",
+  "ed76150af25b55b7": "Comentario del dibujo",
   "9ffc2b5860b3aaa4": "falló la subida",
   "5b472f57107b9a40": "vuelve a adjuntarlo",
   "6ab65beb9ec9bbb5": ["Vídeo adjunto de la vista previa, ", ["name"], ", ", ["size"]],
@@ -9068,6 +9070,18 @@
         "cr": "Solicitud de cambios cerrada",
         "mr": "Merge request cerrada",
         "other": "Pull request cerrada"
+      }
+    ]
+  ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " forma"],
+        "other": [["count"], " formas"]
       }
     ]
   ],
@@ -10022,6 +10036,7 @@
   "66b65f235fdd01aa": "Acciones del bloque de código",
   "c68470373c7ae380": "Ejecutar en la terminal",
   "f8c4463601e2eb2e": "Detalles",
+  "9c5fb18560684eee": "Mostrar dibujo",
   "5a3d31f639231275": "Ruta completa",
   "a8d56811af708de0": "Copiar ruta relativa",
   "273bbf3c4e0ccbe3": "Ruta relativa",
@@ -10035,6 +10050,8 @@
   "ca2745d6d9c14356": ["Opciones de archivo de ", ["label"]],
   "d69220a359d235f6": "Mostrar diagrama",
   "96416bed11a3cdfc": "Mostrar código",
+  "bbe2bab47358f5a4": "Abrir dibujo",
+  "e26e78eab95549a4": "Dibujo no válido",
   "b62419981ad56c12": "Copiar tabla",
   "6c71d251d9917587": "Copiar como Markdown",
   "d510b122f84051a0": "Copiar como CSV",
@@ -11170,6 +11187,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Anotación de la vista previa, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Comentario del dibujo, ", ["label"]],
   "cebc83d08a9ca1ac": "La salida ya no está disponible.",
   "9a96cfddf03ad9f6": "Imagen de salida de la herramienta",
   "518ab3d00c796a64": "Resultado de búsqueda",
@@ -12279,6 +12297,20 @@
   "da8a86d407f89058": "Expandir todas las carpetas",
   "7e23a7462deca63c": "Eliminado",
   "9aea542ec6a53fc9": "Añadido",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Comentar ", ["count"], " forma"],
+        "other": ["Comentar ", ["count"], " formas"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Cargando el dibujo…",
+  "8f4518fc40bd4111": "Cerrar pestaña",
+  "68cc052baa71d64a": "Este dibujo ya no está disponible.",
+  "3340af4179f4d76f": "Ajustar dibujo",
   "3f2254956e8df58c": "Mostrar el código fuente de Mermaid",
   "c7734d64c9da374f": "Mostrar el diagrama renderizado",
   "2677b2dcc81ecb76": "Mostrar el código fuente",
@@ -12389,6 +12421,8 @@
   "1e3cfab852f4e9e7": "Capítulo",
   "8235cb84aab88fdf": "Capítulo siguiente",
   "2c55e87df6e25a97": ["Capítulo ", ["page"], " de ", ["count"]],
+  "074b9315bc81611a": "Este archivo no es un dibujo válido. Se muestra su código fuente.",
+  "15bf34d22b31c31d": "Este dibujo es demasiado grande para mostrarlo. Se muestra su código fuente.",
   "bd3814105d61faa7": "No hay entradas de esta carpeta disponibles en el índice parcial del espacio de trabajo.",
   "ba3207016a512c9f": "Esta carpeta está vacía.",
   "05d9f72f0ecd2ea7": ["Explorar ", ["folder"]],
@@ -12426,6 +12460,8 @@
   "d4f11bddd5433567": "Contraseña del archivo",
   "51cbb1c3dc221ce0": "Desbloquear",
   "d3712f31ab236465": "Este archivo no está disponible.",
+  "3d61778c31caa69b": "Mostrar el código fuente de Excalidraw",
+  "25e0d503b8736780": "Mostrar el dibujo renderizado",
   "7cf00bd57f039338": "Archivo",
   "d78cfeb7477ba03b": "Esta conexión no puede leer archivos del host.",
   "9fff0b93f46f5dc7": "Abrir el archivo en el navegador de vista previa",
