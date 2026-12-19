@@ -229,9 +229,16 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
             and keys still reach the app's shortcuts. */}
         <div
           className="absolute inset-0"
+          aria-keyshortcuts="Space"
           onPointerDownCapture={forwardDragFromPopout}
           onKeyDownCapture={(event) => {
-            if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey) return;
+            const space =
+              event.key === " " &&
+              !event.shiftKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey;
+            if (space) return;
             event.stopPropagation();
             // The chat's Escape would stop a running agent.
             if (event.key === "Escape") clearSelection();

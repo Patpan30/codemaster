@@ -6,6 +6,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import "~/index.css";
 
+import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
 import { registerCommands } from "~/shortcuts/dispatcher";
 
 import { parseExcalidrawScene } from "./excalidrawScene";
@@ -171,7 +172,7 @@ it("keeps the comment box inside the canvas when the selection fills it", async 
   expect(submit.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvas.bottom);
 });
 
-it("keys on the drawing reach app shortcuts, and Escape only clears the selection", async () => {
+it("keys on the drawing reach app shortcuts, Escape only clears the selection, and Space pans", async () => {
   const { screen, api } = await renderViewer();
   await using _screen = screen;
   const newChat = vi.fn();
@@ -213,6 +214,25 @@ it("keys on the drawing reach app shortcuts, and Escape only clears the selectio
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(api.getAppState().selectedElementIds).toEqual({}));
   expect(appEscape).not.toHaveBeenCalled();
+
+  // Holding Space readies a drag to pan, unless the chat takes it as text for the composer.
+  const typed: string[] = [];
+  const typeToComposer = (event: KeyboardEvent) => {
+    if (!shouldTypeToFocusComposer(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    typed.push(event.key);
+  };
+  window.addEventListener("keydown", typeToComposer, true);
+  using _typeToComposer = {
+    [Symbol.dispose]: () => window.removeEventListener("keydown", typeToComposer, true),
+  };
+  await userEvent.keyboard("[Space>]");
+  expect(screen.container.querySelector<HTMLElement>("canvas.interactive")?.style.cursor).toBe(
+    "grab",
+  );
+  await userEvent.keyboard("[/Space]a");
+  expect(typed).toEqual(["a"]);
 });
 
 it("Escape on the comment box's buttons cancels it without reaching app shortcuts", async () => {
