@@ -1,7 +1,7 @@
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
-import { rewindToMessage } from "./chat/chatViewSend";
+import { restoreComposerDraft, rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
   environmentContextReference,
@@ -1001,6 +1001,47 @@ describe("snapshotComposerSend", () => {
     const fragment = '    if ready:\n        print("go")';
     expect(snapshotComposerSend(contents(`\n  \n${fragment}\n\n`)).messageText).toBe(fragment);
     expect(snapshotComposerSend(contents("  one line  ")).messageText).toBe("one line");
+  });
+});
+
+describe("restoreComposerDraft", () => {
+  it("brings back the drawing of every drawing comment, even when two drawings look identical", () => {
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+    const target = { environmentId, threadId: ThreadId.make("thread-restore-drawings") };
+    const drawing = (id: string) => ({
+      type: "file" as const,
+      id,
+      name: "drawing.excalidraw",
+      mimeType: "application/json",
+      sizeBytes: 42,
+      file: null,
+    });
+    const comment = (id: string) => ({
+      id,
+      source: { type: "chat" as const },
+      title: "Drawing",
+      comment: `Look at ${id}`,
+      shapes: [],
+    });
+    const snapshot = snapshotComposerSend({
+      prompt: "look",
+      images: [],
+      files: [drawing("d1"), drawing("d2")],
+      terminalContexts: [],
+      sendableTerminalContexts: [],
+      previewAnnotations: [],
+      drawingComments: [comment("d1"), comment("d2")],
+      reviewComments: [],
+      threadContexts: [],
+      environmentContexts: [],
+      replyTo: null,
+    });
+
+    restoreComposerDraft(target, snapshot);
+
+    const draft = useComposerDraftStore.getState().getComposerDraft(target);
+    expect(draft?.drawingComments.map(({ id }) => id)).toEqual(["d1", "d2"]);
+    expect(draft?.files.map(({ id }) => id)).toEqual(["d1", "d2"]);
   });
 });
 
