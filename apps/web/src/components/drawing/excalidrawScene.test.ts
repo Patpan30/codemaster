@@ -117,6 +117,16 @@ describe("drawingShapesForSelection", () => {
     ]);
   });
 
+  it("describes a repeated id by its first element, which keeps the id in Excalidraw", () => {
+    const repeated = [
+      { id: "shape", type: "rectangle" },
+      { id: "shape", type: "ellipse" },
+    ];
+    expect(drawingShapesForSelection(repeated, new Set(["shape"]))).toEqual([
+      { id: "shape", type: "rectangle", text: "" },
+    ]);
+  });
+
   it("keeps the first 20 selected shapes in scene order", () => {
     const boxes = Array.from({ length: 25 }, (_, index) => ({
       id: `box-${index}`,

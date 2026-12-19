@@ -106,8 +106,11 @@ export function drawingShapesForSelection(
   selectedIds: ReadonlySet<string>,
 ): DrawingShape[] {
   if (selectedIds.size === 0) return [];
+  // Excalidraw keeps an id for its first element and gives any later one a new id.
   const byId = new Map<string, DrawingElement>();
-  for (const element of elements) if (!element.isDeleted) byId.set(element.id, element);
+  for (const element of elements) {
+    if (!element.isDeleted && !byId.has(element.id)) byId.set(element.id, element);
+  }
   // Either side of a binding is enough, as when Excalidraw repairs a scene it loads.
   const labels = new Map<string, DrawingElement>();
   const containers = new Map<string, string>();
