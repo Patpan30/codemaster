@@ -449,7 +449,8 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (
         <T>
-          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the{" "}
+          Multitasking collects pseudonymous product usage data to improve the app. To opt out, see
+          the{" "}
           <a
             className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
             href={PRIVACY_POLICY_URL}
@@ -1011,7 +1012,7 @@ function FindProjectsSection({
           </span>
           <span className="block text-xs text-muted-foreground">
             <T>
-              T3 Code can read your <Var>{importSourcesLabel}</Var> session history to find the
+              Multitasking can read your <Var>{importSourcesLabel}</Var> session history to find the
               folders you worked in, and their git remotes.
             </T>
           </span>
@@ -1244,7 +1245,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
             <SmartphoneIcon className="size-4" />
           </RowIcon>
           <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            <T>Use T3 Code on your phone</T>
+            <T>Use Multitasking on your phone</T>
           </span>
           <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
             {open ? gt`Hide` : gt`Set up`}
@@ -1270,7 +1271,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
                 size={124}
                 level="M"
                 marginSize={2}
-                title={gt`T3 Code app for iPhone and Android`}
+                title={gt`Multitasking app for iPhone and Android`}
               />
             </div>
           </div>

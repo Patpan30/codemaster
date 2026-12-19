@@ -9,7 +9,7 @@
           "image-name": "text.svg",
           "name": "Text",
           "position": {
-            "scale": 8.5,
+            "scale": 6.4,
             "translation-in-points": [0, 0]
           }
         }
