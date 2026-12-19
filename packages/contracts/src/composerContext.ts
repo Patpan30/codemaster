@@ -30,6 +30,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "drawing-comment",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -51,6 +52,7 @@ export const COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS = 2_048;
 export const COMPOSER_CONTEXT_TAG_NAME_MAX_CHARS = 255;
 export const COMPOSER_CONTEXT_PREVIEW_ELEMENTS_MAX = 50;
 export const COMPOSER_CONTEXT_PREVIEW_STYLE_CHANGES_MAX = 200;
+export const COMPOSER_CONTEXT_DRAWING_SHAPES_MAX = 20;
 
 export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
@@ -270,6 +272,22 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+export const DrawingCommentContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("drawing-comment"),
+  source: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("file"), path: ShortString }),
+    Schema.Struct({ type: Schema.Literal("chat") }),
+  ]),
+  comment: BoundedString(COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS),
+  shapes: Schema.Array(
+    Schema.Struct({ id: ShortString, type: ShortString, text: ShortString }),
+  ).check(Schema.isMaxLength(COMPOSER_CONTEXT_DRAWING_SHAPES_MAX)),
+  drawingContextId: Schema.optionalKey(ComposerContextId),
+  screenshotContextId: Schema.optionalKey(ComposerContextId),
+});
+export type DrawingCommentContextRecord = typeof DrawingCommentContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -302,6 +320,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  DrawingCommentContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

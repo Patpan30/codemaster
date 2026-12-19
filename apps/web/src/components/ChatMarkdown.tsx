@@ -230,6 +230,7 @@ import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownStreamBlocks, type MarkdownStreamBlocks } from "./chat/markdownStreamBlocks";
+import { MarkdownExcalidrawCodeBlock } from "./chat/MarkdownExcalidrawCodeBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -2231,6 +2232,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
+      threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -2277,6 +2279,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
         >
           {highlightedCode}
         </MarkdownMermaidCodeBlock>
+      );
+    }
+    if (language === "excalidraw") {
+      return (
+        <MarkdownExcalidrawCodeBlock
+          code={codeBlock.code}
+          fenceTitle={fenceTitle}
+          theme={resolvedTheme}
+          isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+          threadRef={threadRef}
+        >
+          {highlightedCode}
+        </MarkdownExcalidrawCodeBlock>
       );
     }
     if (previewMarkdownFences && /^(?:markdown|md)$/i.test(language)) {

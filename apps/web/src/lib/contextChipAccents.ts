@@ -6,6 +6,7 @@ export const CONTEXT_CHIP_ACCENTS = {
   terminal: "oklch(0.62 0.134 163)",
   element: "oklch(0.62 0.134 70)",
   "preview-annotation": "oklch(0.62 0.134 70)",
+  "drawing-comment": "oklch(0.62 0.15 340)",
   "review-comment": "oklch(0.62 0.16 292)",
   "pull-request": "oklch(0.62 0.16 277)",
   "pr-open": "oklch(0.62 0.134 163)",

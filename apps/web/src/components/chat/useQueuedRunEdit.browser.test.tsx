@@ -20,11 +20,20 @@ import { toastManager } from "../ui/toast";
 
 import { act, render } from "../../../test/render";
 import { useComposerDraftStore, useComposerThreadDraft } from "../../composerDraftStore";
-import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { threadContextReference } from "../../lib/composerContextRecords";
+import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+  removeInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  attachmentContextRecord,
+  drawingCommentContextRecord,
+  threadContextReference,
+} from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { reconcileAttachmentContextReferences } from "./composerContextUndo";
 import { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
@@ -252,6 +261,7 @@ const savedContent = (prompt: string) => ({
   terminalContexts: [],
   reviewComments: [],
   previewAnnotations: [],
+  drawingComments: [],
   threadContexts: [],
   environmentContexts: [],
 });
@@ -494,11 +504,34 @@ describe("useQueuedRunEdit", () => {
     },
   );
 
-  it("saves only the thread mentions and attachments still in the edited message", async () => {
+  it("saves only the mentions, drawing comments and attachments still in the edited message", async () => {
     const { hook } = setup();
     mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
     const kept = threadContextRecord(THREAD_B, "Kept");
     const removed = threadContextRecord(THREAD_A, "Removed");
+    // A chat drawing comment's drawing is attached without a chip of its own.
+    const drawingComment = drawingCommentContextRecord(
+      {
+        id: "local-drawing",
+        source: { type: "chat" },
+        title: "Drawing",
+        comment: "Make it red",
+        shapes: [{ id: "r1", type: "rectangle", text: "" }],
+      },
+      { drawingContextId: "local-drawing" },
+    );
+    const drawing = {
+      type: "file" as const,
+      id: ChatAttachmentId.make("server-drawing"),
+      name: "drawing-1a47e90b.excalidraw",
+      mimeType: "application/json",
+      sizeBytes: 30,
+    };
+    const drawingRecord = attachmentContextRecord({
+      attachment: drawing,
+      attachmentId: drawing.id,
+      contextId: ComposerContextId.make("file_local-drawing"),
+    });
     const removedImageId = ChatAttachmentId.make("server-image-removed");
     const keptFileId = ChatAttachmentId.make("server-file-kept");
     const removedImageContextId = ComposerContextId.make("image_local-removed");
@@ -546,12 +579,27 @@ describe("useQueuedRunEdit", () => {
         contextId: removedImageContextId,
         label: "image.png",
       }),
+      formatInlineContextReference({
+        kind: "drawing-comment",
+        contextId: drawingComment.contextId,
+        label: drawingComment.label,
+      }),
     ].join(" and ");
     const messages = [
       {
         id: messageId,
         text,
-        context: { version: 1, records: [kept, removed, removedImageRecord, keptFileRecord] },
+        context: {
+          version: 1,
+          records: [
+            kept,
+            removed,
+            removedImageRecord,
+            keptFileRecord,
+            drawingComment,
+            drawingRecord,
+          ],
+        },
       },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
@@ -560,7 +608,7 @@ describe("useQueuedRunEdit", () => {
         runId: RUN,
         messageId,
         text,
-        attachments: [removedImage, keptFile],
+        attachments: [removedImage, keptFile, drawing],
       }),
     );
     const target = requireHook(hook).draftTarget;
@@ -568,6 +616,43 @@ describe("useQueuedRunEdit", () => {
       useComposerDraftStore.getState().setThreadContexts(target, [kept]);
       requireHook(hook).removeEditingAttachment(removedImageId);
     });
+    // The composer's reconciliation as the text changes, as on deleting a chip or undoing that.
+    const editPrompt = (prompt: string) =>
+      act(() => {
+        useComposerDraftStore.getState().setPrompt(target, prompt);
+        const edit = requireHook(hook);
+        const changes = reconcileAttachmentContextReferences({
+          referencedContextIds: new Set(collectInlineContextIds(prompt)),
+          files: [],
+          queuedAttachments: edit.editingAttachments ?? [],
+          removedQueuedAttachments: edit.removedEditingAttachments,
+          images: [],
+          previewAnnotations: [],
+          drawingComments: [],
+          retained: {
+            files: new Map(),
+            previewAnnotations: new Map(),
+            drawingComments: new Map(),
+            restoredQueuedImageIds: new Set(),
+          },
+        });
+        for (const id of changes.queuedAttachmentIdsToRemove) edit.removeEditingAttachment(id);
+        for (const restored of changes.queuedAttachmentsToRestore) {
+          edit.restoreEditingAttachment(restored);
+        }
+      });
+    const editedAttachments = () =>
+      requireHook(hook).editingAttachments?.map(({ attachment }) => attachment);
+    const withDrawing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
+    const withoutDrawing = removeInlineContextReference(
+      withDrawing,
+      drawingComment.contextId,
+    ).prompt;
+    await editPrompt(withoutDrawing);
+    expect(editedAttachments()).toEqual([keptFile]);
+    await editPrompt(withDrawing);
+    expect(editedAttachments()).toEqual([keptFile, drawing]);
+    await editPrompt(withoutDrawing);
 
     const draft = useComposerDraftStore.getState().getComposerDraft(target);
     expect(draft?.prompt).not.toContain(removedImageContextId);

@@ -20,7 +20,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
-import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon } from "lucide-react";
+import { MessageCircleIcon, MousePointerClickIcon, QuoteIcon, ShapesIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -35,6 +35,10 @@ import {
 import { useAttachmentUploadProgress } from "~/hooks/useAttachmentUploadProgress";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import {
+  drawingCommentContextId,
+  drawingCommentContextLabel,
+  drawingCommentPreviewText,
+  type DrawingCommentDraft,
   fileContextReference,
   imageContextReference,
   isPullRequestSummaryContext,
@@ -85,6 +89,7 @@ export type ComposerDraftContextRecord =
       record: PreviewAnnotationPayload;
       screenshot?: ComposerImageAttachment | undefined;
     }
+  | { kind: "drawing-comment"; record: DrawingCommentDraft }
   | {
       kind: "image";
       record: ComposerImageContextAttachment;
@@ -122,6 +127,7 @@ export function composerContextRecordsFromDraft(input: {
   terminalContexts: ReadonlyArray<TerminalContextDraft>;
   reviewComments?: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
+  drawingComments?: ReadonlyArray<DrawingCommentDraft>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   images?: ReadonlyArray<ComposerImageAttachment>;
@@ -191,6 +197,9 @@ export function composerContextRecordsFromDraft(input: {
       record,
       screenshot: imagesById.get(record.id),
     });
+  }
+  for (const record of input.drawingComments ?? []) {
+    records.set(drawingCommentContextId(record.id), { kind: "drawing-comment", record });
   }
   for (const record of input.threadContexts ?? []) {
     records.set(record.contextId, { kind: "thread", record });
@@ -559,6 +568,23 @@ function ComposerPreviewAnnotationDetails({
   );
 }
 
+function DrawingCommentContextChip(props: {
+  comment: DrawingCommentDraft;
+  detailsMode: ContextPresentationCapability["details"];
+}) {
+  const m = useMessages();
+  return (
+    <ContextChip
+      icon={<ShapesIcon />}
+      label={drawingCommentContextLabel(props.comment, m)}
+      kindLabel={msg("Drawing comment")}
+      details={drawingCommentPreviewText(props.comment.comment)}
+      detailsMode={props.detailsMode}
+      kind="drawing-comment"
+    />
+  );
+}
+
 function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   const { environmentId } = use(ComposerContextActionsContext);
   const linkedEnvironments = useLinkedEnvironments(environmentId);
@@ -600,6 +626,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "terminal",
     "review-comment",
     "preview-annotation",
+    "drawing-comment",
     "thread",
     "environment",
   ],
@@ -676,6 +703,19 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
           <PreviewAnnotationContextChip
             annotation={entry.record}
             screenshot={entry.screenshot}
+            detailsMode={definition.capabilities.details}
+          />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "drawing-comment",
+      canRender: (entry) => entry.kind === "drawing-comment",
+      render: (entry, context, definition) =>
+        entry.kind === "drawing-comment" ? (
+          <DrawingCommentContextChip
+            comment={entry.record}
             detailsMode={definition.capabilities.details}
           />
         ) : (

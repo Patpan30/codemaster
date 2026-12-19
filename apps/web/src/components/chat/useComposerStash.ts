@@ -46,6 +46,8 @@ import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
 import {
   asKnownContextRecord,
+  drawingCommentContextRecord,
+  type DrawingCommentDraft,
   isResponseContextRecord,
   previewAnnotationContextRecord,
   reviewCommentContextRecord,
@@ -113,6 +115,7 @@ export function useComposerStash(input: {
   readonly composerMenuOpen: boolean;
   readonly isComposerCollapsedMobile: boolean;
   readonly composerPreviewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+  readonly composerDrawingComments: ReadonlyArray<DrawingCommentDraft>;
   readonly composerReviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly composerThreadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly attachmentTargetKey: string;
@@ -156,6 +159,7 @@ export function useComposerStash(input: {
     composerMenuOpen,
     isComposerCollapsedMobile,
     composerPreviewAnnotations,
+    composerDrawingComments,
     composerReviewComments,
     composerThreadContexts,
     attachmentTargetKey,
@@ -176,6 +180,9 @@ export function useComposerStash(input: {
   const addComposerDraftFiles = useComposerDraftStore((store) => store.addFiles);
   const removeComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.removePreviewAnnotation,
+  );
+  const removeComposerDraftDrawingComment = useComposerDraftStore(
+    (store) => store.removeDrawingComment,
   );
   const removeComposerDraftReviewComment = useComposerDraftStore(
     (store) => store.removeReviewComment,
@@ -382,6 +389,8 @@ export function useComposerStash(input: {
       );
       const existingFileKeys = new Set(composerFilesNow.map(composerFileDedupKey));
       const reattachMarkers = composerFilesNow.filter(composerFileNeedsReattach);
+      // A drawing comment's drawing comes back as its own file, without a chip.
+      const drawingIds = new Set((draftNow?.drawingComments ?? []).map(({ id }) => id));
       const restoredMarkerIds = new Set<string>();
       const duplicateFiles: PersistedComposerFileAttachment[] = [];
       const markerReplacements: ComposerFileAttachment[] = [];
@@ -408,10 +417,13 @@ export function useComposerStash(input: {
           }
           continue;
         }
-        const reattachMarker = reattachMarkers.find(
-          (marker) =>
-            !restoredMarkerIds.has(marker.id) && composerFileMatchesReattachMarker(marker, file),
-        );
+        const reattachMarker = drawingIds.has(file.id)
+          ? undefined
+          : reattachMarkers.find(
+              (marker) =>
+                !restoredMarkerIds.has(marker.id) &&
+                composerFileMatchesReattachMarker(marker, file),
+            );
         if (reattachMarker) {
           restoredMarkerIds.add(reattachMarker.id);
           existingFileKeys.add(key);
@@ -425,7 +437,7 @@ export function useComposerStash(input: {
           }
           continue;
         }
-        if (existingFileKeys.has(key)) {
+        if (existingFileKeys.has(key) && !drawingIds.has(file.id)) {
           if (!expired && !retainedUploadIds.has(file.attachmentId)) {
             duplicateFiles.push(file);
           }
@@ -486,7 +498,16 @@ export function useComposerStash(input: {
       }
       const restoredFiles = [...markerReplacements, ...filesToAppend];
       if (restoredFiles.length > 0) {
-        addComposerDraftFiles(composerDraftTarget, restoredFiles, { appendReference: true });
+        addComposerDraftFiles(
+          composerDraftTarget,
+          restoredFiles.filter((file) => !drawingIds.has(file.id)),
+          { appendReference: true },
+        );
+        addComposerDraftFiles(
+          composerDraftTarget,
+          restoredFiles.filter((file) => drawingIds.has(file.id)),
+          { allowDuplicates: true },
+        );
         const restoredFilePrompt = getComposerDraft(composerDraftTarget)?.prompt;
         if (restoredFilePrompt !== undefined && restoredFilePrompt !== promptRef.current) {
           promptRef.current = restoredFilePrompt;
@@ -668,6 +689,11 @@ export function useComposerStash(input: {
             : undefined,
         }),
       ),
+      ...composerDrawingComments.map((comment) =>
+        drawingCommentContextRecord(comment, {
+          drawingContextId: files.some((file) => file.id === comment.id) ? comment.id : undefined,
+        }),
+      ),
     ];
     // The snapshot only holds compressed images; a still-compressing one would land in the
     // emptied composer instead of travelling with this entry.
@@ -815,6 +841,9 @@ export function useComposerStash(input: {
         for (const annotation of composerPreviewAnnotations) {
           releaseAttachmentUpload(annotation.id);
           removeComposerDraftPreviewAnnotation(stashTarget, annotation.id);
+        }
+        for (const comment of composerDrawingComments) {
+          removeComposerDraftDrawingComment(stashTarget, comment.id);
         }
         setComposerDraftPrompt(stashTarget, "");
         for (const image of images) {

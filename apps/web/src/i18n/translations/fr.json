@@ -7794,6 +7794,7 @@
   "1764defd1d3b1deb": "Appareil",
   "c3117cc485d775d5": "Regardez un simulateur iOS ou un émulateur Android.",
   "e00d3a5841d2ccdc": "Posez une question annexe pendant que ce fil continue de travailler.",
+  "8db449d7bc40c2f6": "Dessin",
   "39727ba5f67a4a40": ["Fil sur ", ["label"]],
   "f95dc5670367329e": "approbation requise",
   "89d8a5ccb300286d": "réponse requise",
@@ -8582,6 +8583,7 @@
     ]
   ],
   "293377eb25ebdf48": "Annotation de l’aperçu",
+  "ed76150af25b55b7": "Commentaire du dessin",
   "9ffc2b5860b3aaa4": "échec de l’envoi",
   "5b472f57107b9a40": "joindre à nouveau",
   "6ab65beb9ec9bbb5": ["Vidéo d’aperçu jointe, ", ["name"], ", ", ["size"]],
@@ -9132,6 +9134,18 @@
       }
     ]
   ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " forme"],
+        "other": [["count"], " formes"]
+      }
+    ]
+  ],
   "7bd8c69e96c39d0f": "L’API Presse-papiers n’est pas disponible pour copier le lien de la pull request.",
   "094eb44f1a7fd0a1": "Impossible de copier le lien de la pull request dans le presse-papiers.",
   "4bb536911ff6387f": "L’API Presse-papiers n’est pas disponible pour copier le fil.",
@@ -9517,6 +9531,7 @@
   "f375755981ab2e2b": "Résolvez les doublons de noms de clés avant l’envoi.",
   "32137d14e14a2f21": "Protégez ou supprimez les clés en attente avant l’envoi.",
   "8178a60ae9696668": "Mettez à jour ce serveur pour envoyer des fichiers avec les réponses aux questions",
+  "ebc3949784fb2eef": "Mettez à jour ce serveur pour envoyer des commentaires de dessins",
   "ed9c6eb7c5321dcf": "Joignez à nouveau le fichier interrompu ou retirez-le",
   "9c1fd8d1616cfe23": "Joignez à nouveau les fichiers interrompus ou retirez-les",
   "2221248c726b52db": "Sélectionnez au moins un modèle.",
@@ -10096,6 +10111,7 @@
   "66b65f235fdd01aa": "Actions du bloc de code",
   "c68470373c7ae380": "Exécuter dans le terminal",
   "f8c4463601e2eb2e": "Détails",
+  "9c5fb18560684eee": "Afficher le dessin",
   "5a3d31f639231275": "Chemin complet",
   "a8d56811af708de0": "Copier le chemin relatif",
   "273bbf3c4e0ccbe3": "Chemin relatif",
@@ -10109,6 +10125,8 @@
   "ca2745d6d9c14356": ["Options du fichier ", ["label"]],
   "d69220a359d235f6": "Afficher le diagramme",
   "96416bed11a3cdfc": "Afficher le code",
+  "bbe2bab47358f5a4": "Ouvrir le dessin",
+  "e26e78eab95549a4": "Dessin non valide",
   "b62419981ad56c12": "Copier le tableau",
   "6c71d251d9917587": "Copier en Markdown",
   "d510b122f84051a0": "Copier en CSV",
@@ -11251,6 +11269,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Annotation de l’aperçu, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Commentaire du dessin, ", ["label"]],
   "cebc83d08a9ca1ac": "La sortie n’est plus disponible.",
   "9a96cfddf03ad9f6": "Image de sortie de l’outil",
   "518ab3d00c796a64": "Résultat de recherche",
@@ -12363,6 +12382,20 @@
   "da8a86d407f89058": "Développer tous les dossiers",
   "7e23a7462deca63c": "Supprimé",
   "9aea542ec6a53fc9": "Ajouté",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Commenter ", ["count"], " forme"],
+        "other": ["Commenter ", ["count"], " formes"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Chargement du dessin…",
+  "8f4518fc40bd4111": "Fermer l’onglet",
+  "68cc052baa71d64a": "Ce dessin n’est plus disponible.",
+  "3340af4179f4d76f": "Ajuster le dessin",
   "3f2254956e8df58c": "Afficher la source Mermaid",
   "c7734d64c9da374f": "Afficher le diagramme rendu",
   "2677b2dcc81ecb76": "Afficher la source",
@@ -12473,6 +12506,8 @@
   "1e3cfab852f4e9e7": "Chapitre",
   "8235cb84aab88fdf": "Chapitre suivant",
   "2c55e87df6e25a97": ["Chapitre ", ["page"], " sur ", ["count"]],
+  "074b9315bc81611a": "Ce fichier n’est pas un dessin valide. Affichage de sa source.",
+  "15bf34d22b31c31d": "Ce dessin est trop volumineux pour être affiché. Affichage de sa source.",
   "bd3814105d61faa7": "Aucune entrée de ce dossier n’est disponible dans l’index partiel de l’espace de travail.",
   "ba3207016a512c9f": "Ce dossier est vide.",
   "05d9f72f0ecd2ea7": ["Parcourir ", ["folder"]],
@@ -12510,6 +12545,8 @@
   "d4f11bddd5433567": "Mot de passe du fichier",
   "51cbb1c3dc221ce0": "Déverrouiller",
   "d3712f31ab236465": "Ce fichier n’est pas disponible.",
+  "3d61778c31caa69b": "Afficher la source Excalidraw",
+  "25e0d503b8736780": "Afficher le dessin rendu",
   "7cf00bd57f039338": "Fichier",
   "d78cfeb7477ba03b": "Cette connexion ne peut pas lire les fichiers de l’hôte.",
   "9fff0b93f46f5dc7": "Ouvrir le fichier dans le navigateur d’aperçu",

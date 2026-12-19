@@ -107,6 +107,7 @@ import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-reque
 import { SavedSecretChip } from "./SavedSecretChip";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
+  drawingCommentAttachmentIds,
   LONE_IMAGE_MIN_SIDE_PX,
   loneImageFrameSize,
   resolvePreviewAnnotationImage,
@@ -675,9 +676,6 @@ function UserTimelineRow({
       voiceMessageDuration(file) !== null ||
       (file.downloadable !== false && filePreviewKind(file) === "audio"),
   );
-  const otherUserFiles = userFiles.filter(
-    (file) => !isVideoAttachment(file) && !userAudio.includes(file),
-  );
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
@@ -699,6 +697,13 @@ function UserTimelineRow({
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const drawingFileIds = drawingCommentAttachmentIds(
+    resolvedContext.records,
+    resolvedContext.recordsById,
+  );
+  const otherUserFiles = userFiles.filter(
+    (file) => !isVideoAttachment(file) && !userAudio.includes(file) && !drawingFileIds.has(file.id),
+  );
   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {

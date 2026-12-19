@@ -408,7 +408,17 @@ export function restoreComposerDraft(
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
   store.addImages(draftTarget, images);
-  store.addFiles(draftTarget, snapshot.files);
+  // A drawing comment's drawing is its own file even when another file looks the same.
+  const drawingIds = new Set(snapshot.drawingComments.map((comment) => comment.id));
+  store.addFiles(
+    draftTarget,
+    snapshot.files.filter((file) => !drawingIds.has(file.id)),
+  );
+  store.addFiles(
+    draftTarget,
+    snapshot.files.filter((file) => drawingIds.has(file.id)),
+    { allowDuplicates: true },
+  );
   store.setTerminalContexts(
     draftTarget,
     withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),
@@ -416,6 +426,10 @@ export function restoreComposerDraft(
   store.setPreviewAnnotations(
     draftTarget,
     withRestored(current?.previewAnnotations, snapshot.previewAnnotations, (entry) => entry.id),
+  );
+  store.setDrawingComments(
+    draftTarget,
+    withRestored(current?.drawingComments, snapshot.drawingComments, (comment) => comment.id),
   );
   store.setReviewComments(
     draftTarget,

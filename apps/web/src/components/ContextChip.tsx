@@ -19,6 +19,7 @@ const contextChipVariants = cva(
         terminal: "[--context-chip-accent:var(--context-chip-terminal)]",
         element: "[--context-chip-accent:var(--context-chip-element)]",
         "preview-annotation": "[--context-chip-accent:var(--context-chip-preview-annotation)]",
+        "drawing-comment": "[--context-chip-accent:var(--context-chip-drawing-comment)]",
         "review-comment": "[--context-chip-accent:var(--context-chip-review-comment)]",
         "pull-request": "[--context-chip-accent:var(--context-chip-pull-request)]",
         "pr-open": "[--context-chip-accent:var(--context-chip-pr-open)]",

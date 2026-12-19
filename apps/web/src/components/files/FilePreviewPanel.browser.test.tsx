@@ -205,10 +205,11 @@ import FilePreviewPanel from "./FilePreviewPanel";
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown", "t3code.renderExcalidraw"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
+  localStorage.removeItem(keys[2]!);
   state.file = null;
   state.readError = null;
   state.fileRefresh.mockReset();
@@ -775,6 +776,91 @@ describe("workspace image previews", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
     await vi.waitFor(() => expect(image()).not.toBe(loaded));
+  });
+});
+
+describe("excalidraw drawings", () => {
+  const rectangle = JSON.stringify({
+    type: "excalidraw",
+    elements: [{ id: "r1", type: "rectangle", x: 0, y: 0, width: 200, height: 100 }],
+  });
+  // A file past the 1 MB read arrives cut off, with the whole file's byte length.
+  const drawingFile = (contents: string, byteLength = contents.length) => {
+    state.file = {
+      relativePath: "docs/a.excalidraw",
+      contents,
+      byteLength,
+      truncated: byteLength > contents.length,
+    };
+    return (
+      <div style={{ height: 500, display: "flex", flexDirection: "column" }}>
+        {filePreview("docs/a.excalidraw")}
+      </div>
+    );
+  };
+  // Each test serves its own URL: downloaded files are cached by URL.
+  const serveWholeFile = (url: string, text: string | Promise<string>) => {
+    state.assetUrl = { _tag: "Success", url, expiresAt: Number.MAX_SAFE_INTEGER };
+    const realFetch = globalThis.fetch;
+    return vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) =>
+        new URL(String(input), location.href).pathname === url
+          ? new Response(await text)
+          : realFetch(input, init),
+      );
+  };
+  const canvas = () => document.querySelector("[data-excalidraw-viewer] canvas");
+  const shownSource = () =>
+    [...document.querySelectorAll("*")]
+      .map((element) => element.shadowRoot?.textContent ?? "")
+      .join("");
+
+  it("shows a .excalidraw file as a drawing, and its JSON behind the source toggle", async () => {
+    using _settings = setup();
+    await using screen = await render(drawingFile(rectangle));
+    // Loading Excalidraw is the slow part.
+    await vi.waitFor(() => expect(canvas()).not.toBeNull(), { timeout: 10_000 });
+    const loaded = canvas();
+
+    await screen.rerender(drawingFile(rectangle));
+    expect(canvas(), "an unchanged drawing was remounted").toBe(loaded);
+
+    await screen.getByRole("button", { name: "Show Excalidraw source" }).click();
+    await vi.waitFor(() => expect(shownSource()).toContain('"id":"r1"'));
+    expect(screen.container.querySelector("[data-excalidraw-viewer]")).toBeNull();
+  });
+
+  it("draws a file past the 1 MB read once its whole text arrives", async () => {
+    using _settings = setup();
+    const bigDrawing = () => drawingFile(rectangle.slice(0, 20), 2_000_000);
+    await using screen = await render(bigDrawing());
+    await expect.element(screen.getByText("Loading drawing…")).toBeVisible();
+
+    const whole = Promise.withResolvers<string>();
+    using _fetch = serveWholeFile("/assets/big.excalidraw", whole.promise);
+    await screen.rerender(bigDrawing());
+    await expect.element(screen.getByText("Loading drawing…")).toBeVisible();
+
+    whole.resolve(rectangle);
+    await vi.waitFor(() => expect(canvas()).not.toBeNull(), { timeout: 10_000 });
+  });
+
+  it("shows the source of a .excalidraw file it cannot draw, with a note saying why", async () => {
+    using _settings = setup();
+    await using screen = await render(drawingFile('{"type":"excalidraw","elements":[{"id":"r1",'));
+    await expect
+      .element(screen.getByText("This file is not a valid drawing. Showing its source."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(shownSource()).toContain('"elements":[{"id":"r1",'));
+
+    using _fetch = serveWholeFile("/assets/huge.excalidraw", `${rectangle}\n"past the 5 MB limit"`);
+    await screen.rerender(drawingFile('{"type":"excalidraw","elements":[', 6_000_000));
+    await expect
+      .element(screen.getByText("This drawing is too large to show. Showing its source."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(shownSource()).toContain("past the 5 MB limit"));
+    expect(screen.container.querySelector("[data-excalidraw-viewer]")).toBeNull();
   });
 });
 

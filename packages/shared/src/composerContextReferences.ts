@@ -3,6 +3,7 @@ import {
   ComposerContextId,
   type ComposerContextKind,
   type ComposerContextRecord,
+  type DrawingCommentContextRecord,
   type ElementContextDetails,
   type EnvironmentId,
   type KnownComposerContextRecord,
@@ -413,7 +414,23 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
-function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
+// Providers list a message's files by name, not context id, so name the drawing file the same way.
+function formatDrawingLocation(
+  record: DrawingCommentContextRecord,
+  recordsById: ReadonlyMap<ComposerContextId, ComposerContextRecord | undefined>,
+): string {
+  if (record.source.type === "file") return record.source.path;
+  if (record.drawingContextId === undefined) return "unavailable";
+  const drawing = recordsById.get(record.drawingContextId);
+  return drawing?.kind === "file" && "name" in drawing
+    ? `attached file ${JSON.stringify(drawing.name)}`
+    : `attached file ref=${record.drawingContextId}`;
+}
+
+function formatComposerContextProviderPayload(
+  record: KnownComposerContextRecord,
+  recordsById: ReadonlyMap<ComposerContextId, ComposerContextRecord | undefined>,
+): string {
   switch (record.kind) {
     case "image":
     case "file":
@@ -499,6 +516,21 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
         `environmentId: ${record.environmentId}`,
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
+    case "drawing-comment": {
+      const lines = [`drawing: ${formatDrawingLocation(record, recordsById)}`];
+      if (record.comment.trim()) lines.push(`comment: ${record.comment.trim()}`);
+      if (record.shapes.length > 0) {
+        lines.push(
+          "shapes:",
+          ...record.shapes.map(
+            (shape) =>
+              `- id=${shape.id} ${shape.type}${shape.text ? ` ${JSON.stringify(shape.text)}` : ""}`,
+          ),
+        );
+      }
+      if (record.screenshotContextId) lines.push(`screenshot: ref=${record.screenshotContextId}`);
+      return lines.join("\n");
+    }
   }
 }
 
@@ -506,13 +538,14 @@ function formatEnvelopeEntry(
   kind: ComposerContextKind,
   contextId: ComposerContextId,
   record: ComposerContextRecord | undefined,
+  recordsById: ReadonlyMap<ComposerContextId, ComposerContextRecord | undefined>,
 ): string {
   const open = `<${CONTEXT_ENTRY_TAG} kind="${escapeAttribute(kind)}" id="${escapeAttribute(contextId)}"`;
   if (!record) return `${open} unavailable="true"/>`;
   const body =
     "payload" in record
       ? JSON.stringify(record.payload)
-      : formatComposerContextProviderPayload(record);
+      : formatComposerContextProviderPayload(record, recordsById);
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
 }
 
@@ -551,6 +584,7 @@ export function projectComposerContextForProvider(input: {
       record?.kind ?? occurrence.kind,
       occurrence.contextId,
       record,
+      recordsById,
     );
     entries.push(entry);
   }
@@ -657,13 +691,18 @@ export function reidentifyComposerContext(
       records: records.map((record) => ({
         ...record,
         contextId: ids.get(record.contextId)!,
-        ...(record.kind === "preview-annotation" &&
+        ...((record.kind === "preview-annotation" || record.kind === "drawing-comment") &&
         "screenshotContextId" in record &&
         record.screenshotContextId
           ? {
               screenshotContextId:
                 ids.get(record.screenshotContextId) ?? record.screenshotContextId,
             }
+          : {}),
+        ...(record.kind === "drawing-comment" &&
+        "drawingContextId" in record &&
+        record.drawingContextId
+          ? { drawingContextId: ids.get(record.drawingContextId) ?? record.drawingContextId }
           : {}),
       })),
     },

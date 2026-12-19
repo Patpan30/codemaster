@@ -101,7 +101,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     createdAt,
     attachmentsPromise,
     usesAttachmentUploads,
-    readFileBlockReason,
+    readBlockReason,
     buildOutgoingMessageContext,
     isCurrentSend,
     draftChangedDuringPreparation,
@@ -115,7 +115,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly createdAt: string;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
-    readonly readFileBlockReason: () => string | null;
+    readonly readBlockReason: () => string | null;
     readonly buildOutgoingMessageContext: (
       attachmentIds: ReadonlyArray<string>,
     ) => ReturnType<typeof buildMessageContext>;
@@ -137,8 +137,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         throw new Error(
           m(msg("Draft changed while preparing this message. Review it and send again.")),
         );
-      const fileBlockReason = readFileBlockReason();
-      if (fileBlockReason !== null) throw new Error(fileBlockReason);
+      const blockReason = readBlockReason();
+      if (blockReason !== null) throw new Error(blockReason);
       const context = buildOutgoingMessageContext(
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );

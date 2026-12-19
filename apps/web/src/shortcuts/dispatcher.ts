@@ -136,6 +136,14 @@ function dispatchKeyDown(event: KeyboardEvent, view: Window): void {
   }
 }
 
+/**
+ * Runs the bubble-phase scopes for a keydown that a focused widget stopped before it reached the
+ * window, as though it had bubbled there. Capture scopes have already run.
+ */
+export function dispatchStoppedKeyDown(event: KeyboardEvent): void {
+  dispatchKeyDown(event, event.view ?? window);
+}
+
 const keydownWindows = new WeakSet<Window>();
 function ensureKeydownListener(view: Window | undefined) {
   if (typeof window === "undefined") return;

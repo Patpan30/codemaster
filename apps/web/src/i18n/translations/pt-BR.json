@@ -7743,6 +7743,7 @@
   "1764defd1d3b1deb": "Dispositivo",
   "c3117cc485d775d5": "Acompanhe um iOS Simulator ou Android Emulator.",
   "e00d3a5841d2ccdc": "Faça uma pergunta paralela enquanto esta thread continua trabalhando.",
+  "8db449d7bc40c2f6": "Desenho",
   "39727ba5f67a4a40": ["Thread em ", ["label"]],
   "f95dc5670367329e": "precisa de aprovação",
   "89d8a5ccb300286d": "precisa de resposta",
@@ -8563,6 +8564,7 @@
     ]
   ],
   "293377eb25ebdf48": "Anotação da pré-visualização",
+  "ed76150af25b55b7": "Comentário do desenho",
   "9ffc2b5860b3aaa4": "falha no upload",
   "5b472f57107b9a40": "anexar novamente",
   "6ab65beb9ec9bbb5": ["Vídeo da pré-visualização anexado, ", ["name"], ", ", ["size"]],
@@ -9109,6 +9111,18 @@
       }
     ]
   ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " forma"],
+        "other": [["count"], " formas"]
+      }
+    ]
+  ],
   "7bd8c69e96c39d0f": "A API da área de transferência não está disponível ao copiar o link do pull request.",
   "094eb44f1a7fd0a1": "Falha ao copiar o link do pull request para a área de transferência.",
   "4bb536911ff6387f": "A API da área de transferência não está disponível ao copiar a thread.",
@@ -9491,6 +9505,7 @@
   "f375755981ab2e2b": "Resolva os nomes de chave duplicados antes de enviar.",
   "32137d14e14a2f21": "Proteja ou remova as chaves pendentes antes de enviar.",
   "8178a60ae9696668": "Atualize este servidor para enviar arquivos com respostas a perguntas",
+  "ebc3949784fb2eef": "Atualize este servidor para enviar comentários de desenhos",
   "ed9c6eb7c5321dcf": "Anexe novamente o arquivo interrompido ou remova-o",
   "9c1fd8d1616cfe23": "Anexe novamente os arquivos interrompidos ou remova-os",
   "2221248c726b52db": "Selecione pelo menos um modelo.",
@@ -10062,6 +10077,7 @@
   "66b65f235fdd01aa": "Ações do bloco de código",
   "c68470373c7ae380": "Executar no terminal",
   "f8c4463601e2eb2e": "Detalhes",
+  "9c5fb18560684eee": "Mostrar desenho",
   "5a3d31f639231275": "Caminho completo",
   "a8d56811af708de0": "Copiar caminho relativo",
   "273bbf3c4e0ccbe3": "Caminho relativo",
@@ -10075,6 +10091,8 @@
   "ca2745d6d9c14356": ["Opções do arquivo ", ["label"]],
   "d69220a359d235f6": "Mostrar diagrama",
   "96416bed11a3cdfc": "Mostrar código",
+  "bbe2bab47358f5a4": "Abrir desenho",
+  "e26e78eab95549a4": "Desenho inválido",
   "b62419981ad56c12": "Copiar tabela",
   "6c71d251d9917587": "Copiar como Markdown",
   "d510b122f84051a0": "Copiar como CSV",
@@ -11210,6 +11228,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Anotação da pré-visualização, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Comentário do desenho, ", ["label"]],
   "cebc83d08a9ca1ac": "A saída não está mais disponível.",
   "9a96cfddf03ad9f6": "Imagem da saída da ferramenta",
   "518ab3d00c796a64": "Resultado da pesquisa",
@@ -12313,6 +12332,20 @@
   "da8a86d407f89058": "Expandir todas as pastas",
   "7e23a7462deca63c": "Removido",
   "9aea542ec6a53fc9": "Adicionado",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Comentar ", ["count"], " forma"],
+        "other": ["Comentar ", ["count"], " formas"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Carregando o desenho…",
+  "8f4518fc40bd4111": "Fechar aba",
+  "68cc052baa71d64a": "Este desenho não está mais disponível.",
+  "3340af4179f4d76f": "Ajustar desenho",
   "3f2254956e8df58c": "Mostrar o código Mermaid",
   "c7734d64c9da374f": "Mostrar o diagrama renderizado",
   "2677b2dcc81ecb76": "Mostrar código-fonte",
@@ -12423,6 +12456,8 @@
   "1e3cfab852f4e9e7": "Capítulo",
   "8235cb84aab88fdf": "Próximo capítulo",
   "2c55e87df6e25a97": ["Capítulo ", ["page"], " de ", ["count"]],
+  "074b9315bc81611a": "Este arquivo não é um desenho válido. Mostrando o código-fonte.",
+  "15bf34d22b31c31d": "Este desenho é grande demais para ser mostrado. Mostrando o código-fonte.",
   "bd3814105d61faa7": "Nenhum item desta pasta está disponível no índice parcial do workspace.",
   "ba3207016a512c9f": "Esta pasta está vazia.",
   "05d9f72f0ecd2ea7": ["Navegar por ", ["folder"]],
@@ -12460,6 +12495,8 @@
   "d4f11bddd5433567": "Senha do arquivo",
   "51cbb1c3dc221ce0": "Desbloquear",
   "d3712f31ab236465": "Este arquivo não está disponível.",
+  "3d61778c31caa69b": "Mostrar o código Excalidraw",
+  "25e0d503b8736780": "Mostrar o desenho renderizado",
   "7cf00bd57f039338": "Arquivo",
   "d78cfeb7477ba03b": "Esta conexão não pode ler arquivos do host.",
   "9fff0b93f46f5dc7": "Abrir o arquivo no navegador de pré-visualização",

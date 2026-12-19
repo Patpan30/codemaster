@@ -7604,6 +7604,7 @@
   "1764defd1d3b1deb": "Device",
   "c3117cc485d775d5": "Watch an iOS Simulator or Android Emulator.",
   "e00d3a5841d2ccdc": "Ask a side question while this thread keeps working.",
+  "8db449d7bc40c2f6": "Drawing",
   "39727ba5f67a4a40": ["Thread on ", ["label"]],
   "f95dc5670367329e": "needs approval",
   "89d8a5ccb300286d": "needs input",
@@ -8392,6 +8393,7 @@
     ]
   ],
   "293377eb25ebdf48": "Preview annotation",
+  "ed76150af25b55b7": "Drawing comment",
   "9ffc2b5860b3aaa4": "upload failed",
   "5b472f57107b9a40": "attach again",
   "6ab65beb9ec9bbb5": ["Preview video attachment, ", ["name"], ", ", ["size"]],
@@ -8926,6 +8928,18 @@
       }
     ]
   ],
+  "ac9c96d7456615dc": [
+    ["title"],
+    " · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " shape"],
+        "other": [["count"], " shapes"]
+      }
+    ]
+  ],
   "7bd8c69e96c39d0f": "Clipboard API is unavailable while copying pull request link.",
   "094eb44f1a7fd0a1": "Failed to copy pull request link to the clipboard.",
   "4bb536911ff6387f": "Clipboard API is unavailable while copying thread.",
@@ -9308,6 +9322,7 @@
   "f375755981ab2e2b": "Resolve duplicate key names before sending.",
   "32137d14e14a2f21": "Secure or remove pending keys before sending.",
   "8178a60ae9696668": "Update this server to send files with question answers",
+  "ebc3949784fb2eef": "Update this server to send drawing comments",
   "ed9c6eb7c5321dcf": "Attach the interrupted file again or remove it",
   "9c1fd8d1616cfe23": "Attach the interrupted files again or remove them",
   "2221248c726b52db": "Select at least one model.",
@@ -9867,6 +9882,7 @@
   "66b65f235fdd01aa": "Code block actions",
   "c68470373c7ae380": "Run in terminal",
   "f8c4463601e2eb2e": "Details",
+  "9c5fb18560684eee": "Show drawing",
   "5a3d31f639231275": "Full path",
   "a8d56811af708de0": "Copy relative path",
   "273bbf3c4e0ccbe3": "Relative path",
@@ -9880,6 +9896,8 @@
   "ca2745d6d9c14356": ["File options for ", ["label"]],
   "d69220a359d235f6": "Show diagram",
   "96416bed11a3cdfc": "Show code",
+  "bbe2bab47358f5a4": "Open drawing",
+  "e26e78eab95549a4": "Not a valid drawing",
   "b62419981ad56c12": "Copy table",
   "6c71d251d9917587": "Copy as Markdown",
   "d510b122f84051a0": "Copy as CSV",
@@ -11009,6 +11027,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Preview annotation, ", ["label"]],
+  "9cee1846ca4cd6d6": ["Drawing comment, ", ["label"]],
   "cebc83d08a9ca1ac": "Output is no longer available.",
   "9a96cfddf03ad9f6": "Tool output image",
   "518ab3d00c796a64": "Search result",
@@ -12086,6 +12105,20 @@
   "da8a86d407f89058": "Expand all folders",
   "7e23a7462deca63c": "Removed",
   "9aea542ec6a53fc9": "Added",
+  "fa6146f8d1df95b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Comment on ", ["count"], " shape"],
+        "other": ["Comment on ", ["count"], " shapes"]
+      }
+    ]
+  ],
+  "852fc0ed55c686d9": "Loading drawing…",
+  "8f4518fc40bd4111": "Close tab",
+  "68cc052baa71d64a": "This drawing is no longer available.",
+  "3340af4179f4d76f": "Fit drawing",
   "3f2254956e8df58c": "Show Mermaid source",
   "c7734d64c9da374f": "Show rendered diagram",
   "2677b2dcc81ecb76": "Show source",
@@ -12196,6 +12229,8 @@
   "1e3cfab852f4e9e7": "Chapter",
   "8235cb84aab88fdf": "Next chapter",
   "2c55e87df6e25a97": ["Chapter ", ["page"], " of ", ["count"]],
+  "074b9315bc81611a": "This file is not a valid drawing. Showing its source.",
+  "15bf34d22b31c31d": "This drawing is too large to show. Showing its source.",
   "bd3814105d61faa7": "No entries from this folder are available in the partial workspace index.",
   "ba3207016a512c9f": "This folder is empty.",
   "05d9f72f0ecd2ea7": ["Browse ", ["folder"]],
@@ -12233,6 +12268,8 @@
   "d4f11bddd5433567": "File password",
   "51cbb1c3dc221ce0": "Unlock",
   "d3712f31ab236465": "This file is unavailable.",
+  "3d61778c31caa69b": "Show Excalidraw source",
+  "25e0d503b8736780": "Show rendered drawing",
   "7cf00bd57f039338": "File",
   "d78cfeb7477ba03b": "This connection cannot read host files.",
   "9fff0b93f46f5dc7": "Open file in preview browser",
