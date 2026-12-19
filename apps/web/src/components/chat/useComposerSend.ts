@@ -23,6 +23,7 @@ import {
   snapshotComposerSend,
   withMessageContext,
   makeThreadErrorSetter,
+  type ComposerSendSnapshot,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
@@ -195,26 +196,32 @@ function readEnvironmentPresentation(environmentId: EnvironmentId) {
 
 function liveAttachmentCapabilities(
   environmentId: EnvironmentId,
-  files: ReadonlyArray<ComposerFileAttachment>,
+  send: Pick<ComposerSendSnapshot, "files" | "drawingComments">,
   m: M,
 ) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
   const supportsAttachmentUploads = config !== null;
   return {
     supportsAttachmentUploads,
-    fileBlockReason: fileAttachmentCapabilityBlockReason(
-      {
-        files,
-        environmentId,
-        attachmentUploadsCapabilityKnown: config !== null,
-        supportsAttachmentUploads,
-        maxFileAttachmentBytes: environmentFileAttachmentBytes(
-          config,
-          readPreparedConnection(environmentId),
-        ),
-      },
-      m,
-    ),
+    // A server without the capability drops a drawing comment as context it cannot read.
+    blockReason:
+      send.drawingComments.length > 0 &&
+      config !== null &&
+      config.environment.capabilities.drawingComments !== true
+        ? m(msg("Update this server to send drawing comments"))
+        : fileAttachmentCapabilityBlockReason(
+            {
+              files: send.files,
+              environmentId,
+              attachmentUploadsCapabilityKnown: config !== null,
+              supportsAttachmentUploads,
+              maxFileAttachmentBytes: environmentFileAttachmentBytes(
+                config,
+                readPreparedConnection(environmentId),
+              ),
+            },
+            m,
+          ),
   };
 }
 
@@ -741,9 +748,9 @@ export function useComposerSend(input: ComposerSendInput) {
         sendableTerminalContexts,
         replyTo,
       });
-      const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files, m);
-      if (capabilities.fileBlockReason !== null) {
-        setThreadError(activeThread.id, capabilities.fileBlockReason);
+      const capabilities = liveAttachmentCapabilities(environmentId, snapshot, m);
+      if (capabilities.blockReason !== null) {
+        setThreadError(activeThread.id, capabilities.blockReason);
         return;
       }
       const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
@@ -1244,7 +1251,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const readLiveAttachmentCapabilities = () =>
-      liveAttachmentCapabilities(environmentId, composerFilesSnapshot, m);
+      liveAttachmentCapabilities(environmentId, sendSnapshot, m);
 
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets(
@@ -1279,9 +1286,9 @@ export function useComposerSend(input: ComposerSendInput) {
     sendInFlightRef.current = true;
     const sendGeneration = ++composerSendGenerationRef.current;
     const attachmentCapabilitiesBeforeUpload = readLiveAttachmentCapabilities();
-    if (attachmentCapabilitiesBeforeUpload.fileBlockReason !== null) {
+    if (attachmentCapabilitiesBeforeUpload.blockReason !== null) {
       sendInFlightRef.current = false;
-      setThreadError(threadIdForSend, attachmentCapabilitiesBeforeUpload.fileBlockReason);
+      setThreadError(threadIdForSend, attachmentCapabilitiesBeforeUpload.blockReason);
       return;
     }
     const turnUsesAttachmentUploads =
@@ -1325,12 +1332,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-      attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
+      attachmentCapabilitiesBeforeDispatch.blockReason !== null
     ) {
       sendInFlightRef.current = false;
       setThreadError(
         threadIdForSend,
-        attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
+        attachmentCapabilitiesBeforeDispatch.blockReason ??
           m(msg("This connection cannot change threads.")),
       );
       setDockedDraftHeroThreadKey((currentThreadKey) =>
@@ -1361,7 +1368,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       const uploadBlockReason =
-        readLiveAttachmentCapabilities().fileBlockReason ??
+        readLiveAttachmentCapabilities().blockReason ??
         (getUploadedAttachments({ environmentId, images: composerAttachmentsSnapshot }) === null
           ? m(msg("Retry or remove failed uploads before sending."))
           : null);
@@ -1544,7 +1551,7 @@ export function useComposerSend(input: ComposerSendInput) {
         createdAt: messageCreatedAt,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
-        readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
+        readBlockReason: () => readLiveAttachmentCapabilities().blockReason,
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
@@ -1635,9 +1642,9 @@ export function useComposerSend(input: ComposerSendInput) {
 
     const turnAttachmentsResult = await settlePromise(async () => {
       const turnAttachments = await turnAttachmentsPromise;
-      const liveFileBlockReason = readLiveAttachmentCapabilities().fileBlockReason;
-      if (liveFileBlockReason !== null) {
-        throw new Error(liveFileBlockReason);
+      const liveBlockReason = readLiveAttachmentCapabilities().blockReason;
+      if (liveBlockReason !== null) {
+        throw new Error(liveBlockReason);
       }
       return turnAttachments;
     });
