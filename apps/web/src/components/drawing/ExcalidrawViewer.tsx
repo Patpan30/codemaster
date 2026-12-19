@@ -10,7 +10,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
-import { use, useRef, useState, type SyntheticEvent } from "react";
+import { use, useRef, useState, type DragEvent, type SyntheticEvent } from "react";
 
 import { FileSurfaceAction } from "~/components/files/fileSurfaceChrome";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -187,6 +187,12 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
   const clearSelection = () =>
     api.current?.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {} } });
   const stop = (event: SyntheticEvent) => event.stopPropagation();
+  // A drop nothing takes is the browser's, which would open the file in place of the app.
+  const refuseDrop = (event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "none";
+  };
   // Excalidraw follows a drag on this page's window, which a thread pop-out's pointer events never
   // reach. It ignores a move whose target is not an element, so they go to this page's root.
   const forwardDragFromPopout = () => {
@@ -263,8 +269,8 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
             event.preventDefault();
             event.stopPropagation();
           }}
-          onDragOverCapture={stop}
-          onDropCapture={stop}
+          onDragOverCapture={refuseDrop}
+          onDropCapture={refuseDrop}
         >
           <Excalidraw
             initialData={initialData}
