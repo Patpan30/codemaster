@@ -13,6 +13,7 @@ import { MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { use, useRef, useState, type SyntheticEvent } from "react";
 
 import { FileSurfaceAction } from "~/components/files/fileSurfaceChrome";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { dispatchStoppedKeyDown } from "~/shortcuts/dispatcher";
 
 import { DrawingCommentPopover } from "./DrawingCommentPopover";
@@ -29,6 +30,7 @@ const ZOOM_STEP = 1.25;
 const POPOVER_WIDTH = 288;
 const POPOVER_HEIGHT = 160;
 const POPOVER_GAP = 8;
+const DRAG_EVENTS = ["pointermove", "pointerup", "pointercancel"] as const;
 
 const UI_OPTIONS = {
   canvasActions: {
@@ -127,6 +129,8 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
     readonly hash: number;
   } | null>(null);
   const [view, setView] = useState<View>({ zoom: 1, selection: {}, anchor: null });
+  const ownerWindow = useOwnerWindow();
+  const forwardingDrag = useRef(false);
   const shapes = drawingShapesForSelection(
     props.scene.elements,
     new Set(Object.keys(view.selection)),
@@ -183,6 +187,19 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
   const clearSelection = () =>
     api.current?.updateScene({ appState: { selectedElementIds: {}, selectedGroupIds: {} } });
   const stop = (event: SyntheticEvent) => event.stopPropagation();
+  // Excalidraw follows a drag on this page's window, which a thread pop-out's pointer events never
+  // reach. It ignores a move whose target is not an element, so they go to this page's root.
+  const forwardDragFromPopout = () => {
+    if (ownerWindow === window || forwardingDrag.current) return;
+    forwardingDrag.current = true;
+    const forward = (event: PointerEvent) => {
+      document.documentElement.dispatchEvent(new PointerEvent(event.type, event));
+      if (event.type === "pointermove") return;
+      forwardingDrag.current = false;
+      for (const type of DRAG_EVENTS) ownerWindow.removeEventListener(type, forward);
+    };
+    for (const type of DRAG_EVENTS) ownerWindow.addEventListener(type, forward);
+  };
 
   return (
     <div data-excalidraw-viewer className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -212,6 +229,7 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
             and keys still reach the app's shortcuts. */}
         <div
           className="absolute inset-0"
+          onPointerDownCapture={forwardDragFromPopout}
           onKeyDownCapture={(event) => {
             if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey) return;
             event.stopPropagation();
