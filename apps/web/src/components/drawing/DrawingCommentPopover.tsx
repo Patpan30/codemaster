@@ -22,7 +22,18 @@ export function DrawingCommentPopover(props: {
   };
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg/5">
+    <div
+      // The chat's Escape would stop a running agent. A click on the label or padding focuses the
+      // box, so Escape still lands here.
+      tabIndex={-1}
+      className="flex flex-col gap-1.5 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg/5 outline-none"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onCancel();
+      }}
+    >
       <p className="px-0.5 text-xs text-muted-foreground">{label}</p>
       <Textarea
         size="sm"
@@ -37,11 +48,7 @@ export function DrawingCommentPopover(props: {
             event.stopPropagation();
             return;
           }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            props.onCancel();
-          } else if (isCommentSubmitShortcut(event, comment, false)) {
+          if (isCommentSubmitShortcut(event, comment, false)) {
             event.preventDefault();
             submit();
           }

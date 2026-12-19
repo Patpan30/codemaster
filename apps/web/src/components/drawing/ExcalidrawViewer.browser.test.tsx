@@ -215,6 +215,31 @@ it("keys on the drawing reach app shortcuts, and Escape only clears the selectio
   expect(appEscape).not.toHaveBeenCalled();
 });
 
+it("Escape on the comment box's buttons cancels it without reaching app shortcuts", async () => {
+  const { screen, api } = await renderViewer({ onAddComment: vi.fn() });
+  await using _screen = screen;
+  const appEscape = vi.fn();
+  using _commands = {
+    [Symbol.dispose]: registerCommands(
+      {},
+      {
+        onKeyDown: (event) => {
+          if (event.key === "Escape") appEscape();
+          return false;
+        },
+      },
+    ),
+  };
+  api.updateScene({ appState: { selectedElementIds: { r1: true } } });
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  await expect.element(cancel).toBeVisible();
+  (cancel.element() as HTMLButtonElement).focus();
+
+  await userEvent.keyboard("{Escape}");
+  expect(appEscape).not.toHaveBeenCalled();
+  await expect.element(cancel).not.toBeInTheDocument();
+});
+
 it("the viewer never changes the scene", async () => {
   const { mutateElement } = await loadExcalidraw();
   const { screen, api } = await renderViewer();
