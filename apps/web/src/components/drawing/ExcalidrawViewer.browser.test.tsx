@@ -97,7 +97,7 @@ it("renders the drawing without network calls to other origins", async () => {
   expect(
     screen.container.querySelector("[data-excalidraw-viewer] canvas.static")?.checkVisibility(),
   ).toBe(true);
-  // The label's hand-drawn font is what Excalidraw would otherwise fetch from esm.sh.
+  // Excalidraw fetches the label's hand-drawn font, which must come from the app's own copy.
   await vi.waitFor(() =>
     expect(
       [...document.fonts].some((font) => font.family === "Excalifont" && font.status === "loaded"),

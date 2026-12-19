@@ -367,8 +367,8 @@ function wholeCjkFontsOnlyPlugin(): Plugin {
   };
 }
 
-// Excalidraw loads its fonts from window.EXCALIDRAW_ASSET_PATH and falls back to esm.sh, so the
-// app serves them at the path src/components/drawing/loadExcalidraw.ts gives it.
+// Excalidraw loads its fonts only from window.EXCALIDRAW_ASSET_PATH (our patch drops its esm.sh
+// fallback), so the app serves them at the path src/components/drawing/loadExcalidraw.ts gives it.
 const EXCALIDRAW_FONTS_PATH = "excalidraw-assets/fonts/";
 const EXCALIDRAW_FONTS_DIR = `${import.meta.dirname}/node_modules/@excalidraw/excalidraw/dist/prod/fonts`;
 

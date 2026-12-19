@@ -16,7 +16,7 @@ import { registerDrawing } from "../drawing/drawingSceneRegistry";
 import { drawingKey } from "../drawing/excalidrawScene";
 import { MarkdownExcalidrawCodeBlock } from "./MarkdownExcalidrawCodeBlock";
 
-// The label's hand-drawn font is inlined into the picture; Excalidraw would fetch it from esm.sh.
+// The label's hand-drawn font is inlined into the picture, fetched from the app's own copy.
 const DRAWING = JSON.stringify({
   type: "excalidraw",
   elements: [

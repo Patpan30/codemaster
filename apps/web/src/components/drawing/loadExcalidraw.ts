@@ -12,8 +12,9 @@ let excalidraw: Promise<ExcalidrawModule> | null = null;
 
 export function loadExcalidraw(): Promise<ExcalidrawModule> {
   if (excalidraw) return excalidraw;
-  // Excalidraw fetches its fonts from here, falling back to esm.sh. The app base, not the page,
-  // anchors it: web routes are paths and the page URL inside a test frame is the runner's.
+  // Excalidraw fetches its fonts only from here (our patch drops its esm.sh fallback). The app
+  // base, not the page, anchors it: web routes are paths and the page URL inside a test frame is
+  // the runner's.
   window.EXCALIDRAW_ASSET_PATH = new URL(
     `${import.meta.env.BASE_URL}${EXCALIDRAW_ASSET_DIR}`,
     document.baseURI,
