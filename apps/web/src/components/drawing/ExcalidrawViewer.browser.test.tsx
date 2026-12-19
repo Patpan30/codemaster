@@ -1,10 +1,12 @@
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawImperativeAPI, NormalizedZoomValue } from "@excalidraw/excalidraw/types";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import "~/index.css";
+
+import { registerCommands } from "~/shortcuts/dispatcher";
 
 import { parseExcalidrawScene } from "./excalidrawScene";
 import ExcalidrawViewer from "./ExcalidrawViewer";
@@ -143,6 +145,74 @@ it("selecting a shape offers a comment that reports its shapes", async () => {
   });
   await expect.element(screen.getByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
   expect(api.getAppState().selectedElementIds).toEqual({});
+});
+
+it("keeps the comment box inside the canvas when the selection fills it", async () => {
+  const { screen, api } = await renderViewer({ onAddComment: vi.fn() });
+  await using _screen = screen;
+
+  // At 10× r1 overflows every edge, so the box cannot sit beside it.
+  const zoom = 10;
+  const { width, height } = api.getAppState();
+  api.updateScene({
+    appState: {
+      zoom: { value: zoom as NormalizedZoomValue },
+      scrollX: width / 2 / zoom - 100,
+      scrollY: height / 2 / zoom - 50,
+      selectedElementIds: { r1: true },
+    },
+  });
+  await expect.element(screen.getByRole("textbox", { name: "Comment on 1 shape" })).toBeVisible();
+
+  const canvas = screen.container.querySelector(".excalidraw")!.getBoundingClientRect();
+  const label = screen.getByText("Comment on 1 shape").element().getBoundingClientRect();
+  const submit = screen.getByRole("button", { name: "Add to chat" }).element();
+  expect(label.top).toBeGreaterThanOrEqual(canvas.top);
+  expect(submit.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvas.bottom);
+});
+
+it("keys on the drawing reach app shortcuts, and Escape only clears the selection", async () => {
+  const { screen, api } = await renderViewer();
+  await using _screen = screen;
+  const newChat = vi.fn();
+  const appEscape = vi.fn();
+  using _commands = {
+    [Symbol.dispose]: registerCommands(
+      { "chat.new": newChat },
+      {
+        keybindings: () => [
+          {
+            command: "chat.new",
+            shortcut: {
+              key: "k",
+              metaKey: false,
+              ctrlKey: false,
+              shiftKey: false,
+              altKey: false,
+              modKey: false,
+            },
+          },
+        ],
+        onKeyDown: (event) => {
+          if (event.key === "Escape") appEscape();
+          return false;
+        },
+      },
+    ),
+  };
+  api.updateScene({ appState: { selectedElementIds: { r1: true } } });
+  await vi.waitFor(() => expect(api.getAppState().selectedElementIds).toEqual({ r1: true }));
+  screen.container.querySelector<HTMLElement>(".excalidraw")!.focus();
+
+  // K is also Excalidraw's laser pointer.
+  await userEvent.keyboard("k");
+  expect(newChat).toHaveBeenCalledOnce();
+  expect(api.getAppState().activeTool.type).toBe("selection");
+
+  // The chat's Escape would stop a running agent.
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(api.getAppState().selectedElementIds).toEqual({}));
+  expect(appEscape).not.toHaveBeenCalled();
 });
 
 it("the viewer never changes the scene", async () => {

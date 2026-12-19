@@ -15,6 +15,7 @@ import { MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { use, useRef, useState, type SyntheticEvent } from "react";
 
 import { FileSurfaceAction } from "~/components/files/fileSurfaceChrome";
+import { dispatchStoppedKeyDown } from "~/shortcuts/dispatcher";
 
 import { DrawingCommentPopover } from "./DrawingCommentPopover";
 import { drawingShapesForSelection, type DrawingScene, type DrawingShape } from "./excalidrawScene";
@@ -24,8 +25,10 @@ import "./excalidrawViewer.css";
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 30;
 const ZOOM_STEP = 1.25;
-// The popover's w-72, and the gap it keeps from the selection and the canvas edges.
+// The popover's w-72, its height with an empty comment on a narrow screen, and the gap it keeps
+// from the selection and the canvas edges.
 const POPOVER_WIDTH = 288;
+const POPOVER_HEIGHT = 160;
 const POPOVER_GAP = 8;
 
 const UI_OPTIONS = {
@@ -140,7 +143,7 @@ function popoverAnchor(
       clamp(
         above ? height - top + POPOVER_GAP : bottom + POPOVER_GAP,
         POPOVER_GAP,
-        height - POPOVER_GAP,
+        height - POPOVER_HEIGHT - POPOVER_GAP,
       ),
     ),
     above,
@@ -250,13 +253,16 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
       </div>
       <div className="relative isolate min-h-0 flex-1">
         {/* Excalidraw is an editor: keys, double-clicks, double-taps, its context menu and drops
-            all edit or open editing UI. Selection, zoom and panning (Space-drag too) get through. */}
+            all edit or open editing UI. Selection, zoom and panning (Space-drag too) get through,
+            and keys still reach the app's shortcuts. */}
         <div
           className="absolute inset-0"
           onKeyDownCapture={(event) => {
             if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey) return;
             event.stopPropagation();
+            // The chat's Escape would stop a running agent.
             if (event.key === "Escape") clearSelection();
+            else dispatchStoppedKeyDown(event.nativeEvent);
           }}
           onDoubleClickCapture={stop}
           onTouchStartCapture={stop}
