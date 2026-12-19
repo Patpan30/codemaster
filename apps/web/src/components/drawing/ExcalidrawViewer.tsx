@@ -206,6 +206,16 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
     };
     for (const type of DRAG_EVENTS) ownerWindow.addEventListener(type, forward);
   };
+  // Excalidraw ends a Space-drag on this page's document, which a pop-out's keys never reach either.
+  const forwardSpaceUpFromPopout = () => {
+    if (ownerWindow === window) return;
+    const forward = (event: KeyboardEvent) => {
+      if (event.key !== " ") return;
+      ownerWindow.removeEventListener("keyup", forward, true);
+      document.dispatchEvent(new KeyboardEvent("keyup", event));
+    };
+    ownerWindow.addEventListener("keyup", forward, true);
+  };
 
   return (
     <div
@@ -257,7 +267,10 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
               !event.ctrlKey &&
               !event.metaKey &&
               !event.altKey;
-            if (space) return;
+            if (space) {
+              if (!event.repeat) forwardSpaceUpFromPopout();
+              return;
+            }
             event.stopPropagation();
             // The chat's Escape would stop a running agent.
             if (event.key === "Escape") clearSelection();
