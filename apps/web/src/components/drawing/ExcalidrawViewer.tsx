@@ -4,9 +4,7 @@ import type {
 } from "@excalidraw/excalidraw/element/types";
 import type {
   AppState,
-  BinaryFiles,
   ExcalidrawImperativeAPI,
-  ExcalidrawInitialDataState,
   NormalizedZoomValue,
   UIOptions,
 } from "@excalidraw/excalidraw/types";
@@ -20,6 +18,7 @@ import { dispatchStoppedKeyDown } from "~/shortcuts/dispatcher";
 import { DrawingCommentPopover } from "./DrawingCommentPopover";
 import { drawingShapesForSelection, type DrawingScene, type DrawingShape } from "./excalidrawScene";
 import { loadExcalidraw } from "./loadExcalidraw";
+import { toViewerScene } from "./safeScene";
 import "./excalidrawViewer.css";
 
 const MIN_ZOOM = 0.1;
@@ -75,50 +74,6 @@ const sameView = (a: View, b: View) =>
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
-type ExcalidrawModule = Awaited<ReturnType<typeof loadExcalidraw>>;
-
-// Drawings come from agents and files, so nothing in one may load content from elsewhere: an
-// iframe element's HTML would run in a scripted frame; a linkless embeddable is a placeholder.
-// Without an index Excalidraw numbers elements in list order, their stacking order, and its
-// loader throws on a malformed index.
-function toViewerElement(element: ExcalidrawElement): ExcalidrawElement {
-  if (element.type !== "iframe") return { ...element, index: null };
-  const { customData: _html, ...placeholder } = element;
-  return { ...placeholder, type: "embeddable", link: null, index: null };
-}
-
-// Excalidraw's loader throws on some malformed elements, and then never shows the scene, and an
-// element without finite bounds breaks fitting the view.
-function isLoadable(
-  element: ExcalidrawElement,
-  { restoreElements, getCommonBounds }: ExcalidrawModule,
-) {
-  try {
-    return restoreElements([element], null, { repairBindings: true }).every((restored) =>
-      getCommonBounds([restored]).every(Number.isFinite),
-    );
-  } catch {
-    return false;
-  }
-}
-
-function toInitialData(
-  scene: DrawingScene,
-  excalidraw: ExcalidrawModule,
-): ExcalidrawInitialDataState {
-  const background = scene.appState.viewBackgroundColor;
-  return {
-    elements: (scene.elements as readonly ExcalidrawElement[])
-      .map(toViewerElement)
-      .filter((element) => isLoadable(element, excalidraw)),
-    appState: typeof background === "string" ? { viewBackgroundColor: background } : {},
-    // Excalidraw retries a file it cannot cache as an image every half second, forever.
-    files: Object.fromEntries(
-      Object.entries(scene.files).filter(([, file]) => file.mimeType.startsWith("image/")),
-    ) as BinaryFiles,
-  };
-}
-
 function popoverAnchor(
   elements: readonly OrderedExcalidrawElement[],
   appState: AppState,
@@ -163,7 +118,7 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
   const { Excalidraw, CaptureUpdateAction, getCommonBounds, hashElementsVersion } =
     excalidrawModule;
   const gt = useGT();
-  const [initialData] = useState(() => toInitialData(props.scene, excalidrawModule));
+  const [initialData] = useState(() => toViewerScene(props.scene, excalidrawModule));
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   // The elements as the scene loaded, and the ones Excalidraw holds now.
   const drawing = useRef<{

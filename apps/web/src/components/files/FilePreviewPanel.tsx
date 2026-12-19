@@ -112,7 +112,7 @@ import { AttachmentFilePreview } from "./AttachmentFilePreview";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame, isPdfPreviewFile } from "./BrowserDocumentFrame";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
-import { DrawingLoading, ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
+import { ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";
@@ -156,6 +156,7 @@ import { countLineBreaks } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
+import { DrawingLoading } from "../drawing/DrawingLoading";
 import { EXCALIDRAW_MAX_BYTES } from "../drawing/excalidrawScene";
 import { projectFileCacheKey } from "./fileContentRevision";
 import {

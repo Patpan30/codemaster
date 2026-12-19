@@ -47,6 +47,9 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+// Not in rightPanelSurfacePreload: the EPUB preview entry bundles that module, and Rolldown would
+// move every module the drawing panel shares with the app into chunks loaded at startup.
+const DrawingPanel = lazy(() => import("../drawing/DrawingPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
@@ -350,5 +353,16 @@ export function RightPanelSurfaceContent(props: {
         </Suspense>
       );
     }
+    case "drawing":
+      return (
+        <Suspense fallback={null}>
+          <DrawingPanel
+            key={surface.id}
+            threadRef={threadRef}
+            composerDraftTarget={props.composerDraftTarget}
+            drawingKey={surface.drawingKey}
+          />
+        </Suspense>
+      );
   }
 }

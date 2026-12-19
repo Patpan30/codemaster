@@ -1,6 +1,6 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
-import { msg, T, useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { lazy, Suspense } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
@@ -8,6 +8,7 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { randomUUID } from "~/lib/utils";
 import { useServerConfigs } from "~/state/entities";
 
+import { DrawingLoading } from "../drawing/DrawingLoading";
 import { parseExcalidrawScene } from "../drawing/excalidrawScene";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { FileSurfaceNotice } from "./fileSurfaceChrome";
@@ -59,16 +60,5 @@ export function ExcalidrawFilePreview(props: {
         />
       </Suspense>
     </RenderErrorBoundary>
-  );
-}
-
-export function DrawingLoading() {
-  return (
-    <div
-      role="status"
-      className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground"
-    >
-      <T>Loading drawing…</T>
-    </div>
   );
 }

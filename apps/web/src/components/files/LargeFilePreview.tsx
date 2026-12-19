@@ -6,8 +6,9 @@ import { lazy, Suspense, useImperativeHandle, type RefObject } from "react";
 
 import type { DraftId } from "~/composerDraftStore";
 
+import { DrawingLoading } from "../drawing/DrawingLoading";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
-import { DrawingLoading, ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
+import { ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { countLineBreaks, useFullFileMarkdown, useFullFileText } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";

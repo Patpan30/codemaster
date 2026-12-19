@@ -33,6 +33,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "drawing",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -122,7 +123,9 @@ export type RightPanelSurface =
       environmentId: string;
       runId: string;
       title: string;
-    };
+    }
+  /** A drawing from a chat message, by `drawingKey`; the message holds the drawing itself. */
+  | { id: `drawing:${string}`; kind: "drawing"; drawingKey: string };
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -213,7 +216,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
+      | "drawing"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -247,6 +257,7 @@ interface RightPanelStoreState {
     keepSource?: boolean,
   ) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
+  openDrawing: (ref: ScopedThreadRef, drawingKey: string) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -350,6 +361,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
+    | "drawing"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -409,6 +421,12 @@ const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface =>
   revealLine: null,
   revealRequestId: 0,
   attachment,
+});
+
+const drawingSurface = (drawingKey: string): RightPanelSurface => ({
+  id: `drawing:${drawingKey}`,
+  kind: "drawing",
+  drawingKey,
 });
 
 const terminalSurface = (terminalId: string): RightPanelSurface => ({
@@ -874,6 +892,11 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           ...(typeof environmentId === "string" ? { environmentId } : {}),
                         }),
                       ];
+                    }
+                    if (surface.kind === "drawing") {
+                      return typeof surface.drawingKey === "string"
+                        ? [drawingSurface(surface.drawingKey)]
+                        : [];
                     }
                     if (surface.kind !== "terminal") return [surface];
                     if (
@@ -1432,6 +1455,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               attachmentSurface(attachment),
             );
           }),
+        ),
+      openDrawing: (ref, drawingKey) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, drawingSurface(drawingKey)),
+          ),
         ),
       openTerminal: (ref, terminalId) =>
         set((state) =>
