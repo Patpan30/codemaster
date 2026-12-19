@@ -35,8 +35,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isDrawingElement(value: unknown): value is DrawingElement {
+function hasIdAndType(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && typeof value.id === "string" && typeof value.type === "string";
+}
+
+// Checks only the fields read here; a malformed binding would also throw in Excalidraw's loader.
+function isDrawingElement(value: unknown): value is DrawingElement {
+  return (
+    hasIdAndType(value) &&
+    (value.isDeleted === undefined || typeof value.isDeleted === "boolean") &&
+    (value.text === undefined || typeof value.text === "string") &&
+    (value.originalText === undefined || typeof value.originalText === "string") &&
+    (value.containerId == null || typeof value.containerId === "string") &&
+    (value.boundElements == null ||
+      (Array.isArray(value.boundElements) && value.boundElements.every(hasIdAndType)))
+  );
 }
 
 // Excalidraw loads an image from any URL it is given, so only inline data URLs are kept.
@@ -80,7 +93,7 @@ export function parseExcalidrawScene(text: string): ParsedDrawing {
 function shapeText(element: DrawingElement): string {
   const original = "originalText" in element ? element.originalText : undefined;
   const raw = typeof original === "string" && original !== "" ? original : element.text;
-  const text = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  const text = (raw ?? "").replace(/\s+/g, " ").trim();
   const end = splitsSurrogatePair(text, DRAWING_SHAPE_TEXT_MAX_CHARS)
     ? DRAWING_SHAPE_TEXT_MAX_CHARS - 1
     : DRAWING_SHAPE_TEXT_MAX_CHARS;

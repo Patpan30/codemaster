@@ -43,6 +43,18 @@ describe("parseExcalidrawScene", () => {
     expect(parseExcalidrawScene("[1,2]")).toEqual({ ok: false, reason: "not-a-drawing" });
   });
 
+  it("rejects elements whose bindings or text have the wrong types", () => {
+    const malformed = [
+      { boundElements: "x" },
+      { boundElements: [1] },
+      { containerId: 5 },
+      { text: 5 },
+    ];
+    expect(
+      malformed.map((fields) => parseExcalidrawScene(JSON.stringify([{ ...box, ...fields }]))),
+    ).toEqual(malformed.map(() => ({ ok: false, reason: "not-a-drawing" })));
+  });
+
   it("drops deleted elements and files that are not data URLs", () => {
     const image = {
       id: "image",
