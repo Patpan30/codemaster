@@ -2170,9 +2170,9 @@ const OrchestrationV2HandoffRequestFields = {
 } as const;
 
 /**
- * A report the user asked the agent to send to the T3 team, shown for approval. Send stores and
- * sends exactly `preview`, with `conversationTrace` as its trace if the user included the
- * conversation. Once answered, the card keeps only what was sent.
+ * A report the user asked the agent to file, shown for approval. Send stores exactly `preview`,
+ * with `conversationTrace` as its trace if the user included the conversation. Once answered, the
+ * card keeps only what was stored.
  */
 const OrchestrationV2FeedbackRequestFields = {
   type: Schema.Literal("feedback_request"),
@@ -2180,6 +2180,8 @@ const OrchestrationV2FeedbackRequestFields = {
   /** The preview's trace with message text, sent instead if the user includes the conversation. */
   conversationTrace: Schema.optionalKey(AgentFeedbackTrace),
   feedbackStatus: AgentFeedbackRequestStatus,
+  /** Send only stores the report on the server. Older servers also delivered it to the T3 team. */
+  localOnly: Schema.optionalKey(Schema.Boolean),
 } as const;
 
 // Cached previews need the same omission markers as live items to fetch the full body.
@@ -4369,6 +4371,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     preview: AgentFeedbackPreview,
     conversationTrace: Schema.optionalKey(AgentFeedbackTrace),
     feedbackStatus: AgentFeedbackRequestStatus,
+    localOnly: Schema.optionalKey(Schema.Boolean),
   }),
   /** Internal so no client can mark a move accepted without the move starting. */
   Schema.Struct({

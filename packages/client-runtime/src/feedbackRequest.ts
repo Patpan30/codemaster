@@ -14,7 +14,7 @@ export type FeedbackRequestDisplay =
   | { readonly kind: "answered"; readonly outcome: "sent" | "not-sent"; readonly label: string };
 
 export function feedbackRequestDisplay(
-  item: Pick<FeedbackRequestItem, "feedbackStatus">,
+  item: Pick<FeedbackRequestItem, "feedbackStatus" | "localOnly">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mSource,
 ): FeedbackRequestDisplay {
@@ -24,7 +24,12 @@ export function feedbackRequestDisplay(
         ? { kind: "pending" }
         : { kind: "pending-elsewhere", label: resolve(msg("Waiting in the original thread")) };
     case "sent":
-      return { kind: "answered", outcome: "sent", label: resolve(msg("Sent")) };
+      return {
+        kind: "answered",
+        outcome: "sent",
+        label:
+          item.localOnly === true ? resolve(msg("Saved on this machine")) : resolve(msg("Sent")),
+      };
     case "declined":
       return { kind: "answered", outcome: "not-sent", label: resolve(msg("Not sent")) };
     case "cancelled":
@@ -36,7 +41,39 @@ export function feedbackRequestDisplay(
   }
 }
 
-/** Exactly what Send sends: the outline, or with the conversation included, its text too. */
+/** The pending card's words: older servers also deliver the report to the T3 team. */
+export function feedbackCardCopy(
+  item: Pick<FeedbackRequestItem, "localOnly">,
+  resolve: M = mSource,
+) {
+  return item.localOnly === true
+    ? {
+        question: resolve(msg("Save this report on this machine?")),
+        note: resolve(
+          msg(
+            "This report never leaves this machine. Save adds it to your local feedback reports.",
+          ),
+        ),
+        readOnly: resolve(
+          msg("Only someone who can run agents on this machine can save or discard it."),
+        ),
+        confirm: resolve(msg("Save")),
+        decline: resolve(msg("Discard")),
+      }
+    : {
+        question: resolve(msg("Send this report to the T3 team?")),
+        note: resolve(
+          msg("This is the report you are approving. Nothing is sent until you choose Send."),
+        ),
+        readOnly: resolve(
+          msg("Only someone who can run agents on this machine can send or decline it."),
+        ),
+        confirm: resolve(msg("Send")),
+        decline: resolve(msg("Don't send")),
+      };
+}
+
+/** Exactly what Send stores: the outline, or with the conversation included, its text too. */
 export function feedbackCardPreview(
   item: Pick<FeedbackRequestItem, "preview" | "conversationTrace">,
   includeConversation: boolean,

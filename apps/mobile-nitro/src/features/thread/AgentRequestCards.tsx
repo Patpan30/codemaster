@@ -3,6 +3,7 @@ import {
   feedbackCardPreview,
   feedbackConversationHint,
   feedbackPreviewFields,
+  feedbackCardCopy,
   feedbackRequestDisplay,
   feedbackRequestFailureMessage,
   type FeedbackRequestItem,
@@ -356,7 +357,7 @@ function PendingSecretRequest(props: {
   );
 }
 
-const FEEDBACK_TITLE = msg("Feedback for the T3 team");
+const FEEDBACK_TITLE = msg("Feedback report");
 
 function FeedbackRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -434,19 +435,14 @@ function PendingFeedbackRequest(props: {
     setError(feedbackRequestFailureMessage(squashAtomCommandFailure(result), mNow));
   };
 
+  const copy = feedbackCardCopy(props.item, m);
   return (
     <Card>
       <View layout={{ gap: 4 }}>
         <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
-          {m(msg("Send this report to the T3 team?"))}
+          {copy.question}
         </Text>
-        <RequestNote>
-          {m(
-            msg(
-              "This is everything that leaves your machine. Nothing is sent unless you tap Send.",
-            ),
-          )}
-        </RequestNote>
+        <RequestNote>{copy.note}</RequestNote>
       </View>
       {props.item.conversationTrace !== undefined ? (
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -467,19 +463,17 @@ function PendingFeedbackRequest(props: {
       {error !== null ? (
         <RequestError message={error} />
       ) : !canAnswer ? (
-        <RequestNote>
-          {m(msg("Only someone who can run agents on this machine can send or decline it."))}
-        </RequestNote>
+        <RequestNote>{copy.readOnly}</RequestNote>
       ) : null}
       <Button
-        label={m(msg("Send"))}
+        label={copy.confirm}
         tone="primary"
         fullWidth
         disabled={disabled}
         onPress={() => void send("send")}
       />
       <Button
-        label={m(msg("Don't send"))}
+        label={copy.decline}
         tone="text"
         fullWidth
         disabled={disabled}
