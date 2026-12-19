@@ -148,14 +148,12 @@ function popoverAnchor(
 }
 
 /** A read-only Excalidraw canvas: select shapes, zoom and pan; edits snap back. */
-export function ExcalidrawViewer(props: ExcalidrawViewerProps) {
+export default function ExcalidrawViewer(props: ExcalidrawViewerProps) {
   // Excalidraw reads its scene once, so another drawing gets a fresh canvas.
   const [shown, setShown] = useState({ scene: props.scene, key: 0 });
   if (shown.scene !== props.scene) setShown({ scene: props.scene, key: shown.key + 1 });
   return <DrawingCanvas key={shown.key} {...props} />;
 }
-
-export default ExcalidrawViewer;
 
 function DrawingCanvas(props: ExcalidrawViewerProps) {
   const excalidrawModule = use(loadExcalidraw());

@@ -7,7 +7,7 @@ import { render } from "../../../test/render";
 import "~/index.css";
 
 import { parseExcalidrawScene } from "./excalidrawScene";
-import { ExcalidrawViewer } from "./ExcalidrawViewer";
+import ExcalidrawViewer from "./ExcalidrawViewer";
 import { EXCALIDRAW_ASSET_DIR, loadExcalidraw } from "./loadExcalidraw";
 
 // r2 sits far right of r1, so the drawing is wider than the 800px viewer and fits at 40%. a1 is
