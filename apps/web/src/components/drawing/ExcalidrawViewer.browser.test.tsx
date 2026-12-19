@@ -235,7 +235,7 @@ it("keys on the drawing reach app shortcuts, Escape only clears the selection, a
   expect(typed).toEqual(["a"]);
 });
 
-it("Escape on the comment box's buttons cancels it without reaching app shortcuts", async () => {
+it("Escape on the comment box's buttons or the zoom buttons cancels it without reaching app shortcuts", async () => {
   const { screen, api } = await renderViewer({ onAddComment: vi.fn() });
   await using _screen = screen;
   const appEscape = vi.fn();
@@ -258,6 +258,18 @@ it("Escape on the comment box's buttons cancels it without reaching app shortcut
   await userEvent.keyboard("{Escape}");
   expect(appEscape).not.toHaveBeenCalled();
   await expect.element(cancel).not.toBeInTheDocument();
+
+  // The zoom buttons sit outside the canvas and the comment box.
+  api.updateScene({ appState: { selectedElementIds: { r1: true } } });
+  await expect.element(cancel).toBeVisible();
+  await screen.getByRole("button", { name: "Zoom in" }).click();
+  await userEvent.keyboard("{Escape}");
+  expect(appEscape).not.toHaveBeenCalled();
+  await expect.element(cancel).not.toBeInTheDocument();
+
+  // With nothing selected, Escape is the app's.
+  await userEvent.keyboard("{Escape}");
+  expect(appEscape).toHaveBeenCalledOnce();
 });
 
 it("the viewer never changes the scene", async () => {

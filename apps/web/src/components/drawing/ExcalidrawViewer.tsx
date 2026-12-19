@@ -202,7 +202,20 @@ function DrawingCanvas(props: ExcalidrawViewerProps) {
   };
 
   return (
-    <div data-excalidraw-viewer className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div
+      data-excalidraw-viewer
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        // The zoom buttons sit outside the canvas. While shapes are selected, Escape there clears
+        // them too, as the chat's Escape would stop a running agent.
+        const escape =
+          event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229;
+        if (!escape || Object.keys(view.selection).length === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        clearSelection();
+      }}
+    >
       <div className="flex min-h-10 shrink-0 items-center justify-end gap-1 border-b border-border/60 px-3 py-1 text-xs text-muted-foreground">
         <FileSurfaceAction
           label={gt`Zoom out`}
