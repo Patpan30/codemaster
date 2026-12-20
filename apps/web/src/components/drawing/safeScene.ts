@@ -25,12 +25,14 @@ function toViewerElement(element: ExcalidrawElement): ExcalidrawElement {
   return { ...placeholder, type: "embeddable", link: null, index: null };
 }
 
-// Excalidraw's loader throws on some malformed elements, and then never shows the scene, and an
-// element without finite bounds breaks fitting the view.
+// Excalidraw's loader throws on some malformed elements, and then never shows the scene. It drops
+// an element of a type it does not know, and one without finite bounds breaks fitting the view.
 function isLoadable(element: ExcalidrawElement, { restoreElements, getCommonBounds }: SceneChecks) {
   try {
-    return restoreElements([element], null, { repairBindings: true }).every((restored) =>
-      getCommonBounds([restored]).every(Number.isFinite),
+    const restored = restoreElements([element], null, { repairBindings: true });
+    return (
+      restored.length > 0 &&
+      restored.every((entry) => getCommonBounds([entry]).every(Number.isFinite))
     );
   } catch {
     return false;
@@ -39,10 +41,15 @@ function isLoadable(element: ExcalidrawElement, { restoreElements, getCommonBoun
 
 export function toViewerScene(scene: DrawingScene, excalidraw: SceneChecks): SafeScene {
   const background = scene.appState.viewBackgroundColor;
+  const elements = (scene.elements as readonly ExcalidrawElement[])
+    .map(toViewerElement)
+    .filter((element) => isLoadable(element, excalidraw));
+  // Each surface's error boundary then shows its invalid-drawing fallback, not a blank drawing.
+  if (elements.length === 0 && scene.elements.length > 0) {
+    throw new Error("The drawing has no element Excalidraw can show.");
+  }
   return {
-    elements: (scene.elements as readonly ExcalidrawElement[])
-      .map(toViewerElement)
-      .filter((element) => isLoadable(element, excalidraw)),
+    elements,
     appState: typeof background === "string" ? { viewBackgroundColor: background } : {},
     // Excalidraw retries a file it cannot cache as an image every half second, forever.
     files: Object.fromEntries(
