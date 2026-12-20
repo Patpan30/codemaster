@@ -924,6 +924,16 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         return;
       }
+      // A direct annotation send skips the composer's check. Saving checks the files itself.
+      const { blockReason } = liveAttachmentCapabilities(
+        environmentId,
+        { files: [], drawingComments: composerDrawingComments },
+        m,
+      );
+      if (blockReason !== null) {
+        setThreadError(activeThread.id, blockReason);
+        return;
+      }
       // Edit mode repurposes the composer: sending saves the queued message
       // in place instead of dispatching a new turn.
       await queuedRunEdit.saveEdit(
