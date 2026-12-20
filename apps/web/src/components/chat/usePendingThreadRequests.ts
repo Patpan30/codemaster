@@ -1,5 +1,4 @@
 import { useMessages, msg } from "gt-react";
-import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -33,10 +32,8 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
-  releaseDraftAttachment,
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
-import { drawingCommentContextId } from "../../lib/composerContextRecords";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   buildPendingUserInputAnswers,
@@ -54,6 +51,7 @@ import {
 } from "../../pendingUserInput";
 import {
   changeQuestionAttachmentPreparation,
+  dropUnreferencedDrawingComments,
   hasActiveVoiceInputForQuestionRequest,
   moveDraftAttachments,
   questionAttachmentDraftId,
@@ -282,21 +280,6 @@ function makePendingCustomAnswerSetter(input: {
   };
 }
 
-// A drawing comment whose chip is not in the thread prompt was in the answer, which has left. Its
-// comment and hidden drawing file would otherwise stay in the thread draft unseen.
-function dropDrawingCommentsMissingFromPrompt(target: ScopedThreadRef | DraftId) {
-  const store = useComposerDraftStore.getState();
-  const draft = store.getComposerDraft(target);
-  if (!draft) return;
-  const referenced = new Set(collectInlineContextIds(draft.prompt));
-  for (const comment of draft.drawingComments) {
-    if (referenced.has(drawingCommentContextId(comment.id))) continue;
-    const file = draft.files.find(({ id }) => id === comment.id);
-    if (file) releaseDraftAttachment(file);
-    store.removeDrawingComment(target, comment.id);
-  }
-}
-
 export function usePendingThreadRequests(input: {
   readonly environmentId: EnvironmentId;
   readonly activeThreadId: ThreadId | null;
@@ -381,6 +364,17 @@ export function usePendingThreadRequests(input: {
       respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
     : false;
   const activePendingApproval = pendingApprovals[0] ?? null;
+  // The composer's draft can be a queued edit, which the resolution listener leaves alone. The
+  // settled request shows as pending until its resolution arrives.
+  const dropDrawingCommentsLeftBy = (settledRequestId: RuntimeRequestId, threadId: ThreadId) =>
+    dropUnreferencedDrawingComments(
+      composerDraftTarget,
+      environmentId,
+      threadId,
+      pendingUserInputs.flatMap(({ requestId }) =>
+        requestId === settledRequestId ? [] : [requestId],
+      ),
+    );
 
   const onRespondToApproval = async (
     requestId: RuntimeRequestId,
@@ -523,7 +517,7 @@ export function usePendingThreadRequests(input: {
             : {}),
         },
       });
-      if (result._tag === "Success") dropDrawingCommentsMissingFromPrompt(composerDraftTarget);
+      if (result._tag === "Success") dropDrawingCommentsLeftBy(requestId, activeThreadId);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -549,7 +543,7 @@ export function usePendingThreadRequests(input: {
       environmentId,
       input: { threadId: activeThreadId, requestId },
     });
-    if (result._tag === "Success") dropDrawingCommentsMissingFromPrompt(composerDraftTarget);
+    if (result._tag === "Success") dropDrawingCommentsLeftBy(requestId, activeThreadId);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setThreadError(
