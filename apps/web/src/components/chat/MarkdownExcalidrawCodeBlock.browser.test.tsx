@@ -65,7 +65,7 @@ it("shows a streaming drawing as code, then as a picture that opens it in a tab"
   using _observer = { [Symbol.dispose]: () => observer.disconnect() };
   using fetchSpy = vi.spyOn(window, "fetch");
   const partial = DRAWING.slice(0, 60);
-  await using screen = await render(excalidrawBlock(partial, true), { router: false });
+  await using screen = await render(excalidrawBlock(partial, true));
 
   await expect.element(screen.getByText(partial)).toBeVisible();
   await expect.element(screen.getByText("Not a valid drawing")).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ it("shows a streaming drawing as code, then as a picture that opens it in a tab"
 it("says when a finished block is not a drawing, and keeps its code", async () => {
   await ensureClientSettingsHydrated();
   const broken = DRAWING.slice(0, 60);
-  await using screen = await render(excalidrawBlock(broken, false), { router: false });
+  await using screen = await render(excalidrawBlock(broken, false));
 
   await expect.element(screen.getByText(broken)).toBeVisible();
   await expect.element(screen.getByText("Not a valid drawing")).toBeVisible();
@@ -112,7 +112,7 @@ it("a drawing tab says its drawing is gone and closes, or shows it once its mess
   container.style.cssText = "display:flex;width:800px;height:500px";
   await using screen = await render(
     <DrawingPanel threadRef={threadRef} composerDraftTarget={threadRef} drawingKey={key} />,
-    { container, router: false },
+    { container },
   );
 
   await expect.element(screen.getByText("This drawing is no longer available.")).toBeVisible();
