@@ -56,6 +56,16 @@ export function answerContextRecords(
   ];
 }
 
+// A pasted chat drawing comment's hidden drawing lands in the question draft, but an answer carries
+// a drawing comment as text only. The drawing is no part of the answer, so it never counts for one.
+export function withoutDrawingFiles<T extends { readonly id: string }>(
+  files: T[],
+  drawingComments: ReadonlyArray<DrawingCommentDraft>,
+): T[] {
+  if (drawingComments.length === 0) return files;
+  return files.filter((file) => !drawingComments.some(({ id }) => id === file.id));
+}
+
 export function projectPendingUserInputAnswer(
   answer: unknown,
   records: ReadonlyArray<AnswerContextRecord>,

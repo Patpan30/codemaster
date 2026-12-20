@@ -35,6 +35,7 @@ import {
   trackPendingUserInputRequest,
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
+import { withoutDrawingFiles } from "../../pendingUserInput";
 import type {
   KeybindingCommand,
   AssistantCitation,
@@ -829,6 +830,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId,
     activePendingUserInput: incomingPendingUserInputs[0] ?? null,
     supportsQuestionAttachments,
+    composerDraftTarget,
   });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
@@ -958,6 +960,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isPreviewableComposerVideo(file, environmentId),
   );
   const composerDrawingComments = composerDraft.drawingComments;
+  // A message sends a drawing comment's drawing with it; an answer leaves the drawing out.
+  const filesToSend = questionAttachmentTarget
+    ? withoutDrawingFiles(composerFiles, composerDrawingComments)
+    : composerFiles;
   // A drawing comment's attached drawing shows as its chip, like an annotation's screenshot.
   const composerOtherFiles = composerOtherFilesForPresentation(
     composerFiles.filter((file) => !composerDrawingComments.some(({ id }) => id === file.id)),
@@ -1085,7 +1091,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentId,
     uploadsByImageId,
   });
-  const needsReattachFileCount = composerFiles.filter(composerFileNeedsReattach).length;
+  const needsReattachFileCount = filesToSend.filter(composerFileNeedsReattach).length;
   const fileStagingLimit = fileAttachmentStagingLimit({
     attachmentUploadsCapabilityKnown,
     supportsAttachmentUploads,
@@ -1093,7 +1099,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const fileCapabilityBlockReason = fileAttachmentCapabilityBlockReason(
     {
-      files: composerFiles,
+      files: filesToSend,
       environmentId,
       attachmentUploadsCapabilityKnown,
       supportsAttachmentUploads,
@@ -1140,7 +1146,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null) ??
     (questionAttachmentTarget &&
     !supportsQuestionAttachments &&
-    (composerImages.length > 0 || composerFiles.length > 0)
+    (composerImages.length > 0 || filesToSend.length > 0)
       ? gt`Update this server to send files with question answers`
       : null) ??
     // An answer sends a drawing comment as text, which any server reads.
@@ -1158,7 +1164,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId))
           ? attachmentUploadBlockReason(
               {
-                imageIds: [...composerImages, ...composerFiles].map((attachment) => attachment.id),
+                imageIds: [...composerImages, ...filesToSend].map((attachment) => attachment.id),
                 uploadsByImageId,
                 environmentId,
               },
