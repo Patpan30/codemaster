@@ -1,4 +1,5 @@
 import { useMessages, msg } from "gt-react";
+import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -32,8 +33,10 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
+  releaseDraftAttachment,
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
+import { drawingCommentContextId } from "../../lib/composerContextRecords";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   buildPendingUserInputAnswers,
@@ -279,6 +282,21 @@ function makePendingCustomAnswerSetter(input: {
   };
 }
 
+// A drawing comment whose chip is not in the thread prompt was in the answer, which has left. Its
+// comment and hidden drawing file would otherwise stay in the thread draft unseen.
+function dropDrawingCommentsMissingFromPrompt(target: ScopedThreadRef | DraftId) {
+  const store = useComposerDraftStore.getState();
+  const draft = store.getComposerDraft(target);
+  if (!draft) return;
+  const referenced = new Set(collectInlineContextIds(draft.prompt));
+  for (const comment of draft.drawingComments) {
+    if (referenced.has(drawingCommentContextId(comment.id))) continue;
+    const file = draft.files.find(({ id }) => id === comment.id);
+    if (file) releaseDraftAttachment(file);
+    store.removeDrawingComment(target, comment.id);
+  }
+}
+
 export function usePendingThreadRequests(input: {
   readonly environmentId: EnvironmentId;
   readonly activeThreadId: ThreadId | null;
@@ -421,6 +439,9 @@ export function usePendingThreadRequests(input: {
       const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
       const providerAnswers = { ...answers };
       const threadDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      // A pasted drawing comment's hidden drawing lands in the question draft, but an answer
+      // carries a drawing comment as text only.
+      const drawingIds = new Set((threadDraft?.drawingComments ?? []).map(({ id }) => id));
       const pick =
         typeof composerDraftTarget !== "string" &&
         threadDraft?.modelSelectionExplicit &&
@@ -446,7 +467,9 @@ export function usePendingThreadRequests(input: {
             answerContextRecords(draft, threadDraft),
           );
         }
-        const attachments = draft ? [...draft.images, ...draft.files] : [];
+        const attachments = draft
+          ? [...draft.images, ...draft.files.filter(({ id }) => !drawingIds.has(id))]
+          : [];
         if (attachments.length === 0) continue;
         await refreshExpiredAttachmentUploads({
           environmentId,
@@ -505,6 +528,7 @@ export function usePendingThreadRequests(input: {
             : {}),
         },
       });
+      if (result._tag === "Success") dropDrawingCommentsMissingFromPrompt(composerDraftTarget);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -530,6 +554,7 @@ export function usePendingThreadRequests(input: {
       environmentId,
       input: { threadId: activeThreadId, requestId },
     });
+    if (result._tag === "Success") dropDrawingCommentsMissingFromPrompt(composerDraftTarget);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setThreadError(
