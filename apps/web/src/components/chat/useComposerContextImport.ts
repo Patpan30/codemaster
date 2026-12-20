@@ -31,7 +31,11 @@ import { type PendingUserInput } from "../../session-logic";
 import {
   asKnownContextRecord,
   composerContextImportLookupIds,
+  drawingCommentContextId,
+  drawingCommentContextRecord,
+  drawingCommentFromRecord,
   isSameComposerContextPayload,
+  linkedAttachmentContextIds,
   previewAnnotationContextId,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
@@ -149,6 +153,8 @@ export function useComposerContextImport(input: {
   const addComposerDraftPreviewAnnotation = useComposerDraftStore(
     (store) => store.addPreviewAnnotation,
   );
+  const addComposerDraftDrawingComment = useComposerDraftStore((store) => store.addDrawingComment);
+  const addComposerDraftFiles = useComposerDraftStore((store) => store.addFiles);
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
@@ -261,14 +267,17 @@ export function useComposerContextImport(input: {
     const ownsAttachment = () => {
       // Resolving the question or setting its attachments aside ends the slot this holds.
       if (questionPreparation) return questionPreparation.owns();
-      // An annotation can own a screenshot without a separate image chip.
+      // An annotation owns its screenshot, and a drawing comment its drawing, without a chip.
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
       return (
         references.has(toKindScopedComposerContextId(record.kind, localId)) ||
         (record.kind === "image" &&
           references.has(previewAnnotationContextId(localId)) &&
-          draft?.previewAnnotations.some((annotation) => annotation.id === localId))
+          draft?.previewAnnotations.some((annotation) => annotation.id === localId)) ||
+        (record.kind === "file" &&
+          references.has(drawingCommentContextId(localId)) &&
+          draft?.drawingComments.some((comment) => comment.id === localId))
       );
     };
     // A cached copy resolves before the paste inserts its chip; only a download can outlive it.
@@ -277,10 +286,10 @@ export function useComposerContextImport(input: {
     const serialized = stagedImage ? await serializeComposerImages([stagedImage], []) : [];
     if (stagedImage && !ownsAttachment()) return;
     const metadata = { name: record.name, mimeType: file.type, sizeBytes: file.size };
+    const ownerDraft = getComposerDraft(composerDraftTarget);
     const allowDuplicates =
-      getComposerDraft(composerDraftTarget)?.previewAnnotations.some(
-        (annotation) => annotation.id === localId,
-      ) ?? false;
+      (ownerDraft?.previewAnnotations.some((annotation) => annotation.id === localId) ?? false) ||
+      (ownerDraft?.drawingComments.some((comment) => comment.id === localId) ?? false);
     // The draft would drop a repeat of an attachment it holds; point the chip at that one.
     // A question answer keeps its chips outside the draft prompt, so it keeps the error.
     const candidates =
@@ -348,10 +357,11 @@ export function useComposerContextImport(input: {
         .getState()
         .appendPersistedAttachments(attachmentDraftTarget, [image], serialized);
     } else {
-      const { committedIds } = addComposerFilesToDraft(
-        [{ type: "file", id: localId, ...metadata, file }],
-        { allowDuplicates: heldDifferentBytes },
-      );
+      const attachment: ComposerFileAttachment = { type: "file", id: localId, ...metadata, file };
+      // A drawing comment's drawing joins the draft without a chip of its own.
+      const { committedIds } = allowDuplicates
+        ? addComposerDraftFiles(attachmentDraftTarget, [attachment], { allowDuplicates })
+        : addComposerFilesToDraft([attachment], { allowDuplicates: heldDifferentBytes });
       if (!committedIds.includes(localId))
         fail(m(msg("The draft rejected this attachment (duplicate or attachment limit reached).")));
     }
@@ -394,14 +404,12 @@ export function useComposerContextImport(input: {
     const rewritten = new Map<string, string>();
     const dependentAttachmentLocalIds = new Map<string, string>();
     const skippedDependentAttachmentIds = new Set<string>();
-    // Resolve annotations before their dependent screenshot records even if a foreign
-    // clipboard producer emitted the records in a different order.
-    const orderedRecords = records.toSorted((left, right) =>
-      left.kind === "preview-annotation" && right.kind !== "preview-annotation"
-        ? -1
-        : right.kind === "preview-annotation" && left.kind !== "preview-annotation"
-          ? 1
-          : 0,
+    // Resolve annotations and drawing comments before the attachments that depend on them
+    // even if a foreign clipboard producer emitted the records in a different order.
+    const ownsAttachments = (record: ComposerContextRecord) =>
+      record.kind === "preview-annotation" || record.kind === "drawing-comment";
+    const orderedRecords = records.toSorted(
+      (left, right) => Number(ownsAttachments(right)) - Number(ownsAttachments(left)),
     );
     for (const candidate of orderedRecords) {
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
@@ -409,7 +417,7 @@ export function useComposerContextImport(input: {
       // re-minted under a fresh id so both survive the paste. Threads resolve below.
       const record = asKnownContextRecord(candidate);
       if (!record) continue;
-      // A reminted annotation needs its screenshot under the new annotation id.
+      // A reminted annotation or drawing comment needs its attachment under the new id.
       const existing = dependentAttachmentLocalIds.has(record.contextId)
         ? undefined
         : composerContextImportLookupIds(record).flatMap((contextId) => {
@@ -439,18 +447,26 @@ export function useComposerContextImport(input: {
                     ? existing.record.id
                     : undefined,
                 })
-              : existing?.kind === "thread" || existing?.kind === "environment"
-                ? existing.record
-                : existing
-                  ? (uploadedContextRecordFromDraft(existing) ?? undefined)
-                  : undefined;
+              : existing?.kind === "drawing-comment"
+                ? drawingCommentContextRecord(existing.record, {
+                    drawingContextId: getComposerDraft(attachmentDraftTarget)?.files.some(
+                      (file) => file.id === existing.record.id,
+                    )
+                      ? existing.record.id
+                      : undefined,
+                  })
+                : existing?.kind === "thread" || existing?.kind === "environment"
+                  ? existing.record
+                  : existing
+                    ? (uploadedContextRecordFromDraft(existing) ?? undefined)
+                    : undefined;
       if (
         existingRecord &&
         isSameComposerContextPayload(existingRecord, record) &&
         record.kind !== "thread"
       ) {
-        if (record.kind === "preview-annotation" && record.screenshotContextId) {
-          skippedDependentAttachmentIds.add(record.screenshotContextId);
+        for (const contextId of linkedAttachmentContextIds(record)) {
+          skippedDependentAttachmentIds.add(contextId);
         }
         continue;
       }
@@ -495,6 +511,21 @@ export function useComposerContextImport(input: {
             appendReference: false,
           });
           rewritten.set(record.contextId, previewAnnotationContextId(annotation.id));
+          break;
+        }
+        case "drawing-comment": {
+          const imported = drawingCommentFromRecord(record);
+          const comment = conflicts ? { ...imported, id: randomUUID() } : imported;
+          // An answer carries a drawing comment as text, never its drawing.
+          if (record.drawingContextId && questionAttachmentTarget !== null) {
+            skippedDependentAttachmentIds.add(record.drawingContextId);
+          } else if (record.drawingContextId) {
+            dependentAttachmentLocalIds.set(record.drawingContextId, comment.id);
+          }
+          addComposerDraftDrawingComment(composerDraftTarget, comment, {
+            appendReference: false,
+          });
+          rewritten.set(record.contextId, drawingCommentContextId(comment.id));
           break;
         }
         case "thread": {
@@ -557,7 +588,7 @@ export function useComposerContextImport(input: {
           // Only the very same file or upload is known to match here; the import compares bytes.
           const copied = copiedComposerAttachmentFile(sourceEnvironmentId, record.attachmentId);
           const held =
-            record.kind === "file"
+            record.kind === "file" && !dependentAttachmentLocalIds.has(record.contextId)
               ? heldFiles(
                   copied
                     ? { name: record.name, mimeType: copied.type, sizeBytes: copied.size }

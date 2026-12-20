@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
+import type { EnvironmentId, ServerConfig, ThreadContextRecord } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
@@ -20,6 +20,7 @@ export function composerDraftContentChanged(
     !sameIds(before.files, after.files) ||
     before.terminalContexts !== after.terminalContexts ||
     before.previewAnnotations !== after.previewAnnotations ||
+    before.drawingComments !== after.drawingComments ||
     before.reviewComments !== after.reviewComments ||
     before.threadContexts !== after.threadContexts ||
     before.environmentContexts !== after.environmentContexts ||
@@ -117,6 +118,19 @@ export function multipleModelSendBlock(input: {
     return "needs-new-git-thread";
   }
   return null;
+}
+
+/** A server without the capability drops a drawing comment as context it cannot read. */
+export function drawingCommentSendBlock(
+  sendsDrawingComments: boolean,
+  config: Pick<ServerConfig, "environment"> | null,
+  resolve: MessageResolver = mSource,
+): string | null {
+  return sendsDrawingComments &&
+    config !== null &&
+    config.environment.capabilities.drawingComments !== true
+    ? resolve(msg("Update this server to send drawing comments"))
+    : null;
 }
 
 /** Why a message sent over pending approvals did not go out, or null to stop quietly. */

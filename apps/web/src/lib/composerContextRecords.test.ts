@@ -1,4 +1,5 @@
 import {
+  COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
   EnvironmentId,
   MessageId,
   OrchestrationMessageContext,
@@ -11,6 +12,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildMessageContext,
+  drawingCommentContextId,
+  drawingCommentContextRecord,
+  type DrawingCommentDraft,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
   previewAnnotationTargetText,
@@ -132,6 +136,7 @@ describe("composerContextRecords", () => {
         },
       ],
       previewAnnotations: [{ ...annotation, id }],
+      drawingComments: [],
       attachments: [
         {
           attachment: {
@@ -352,6 +357,68 @@ describe("composerContextRecords", () => {
     });
     expect(legacy.text).toBe("hi\n\n[T line 1](t3-context://v1/terminal/legacy_terminal_1)");
     expect(legacy.recordsById.get("legacy_terminal_1")?.kind).toBe("terminal");
+  });
+});
+
+describe("drawing comments", () => {
+  const fileDraft: DrawingCommentDraft = {
+    id: "d1",
+    source: { type: "file", path: "docs/a.excalidraw" },
+    title: "a.excalidraw",
+    comment: "Split",
+    shapes: [{ id: "r1", type: "rectangle", text: "Server" }],
+  };
+
+  it("records a comment on a drawing file", () => {
+    expect(drawingCommentContextRecord(fileDraft)).toEqual({
+      version: 1,
+      kind: "drawing-comment",
+      contextId: drawingCommentContextId("d1"),
+      label: "a.excalidraw · 1 shape",
+      source: { type: "file", path: "docs/a.excalidraw" },
+      comment: "Split",
+      shapes: [{ id: "r1", type: "rectangle", text: "Server" }],
+    });
+  });
+
+  it("links a comment on a chat drawing to the drawing file sent with it", () => {
+    const context = buildMessageContext({
+      terminalContexts: [],
+      reviewComments: [],
+      previewAnnotations: [],
+      drawingComments: [{ ...fileDraft, id: "d2", source: { type: "chat" }, title: "Drawing" }],
+      attachments: [
+        {
+          attachment: {
+            type: "file",
+            id: "d2",
+            name: "drawing.excalidraw",
+            mimeType: "application/json",
+            sizeBytes: 1,
+            file: null,
+          },
+          attachmentId: "uploaded-drawing",
+        },
+      ],
+    })!;
+    const records = decodeMessageContext(context).records;
+    const file = records.find((record) => record.kind === "file");
+    expect(file).toMatchObject({ contextId: "file_d2", attachmentId: "uploaded-drawing" });
+    expect(records.find((record) => record.kind === "drawing-comment")).toMatchObject({
+      label: "Drawing · 1 shape",
+      source: { type: "chat" },
+      drawingContextId: file!.contextId,
+    });
+  });
+
+  it("clamps a long comment so the record still encodes", () => {
+    const record = drawingCommentContextRecord({
+      ...fileDraft,
+      comment: "c".repeat(COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS + 1),
+    });
+    expect(record.comment.length).toBeLessThanOrEqual(COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS);
+    expect(record.comment.endsWith("… truncated …")).toBe(true);
+    expect(() => decodeMessageContext({ version: 1, records: [record] })).not.toThrow();
   });
 });
 

@@ -51,7 +51,11 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import { collectComposerPromptInlineTokens } from "@t3tools/client-runtime/composer-editor/mentions";
-import { buildMessageContext, isResponseContextRecord } from "../../lib/composerContextRecords";
+import {
+  buildMessageContext,
+  type DrawingCommentDraft,
+  isResponseContextRecord,
+} from "../../lib/composerContextRecords";
 import {
   collectInlineContextIds,
   removeInlineContextReference,
@@ -75,10 +79,11 @@ import {
   environmentFileAttachmentBytes,
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
-import { composerDraftContentChanged } from "./composerSend.logic";
+import { composerDraftContentChanged, drawingCommentSendBlock } from "./composerSend.logic";
 import {
   attachmentContextIdsForRecord,
   discardQueuedEditDraft,
+  drawingCommentContextIdsForAttachment,
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
 } from "./queuedMessageEdit";
@@ -112,6 +117,7 @@ interface QueuedRunEditContent {
   readonly terminalContexts: ReadonlyArray<TerminalContextDraft>;
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+  readonly drawingComments: ReadonlyArray<DrawingCommentDraft>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
   readonly replyTo?: ResponseContextRecord | null;
@@ -173,9 +179,12 @@ async function submitQueuedRunEdit(input: {
     if (input.draftChanged())
       return m(msg("Draft changed while preparing this message. Review it and save again."));
     // The edit draft owns thread and machine mentions, so a chip removed while editing is dropped.
+    // A drawing comment leaves with its chip, as its drawing does.
+    const editedContextIds = new Set(collectInlineContextIds(editText));
     const keptRecords = (editing.context?.records ?? []).filter(
       (record) =>
         !isDraftOwnedRecord(record) &&
+        (record.kind !== "drawing-comment" || editedContextIds.has(record.contextId)) &&
         (!("attachmentId" in record) ||
           editing.existingAttachments.some((attachment) => attachment.id === record.attachmentId)),
     );
@@ -186,6 +195,7 @@ async function submitQueuedRunEdit(input: {
         ),
         reviewComments: content.reviewComments,
         previewAnnotations: content.previewAnnotations,
+        drawingComments: content.drawingComments,
         threadContexts: content.threadContexts,
         environmentContexts: content.environmentContexts,
         replyTo: content.replyTo ?? null,
@@ -194,6 +204,19 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
+    const records = [
+      ...new Map(
+        [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+      ).values(),
+    ];
+    // Checked on what is sent: the composer's check sees only the edit draft's drawing comments,
+    // and a direct annotation send skips it.
+    const drawingCommentBlock = drawingCommentSendBlock(
+      records.some((record) => record.kind === "drawing-comment"),
+      appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null,
+      m,
+    );
+    if (drawingCommentBlock !== null) return drawingCommentBlock;
     const result = await input.editQueuedRun({
       environmentId,
       input: {
@@ -204,16 +227,7 @@ async function submitQueuedRunEdit(input: {
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
+          context: { version: 1, records },
         },
       },
     });
@@ -274,6 +288,12 @@ export function useQueuedRunEdit(input: {
       : attachmentContextIdsForRecord(editing.context, attachment).filter((contextId) =>
           originalReferencedContextIds!.has(contextId),
         );
+  const ownerContextIds = (attachment: ChatAttachment) =>
+    editing === null
+      ? []
+      : drawingCommentContextIdsForAttachment(editing.context, attachment).filter((contextId) =>
+          originalReferencedContextIds!.has(contextId),
+        );
   // A stash entry holds only the draft, so it must hold everything a save would keep: thread and
   // machine records and the referenced reply live in the draft; any other kept record does not.
   const canMoveEditToStash =
@@ -292,6 +312,7 @@ export function useQueuedRunEdit(input: {
           attachment,
           url: urlByAttachmentId.get(attachment.id) ?? null,
           contextIds: attachmentContextIds(attachment),
+          ownerContextIds: ownerContextIds(attachment),
         }));
   const existingAttachmentIds = new Set(
     (editing?.existingAttachments ?? []).map((attachment) => attachment.id),
@@ -304,6 +325,7 @@ export function useQueuedRunEdit(input: {
           .map((attachment) => ({
             attachment,
             contextIds: attachmentContextIds(attachment),
+            ownerContextIds: ownerContextIds(attachment),
           }));
 
   const focusComposerSoon = () => {

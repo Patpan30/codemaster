@@ -712,6 +712,7 @@ describe("composer context undo lifetime", () => {
             files: draft.files,
             images: [],
             previewAnnotations: [],
+            drawingComments: [],
             retained: payloads,
           });
           setDrafts((previous) => ({

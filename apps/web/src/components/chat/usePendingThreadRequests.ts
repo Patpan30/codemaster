@@ -51,6 +51,7 @@ import {
 } from "../../pendingUserInput";
 import {
   changeQuestionAttachmentPreparation,
+  dropUnreferencedDrawingComments,
   hasActiveVoiceInputForQuestionRequest,
   moveDraftAttachments,
   questionAttachmentDraftId,
@@ -363,6 +364,17 @@ export function usePendingThreadRequests(input: {
       respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
     : false;
   const activePendingApproval = pendingApprovals[0] ?? null;
+  // Cleans up now rather than when the resolution arrives, until which the settled request still
+  // shows as pending.
+  const dropDrawingCommentsLeftBy = (settledRequestId: RuntimeRequestId, threadId: ThreadId) =>
+    dropUnreferencedDrawingComments(
+      composerDraftTarget,
+      environmentId,
+      threadId,
+      pendingUserInputs.flatMap(({ requestId }) =>
+        requestId === settledRequestId ? [] : [requestId],
+      ),
+    );
 
   const onRespondToApproval = async (
     requestId: RuntimeRequestId,
@@ -505,6 +517,7 @@ export function usePendingThreadRequests(input: {
             : {}),
         },
       });
+      if (result._tag === "Success") dropDrawingCommentsLeftBy(requestId, activeThreadId);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -530,6 +543,7 @@ export function usePendingThreadRequests(input: {
       environmentId,
       input: { threadId: activeThreadId, requestId },
     });
+    if (result._tag === "Success") dropDrawingCommentsLeftBy(requestId, activeThreadId);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setThreadError(

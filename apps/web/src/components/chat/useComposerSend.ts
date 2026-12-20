@@ -23,6 +23,7 @@ import {
   snapshotComposerSend,
   withMessageContext,
   makeThreadErrorSetter,
+  type ComposerSendSnapshot,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
@@ -107,6 +108,7 @@ import {
   asKnownContextRecord,
   buildMessageContext,
   copyableAttachmentContextRecord,
+  linkedAttachmentContextIds,
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
@@ -121,6 +123,7 @@ import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
+  drawingCommentSendBlock,
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
@@ -194,26 +197,28 @@ function readEnvironmentPresentation(environmentId: EnvironmentId) {
 
 function liveAttachmentCapabilities(
   environmentId: EnvironmentId,
-  files: ReadonlyArray<ComposerFileAttachment>,
+  send: Pick<ComposerSendSnapshot, "files" | "drawingComments">,
   m: M,
 ) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
   const supportsAttachmentUploads = config !== null;
   return {
     supportsAttachmentUploads,
-    fileBlockReason: fileAttachmentCapabilityBlockReason(
-      {
-        files,
-        environmentId,
-        attachmentUploadsCapabilityKnown: config !== null,
-        supportsAttachmentUploads,
-        maxFileAttachmentBytes: environmentFileAttachmentBytes(
-          config,
-          readPreparedConnection(environmentId),
-        ),
-      },
-      m,
-    ),
+    blockReason:
+      drawingCommentSendBlock(send.drawingComments.length > 0, config, m) ??
+      fileAttachmentCapabilityBlockReason(
+        {
+          files: send.files,
+          environmentId,
+          attachmentUploadsCapabilityKnown: config !== null,
+          supportsAttachmentUploads,
+          maxFileAttachmentBytes: environmentFileAttachmentBytes(
+            config,
+            readPreparedConnection(environmentId),
+          ),
+        },
+        m,
+      ),
   };
 }
 
@@ -648,6 +653,7 @@ export function useComposerSend(input: ComposerSendInput) {
           files: draftAfterHold.files,
           terminalContexts: draftAfterHold.terminalContexts,
           previewAnnotations: draftAfterHold.previewAnnotations,
+          drawingComments: draftAfterHold.drawingComments,
           reviewComments: draftAfterHold.reviewComments,
           threadContexts: draftAfterHold.threadContexts,
           environmentContexts: draftAfterHold.environmentContexts,
@@ -705,6 +711,7 @@ export function useComposerSend(input: ComposerSendInput) {
         elementContextCount:
           (replyTo === null ? 0 : 1) +
           sendCtx.previewAnnotations.length +
+          sendCtx.drawingComments.length +
           sendCtx.reviewComments.length +
           sendCtx.threadContexts.length +
           sendCtx.environmentContexts.length,
@@ -717,6 +724,7 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.files.length > 0 ||
           sendableTerminalContexts.length > 0 ||
           sendCtx.previewAnnotations.length > 0 ||
+          sendCtx.drawingComments.length > 0 ||
           sendCtx.reviewComments.length > 0 ||
           sendCtx.threadContexts.length > 0 ||
           sendCtx.environmentContexts.length > 0)
@@ -737,9 +745,9 @@ export function useComposerSend(input: ComposerSendInput) {
         sendableTerminalContexts,
         replyTo,
       });
-      const capabilities = liveAttachmentCapabilities(environmentId, snapshot.files, m);
-      if (capabilities.fileBlockReason !== null) {
-        setThreadError(activeThread.id, capabilities.fileBlockReason);
+      const capabilities = liveAttachmentCapabilities(environmentId, snapshot, m);
+      if (capabilities.blockReason !== null) {
+        setThreadError(activeThread.id, capabilities.blockReason);
         return;
       }
       const sendsDraft = hasSendableContent && !sendCtx.answeringPendingUserInput;
@@ -871,6 +879,7 @@ export function useComposerSend(input: ComposerSendInput) {
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
       previewAnnotations: sendContextPreviewAnnotations,
+      drawingComments: composerDrawingComments,
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
@@ -923,6 +932,7 @@ export function useComposerSend(input: ComposerSendInput) {
           terminalContexts: composerTerminalContexts,
           reviewComments: composerReviewComments,
           previewAnnotations: composerPreviewAnnotations,
+          drawingComments: composerDrawingComments,
           threadContexts: composerThreadContexts,
           environmentContexts: composerEnvironmentContexts,
           replyTo,
@@ -943,6 +953,7 @@ export function useComposerSend(input: ComposerSendInput) {
       terminalContexts: composerTerminalContexts,
       elementContextCount:
         composerPreviewAnnotations.length +
+        composerDrawingComments.length +
         composerReviewComments.length +
         composerThreadContexts.length +
         composerEnvironmentContexts.length,
@@ -953,6 +964,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerFiles.length === 0 &&
       sendableComposerTerminalContexts.length === 0 &&
       composerPreviewAnnotations.length === 0 &&
+      composerDrawingComments.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0
@@ -1016,6 +1028,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerFiles.length === 0 &&
       sendableComposerTerminalContexts.length === 0 &&
       composerPreviewAnnotations.length === 0 &&
+      composerDrawingComments.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
@@ -1066,6 +1079,7 @@ export function useComposerSend(input: ComposerSendInput) {
       terminalContexts: composerTerminalContexts,
       sendableTerminalContexts: sendableComposerTerminalContexts,
       previewAnnotations: composerPreviewAnnotations,
+      drawingComments: composerDrawingComments,
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
@@ -1076,6 +1090,7 @@ export function useComposerSend(input: ComposerSendInput) {
       attachments: composerAttachmentsSnapshot,
       terminalContexts: composerTerminalContextsSnapshot,
       previewAnnotations: composerPreviewAnnotationsSnapshot,
+      drawingComments: composerDrawingCommentsSnapshot,
       reviewComments: composerReviewCommentsSnapshot,
       threadContexts: composerThreadContextsSnapshot,
       environmentContexts: composerEnvironmentContextsSnapshot,
@@ -1204,6 +1219,7 @@ export function useComposerSend(input: ComposerSendInput) {
         terminalContexts: composerTerminalContextsSnapshot,
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
+        drawingComments: composerDrawingCommentsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
         replyTo,
@@ -1232,7 +1248,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     const readLiveAttachmentCapabilities = () =>
-      liveAttachmentCapabilities(environmentId, composerFilesSnapshot, m);
+      liveAttachmentCapabilities(environmentId, sendSnapshot, m);
 
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets(
@@ -1267,9 +1283,9 @@ export function useComposerSend(input: ComposerSendInput) {
     sendInFlightRef.current = true;
     const sendGeneration = ++composerSendGenerationRef.current;
     const attachmentCapabilitiesBeforeUpload = readLiveAttachmentCapabilities();
-    if (attachmentCapabilitiesBeforeUpload.fileBlockReason !== null) {
+    if (attachmentCapabilitiesBeforeUpload.blockReason !== null) {
       sendInFlightRef.current = false;
-      setThreadError(threadIdForSend, attachmentCapabilitiesBeforeUpload.fileBlockReason);
+      setThreadError(threadIdForSend, attachmentCapabilitiesBeforeUpload.blockReason);
       return;
     }
     const turnUsesAttachmentUploads =
@@ -1313,12 +1329,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-      attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
+      attachmentCapabilitiesBeforeDispatch.blockReason !== null
     ) {
       sendInFlightRef.current = false;
       setThreadError(
         threadIdForSend,
-        attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
+        attachmentCapabilitiesBeforeDispatch.blockReason ??
           m(msg("This connection cannot change threads.")),
       );
       setDockedDraftHeroThreadKey((currentThreadKey) =>
@@ -1349,7 +1365,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       const uploadBlockReason =
-        readLiveAttachmentCapabilities().fileBlockReason ??
+        readLiveAttachmentCapabilities().blockReason ??
         (getUploadedAttachments({ environmentId, images: composerAttachmentsSnapshot }) === null
           ? m(msg("Retry or remove failed uploads before sending."))
           : null);
@@ -1532,7 +1548,7 @@ export function useComposerSend(input: ComposerSendInput) {
         createdAt: messageCreatedAt,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
-        readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
+        readBlockReason: () => readLiveAttachmentCapabilities().blockReason,
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
@@ -1623,9 +1639,9 @@ export function useComposerSend(input: ComposerSendInput) {
 
     const turnAttachmentsResult = await settlePromise(async () => {
       const turnAttachments = await turnAttachmentsPromise;
-      const liveFileBlockReason = readLiveAttachmentCapabilities().fileBlockReason;
-      if (liveFileBlockReason !== null) {
-        throw new Error(liveFileBlockReason);
+      const liveBlockReason = readLiveAttachmentCapabilities().blockReason;
+      if (liveBlockReason !== null) {
+        throw new Error(liveBlockReason);
       }
       return turnAttachments;
     });
@@ -1858,14 +1874,14 @@ export function useComposerSend(input: ComposerSendInput) {
         // Its attachments copy as context records, so pasting the message brings them back.
         const inlineContextIds = new Set(collectInlineContextIds(sendSnapshot.draftText));
         const failedRecords: ComposerContextRecord[] = [];
-        const screenshotContextIds = new Set<string>();
+        const linkedContextIds = new Set<string>();
         for (const candidate of outgoingMessageContext?.records ?? []) {
           const record = asKnownContextRecord(candidate);
           if (record?.kind === "image" || record?.kind === "file") continue;
           if (!inlineContextIds.has(candidate.contextId)) continue;
           failedRecords.push(candidate);
-          if (record?.kind === "preview-annotation" && record.screenshotContextId) {
-            screenshotContextIds.add(record.screenshotContextId);
+          for (const contextId of linkedAttachmentContextIds(candidate)) {
+            linkedContextIds.add(contextId);
           }
         }
         const failedFiles = new Map<string, File>();
@@ -1878,10 +1894,7 @@ export function useComposerSend(input: ComposerSendInput) {
           if (!record) continue;
           failedRecords.push(record);
           if (attachment.file) failedFiles.set(record.attachmentId, attachment.file);
-          if (
-            !inlineContextIds.has(record.contextId) &&
-            !screenshotContextIds.has(record.contextId)
-          ) {
+          if (!inlineContextIds.has(record.contextId) && !linkedContextIds.has(record.contextId)) {
             standaloneReferences.push(
               formatInlineContextReference({
                 kind: record.kind,

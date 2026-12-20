@@ -1,9 +1,12 @@
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
-import { rewindToMessage } from "./chat/chatViewSend";
+import { restoreComposerDraft, rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
+  attachmentContextRecord,
+  drawingCommentContextId,
+  drawingCommentContextRecord,
   environmentContextReference,
   reviewCommentContextRecord,
   terminalContextRecord,
@@ -453,11 +456,12 @@ describe("waitForRevertedMessage", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("restores the rewound message's mentions, terminal excerpts and review comments beside the existing draft", async () => {
+  it("restores the rewound message's mentions, terminal excerpts, review and drawing comments beside the existing draft", async () => {
     const { state, projection } = projectionAtom();
     vi.spyOn(session, "readPreparedConnection").mockReturnValue({
       httpBaseUrl: "http://localhost",
     } as never);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
     useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
     const thread = (id: string, title: string) =>
       threadContextRecord(
@@ -488,6 +492,35 @@ describe("waitForRevertedMessage", () => {
       text: "Verify the release date.",
       diff: "+New release note",
     });
+    // A chat drawing comment and its drawing share an id; a file's drawing comment has no file.
+    const sentDrawing = {
+      type: "file" as const,
+      id: "uploaded-drawing",
+      name: "drawing-1a2b3c4d.excalidraw",
+      mimeType: "application/json",
+      sizeBytes: 2,
+    };
+    const drawing = attachmentContextRecord({
+      attachment: { ...sentDrawing, id: "chat-drawing" },
+      attachmentId: sentDrawing.id,
+    });
+    const chatComment = drawingCommentContextRecord(
+      {
+        id: "chat-drawing",
+        source: { type: "chat" },
+        title: "Drawing",
+        comment: "Make it red.",
+        shapes: [{ id: "r1", type: "rectangle", text: "" }],
+      },
+      { drawingContextId: "chat-drawing" },
+    );
+    const fileComment = drawingCommentContextRecord({
+      id: "plan-comment",
+      source: { type: "file", path: "docs/plan.excalidraw" },
+      title: "plan.excalidraw",
+      comment: "Split this box.",
+      shapes: [{ id: "box", type: "rectangle", text: "API" }],
+    });
     useComposerDraftStore.getState().addThreadContexts(threadRef, [drafted]);
     const draftPrompt = useComposerDraftStore.getState().getComposerDraft(threadRef)!.prompt;
     const sentPrompt = ensureInlineContextReferences("Review", [
@@ -495,6 +528,8 @@ describe("waitForRevertedMessage", () => {
       environmentContextReference(machine),
       { kind: "terminal", contextId: excerpt.contextId, label: excerpt.label },
       { kind: "review-comment", contextId: review.contextId, label: review.label },
+      { kind: "drawing-comment", contextId: chatComment.contextId, label: chatComment.label },
+      { kind: "drawing-comment", contextId: fileComment.contextId, label: fileComment.label },
     ]).trim();
 
     const result = await rewindToMessage({
@@ -506,7 +541,11 @@ describe("waitForRevertedMessage", () => {
         createdAt: "2026-03-29T00:00:10.000Z",
         updatedAt: "2026-03-29T00:00:10.000Z",
         text: sentPrompt,
-        context: { version: 1, records: [mentioned, machine, excerpt, review] },
+        attachments: [sentDrawing],
+        context: {
+          version: 1,
+          records: [mentioned, machine, excerpt, review, drawing, chatComment, fileComment],
+        },
       },
       environmentId: threadRef.environmentId,
       routeThreadRef: threadRef,
@@ -516,9 +555,8 @@ describe("waitForRevertedMessage", () => {
       checkpoint: undefined,
       draftTarget: threadRef,
       composerHasPendingAttachments: false,
-      createAssetUrl: async () => {
-        throw new Error("No attachment expected");
-      },
+      createAssetUrl: async () =>
+        AsyncResult.success({ relativeUrl: "/api/assets/token/drawing.excalidraw", expiresAt: 0 }),
       revertThreadCheckpoint: async () => {
         appAtomRegistry.set(state, {
           data: Option.some({
@@ -536,14 +574,30 @@ describe("waitForRevertedMessage", () => {
       },
     });
 
-    const prompt = `${draftPrompt}\n\n${sentPrompt}`;
+    const draft = useComposerDraftStore.getState().getComposerDraft(threadRef);
+    // The restored drawing gets a new id, which its comment takes to stay bound to it.
+    const drawingId = draft?.files[0]?.id ?? "";
+    const prompt = `${draftPrompt}\n\n${sentPrompt.replace(
+      chatComment.contextId,
+      drawingCommentContextId(drawingId),
+    )}`;
     expect(result).toEqual({ error: null, prompt });
-    expect(useComposerDraftStore.getState().getComposerDraft(threadRef)).toMatchObject({
+    expect(draft).toMatchObject({
       prompt,
       threadContexts: [drafted, mentioned],
       environmentContexts: [machine],
       terminalContexts: [{ id: "excerpt", terminalId: "default", text: excerpt.text }],
       reviewComments: [{ id: "review", filePath: "notes.txt", text: review.text }],
+      files: [{ id: drawingId, name: sentDrawing.name }],
+      drawingComments: [
+        { id: drawingId, source: { type: "chat" }, comment: "Make it red." },
+        {
+          id: "plan-comment",
+          source: { type: "file", path: "docs/plan.excalidraw" },
+          comment: "Split this box.",
+          shapes: [{ id: "box", type: "rectangle", text: "API" }],
+        },
+      ],
     });
   });
 
@@ -990,6 +1044,7 @@ describe("snapshotComposerSend", () => {
     terminalContexts: [],
     sendableTerminalContexts: [],
     previewAnnotations: [],
+    drawingComments: [],
     reviewComments: [],
     threadContexts: [],
     environmentContexts: [],
@@ -1000,6 +1055,47 @@ describe("snapshotComposerSend", () => {
     const fragment = '    if ready:\n        print("go")';
     expect(snapshotComposerSend(contents(`\n  \n${fragment}\n\n`)).messageText).toBe(fragment);
     expect(snapshotComposerSend(contents("  one line  ")).messageText).toBe("one line");
+  });
+});
+
+describe("restoreComposerDraft", () => {
+  it("brings back the drawing of every drawing comment, even when two drawings look identical", () => {
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+    const target = { environmentId, threadId: ThreadId.make("thread-restore-drawings") };
+    const drawing = (id: string) => ({
+      type: "file" as const,
+      id,
+      name: "drawing.excalidraw",
+      mimeType: "application/json",
+      sizeBytes: 42,
+      file: null,
+    });
+    const comment = (id: string) => ({
+      id,
+      source: { type: "chat" as const },
+      title: "Drawing",
+      comment: `Look at ${id}`,
+      shapes: [],
+    });
+    const snapshot = snapshotComposerSend({
+      prompt: "look",
+      images: [],
+      files: [drawing("d1"), drawing("d2")],
+      terminalContexts: [],
+      sendableTerminalContexts: [],
+      previewAnnotations: [],
+      drawingComments: [comment("d1"), comment("d2")],
+      reviewComments: [],
+      threadContexts: [],
+      environmentContexts: [],
+      replyTo: null,
+    });
+
+    restoreComposerDraft(target, snapshot);
+
+    const draft = useComposerDraftStore.getState().getComposerDraft(target);
+    expect(draft?.drawingComments.map(({ id }) => id)).toEqual(["d1", "d2"]);
+    expect(draft?.files.map(({ id }) => id)).toEqual(["d1", "d2"]);
   });
 });
 

@@ -49,6 +49,15 @@ describe("projectPendingUserInputAnswer", () => {
     const records = answerContextRecords(undefined, {
       reviewComments: [reviewComment],
       previewAnnotations: [annotation],
+      drawingComments: [
+        {
+          id: "drawing-1",
+          source: { type: "file", path: "docs/flow.excalidraw" },
+          title: "flow.excalidraw",
+          comment: "Split the server box in two",
+          shapes: [],
+        },
+      ],
     });
     const answer = `See my notes: ${records
       .map((record) =>
@@ -63,6 +72,7 @@ describe("projectPendingUserInputAnswer", () => {
     expect(projected).toContain("Rename this to line two updated");
     expect(projected).toContain("+line two changed");
     expect(projected).toContain(`comment: ${annotation.comment}`);
+    expect(projected).toContain("comment: Split the server box in two");
   });
 
   // regression: #18789 answers to pending questions lost exact text and option values

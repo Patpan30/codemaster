@@ -37,7 +37,12 @@ const annotation = {
 } satisfies PreviewAnnotationPayload;
 
 function retention(): RetainedAttachmentContextPayloads {
-  return { files: new Map(), previewAnnotations: new Map(), restoredQueuedImageIds: new Set() };
+  return {
+    files: new Map(),
+    previewAnnotations: new Map(),
+    drawingComments: new Map(),
+    restoredQueuedImageIds: new Set(),
+  };
 }
 
 describe("reconcileAttachmentContextReferences", () => {
@@ -48,6 +53,7 @@ describe("reconcileAttachmentContextReferences", () => {
       files: [],
       images: [image],
       previewAnnotations: [annotation],
+      drawingComments: [],
       retained,
     });
     expect(removed.annotationIdsToRemove).toEqual(["annotation-1"]);
@@ -57,6 +63,7 @@ describe("reconcileAttachmentContextReferences", () => {
       files: [],
       images: [],
       previewAnnotations: [],
+      drawingComments: [],
       retained,
     });
     expect(restored.annotationsToRestore).toEqual([{ annotation, image }]);
@@ -69,6 +76,7 @@ describe("reconcileAttachmentContextReferences", () => {
         terminalContexts: [],
         reviewComments: [],
         previewAnnotations: restored.annotationsToRestore.map((entry) => entry.annotation),
+        drawingComments: [],
         attachments: [
           {
             attachment: restored.annotationsToRestore[0]!.image!,

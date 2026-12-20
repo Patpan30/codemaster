@@ -1,3 +1,4 @@
+import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   setPendingUserInputCustomAnswer,
@@ -25,6 +26,7 @@ import {
   composerTargetKey,
   DraftId,
   questionAttachmentDraftEnvironmentPrefix,
+  queuedRunEditDraftIdsForThread,
   useComposerDraftStore,
 } from "./composerDraftStore";
 import {
@@ -34,6 +36,7 @@ import {
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
 import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
+import { drawingCommentContextId } from "./lib/composerContextRecords";
 import {
   carryDisplacedCustomAnswerIntoPrompt,
   threadContextsReferencedByAnswer,
@@ -454,9 +457,39 @@ function returnUnsentAnswersToThreadDraft(
   for (const [key] of questionDrafts) clearQuestionAttachmentDraft(DraftId.make(key), movedIds);
 }
 
+// A drawing comment shows only as its chip. One whose chip is neither in the draft's prompt nor
+// in an answer the thread still waits on went with an answer, and would otherwise stay in the
+// draft unseen, with its hidden drawing file, until a send carries it.
+export function dropUnreferencedDrawingComments(
+  target: ComposerThreadTarget,
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  pendingRequestIds: ReadonlyArray<string>,
+): void {
+  const store = useComposerDraftStore.getState();
+  const draft = store.getComposerDraft(target);
+  if (!draft) return;
+  const answers = usePendingUserInputAnswers.getState();
+  const texts = [
+    draft.prompt,
+    ...pendingRequestIds.flatMap((requestId) =>
+      Object.values(answers[userInputDraftKey(environmentId, threadId, requestId)] ?? {}).map(
+        (answer) => answer.customAnswer ?? "",
+      ),
+    ),
+  ];
+  const referenced = new Set(texts.flatMap((text) => collectInlineContextIds(text)));
+  for (const comment of draft.drawingComments) {
+    if (referenced.has(drawingCommentContextId(comment.id))) continue;
+    releaseDraftAttachments(draft.files.filter(({ id }) => id === comment.id));
+    store.removeDrawingComment(target, comment.id);
+  }
+}
+
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests resolved meanwhile. One listener,
-// so unsent answers and their chips are read before their drafts are pruned.
+// so unsent answers and their chips are read before their drafts are pruned, and
+// a drawing comment is dropped only after an unsent answer has brought its chip back.
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
   pruneResolvedTrackedPendingRequests(environmentId, threadId, pendingRequestIds);
   returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
@@ -471,4 +504,9 @@ onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unanswer
     true,
   );
   pruneResolvedQuestionAttachmentDrafts(environmentId, threadId, pendingRequestIds);
+  const thread = scopeThreadRef(environmentId, threadId);
+  // While a queued message is edited, the drawing panel writes to the edit's draft.
+  for (const target of [thread, ...queuedRunEditDraftIdsForThread(thread)]) {
+    dropUnreferencedDrawingComments(target, environmentId, threadId, pendingRequestIds);
+  }
 });

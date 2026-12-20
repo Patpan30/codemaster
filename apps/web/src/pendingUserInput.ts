@@ -1,4 +1,5 @@
 import type {
+  DrawingCommentContextRecord,
   PreviewAnnotationContextRecord,
   PreviewAnnotationPayload,
   ReviewCommentContextRecord,
@@ -20,6 +21,8 @@ import {
 
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  drawingCommentContextRecord,
+  type DrawingCommentDraft,
   previewAnnotationContextRecord,
   reviewCommentContextRecord,
 } from "./lib/composerContextRecords";
@@ -28,15 +31,17 @@ import type { ReviewCommentContext } from "./reviewCommentContext";
 type AnswerContextRecord =
   | ThreadContextRecord
   | ReviewCommentContextRecord
-  | PreviewAnnotationContextRecord;
+  | PreviewAnnotationContextRecord
+  | DrawingCommentContextRecord;
 
-// Diff comments and preview annotations land in the thread draft even when their chip is in an answer.
+// Diff comments, annotations and drawing comments land in the thread draft even when their chip is in an answer.
 export function answerContextRecords(
   questionDraft: { threadContexts: ReadonlyArray<ThreadContextRecord> } | null | undefined,
   threadDraft:
     | {
         reviewComments: ReadonlyArray<ReviewCommentContext>;
         previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
+        drawingComments: ReadonlyArray<DrawingCommentDraft>;
       }
     | null
     | undefined,
@@ -47,6 +52,7 @@ export function answerContextRecords(
     ...(threadDraft?.previewAnnotations ?? []).map((annotation) =>
       previewAnnotationContextRecord(annotation),
     ),
+    ...(threadDraft?.drawingComments ?? []).map((comment) => drawingCommentContextRecord(comment)),
   ];
 }
 

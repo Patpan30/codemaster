@@ -405,6 +405,8 @@ describe("rightPanelStore", () => {
             { id: "hologram:1", kind: "hologram" },
             null,
             { id: "diff", kind: "diff" },
+            { id: "drawing:0badf00d", kind: "drawing", drawingKey: "0badf00d", text: "{}" },
+            { id: "drawing:", kind: "drawing" },
           ],
         },
       },
@@ -424,6 +426,7 @@ describe("rightPanelStore", () => {
           title: null,
         },
         { id: "diff", kind: "diff" },
+        { id: "drawing:0badf00d", kind: "drawing", drawingKey: "0badf00d" },
       ],
     });
   });
@@ -851,6 +854,27 @@ describe("rightPanelStore", () => {
     ).toMatchObject({ url });
     expect(state.surfaces[1]).not.toHaveProperty("url");
     expect(state.surfaces[0]).not.toHaveProperty("revealUrl");
+  });
+
+  it("keeps one tab per drawing, saved without the drawing itself", async () => {
+    const store = useRightPanelStore.getState();
+    store.openDrawing(refA, "0badf00d");
+    store.openFile(refA, "src/app.ts");
+    store.openDrawing(refA, "0badf00d");
+    const state = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state().surfaces.map((surface) => surface.id)).toEqual([
+      "drawing:0badf00d",
+      "file:src/app.ts",
+    ]);
+    expect(state().activeSurfaceId).toBe("drawing:0badf00d");
+
+    await reloadRightPanelStore();
+    expect(state().surfaces[0]).toEqual({
+      id: "drawing:0badf00d",
+      kind: "drawing",
+      drawingKey: "0badf00d",
+    });
   });
 
   it("tracks split panes and the active pane within a terminal surface", () => {

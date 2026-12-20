@@ -26,6 +26,10 @@ Open files from agent file links, the file picker, or the Diff pane to read or e
 
 Select lines in any diff or workspace file to leave a review comment. Comments attach to your composer as inline context chips so you can collect feedback across multiple files and send it to the agent in one message.
 
+## Drawings
+
+On web and desktop, `.excalidraw` files and Excalidraw code blocks in chat show as drawings. Click a drawing in chat to open it in the right panel. Drawings are view-only, so ask the agent when you want one changed. To comment, select shapes (Shift-click or drag to select several), write your comment, and select **Add to chat** to attach it to your message.
+
 ## Diff settings
 
 Configure defaults in **Settings → Diffs & pull requests**:

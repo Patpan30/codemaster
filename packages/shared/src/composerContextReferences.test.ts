@@ -1,6 +1,7 @@
 import {
   ComposerContextId,
   type ComposerContextRecord,
+  type DrawingCommentContextRecord,
   EnvironmentId,
   MessageId,
   ThreadId,
@@ -15,6 +16,7 @@ import {
   isImageReferencesOnly,
   parseComposerContextHref,
   projectComposerContextForProvider,
+  reidentifyComposerContext,
   restoreAttachmentOnlyBootstrapPrompt,
   sanitizeComposerContextLabel,
   stripAttachmentOnlyBootstrapPrompt,
@@ -176,6 +178,66 @@ describe("provider projection", () => {
     expect(projected).toContain("  selector: #pay");
     expect(projected).toContain("  source: Pay.tsx:3");
     expect(projected).toContain("- font-size: 12px → 20px");
+  });
+
+  it("formats a drawing comment for the agent", () => {
+    const fileComment: DrawingCommentContextRecord = {
+      version: 1,
+      contextId: ctx("ctx_dc"),
+      kind: "drawing-comment",
+      label: "architecture.excalidraw · 1 shape",
+      source: { type: "file", path: "docs/architecture.excalidraw" },
+      comment: "Split this box",
+      shapes: [{ id: "a1B2", type: "rectangle", text: "Server" }],
+    };
+    const chatComment: DrawingCommentContextRecord = {
+      ...fileComment,
+      source: { type: "chat" },
+      shapes: [{ id: "c3D4", type: "arrow", text: "" }],
+    };
+    const payload = (record: DrawingCommentContextRecord, ...others: ComposerContextRecord[]) =>
+      projectComposerContextForProvider({
+        text: `[${record.label}](t3-context://v1/drawing-comment/ctx_dc)`,
+        records: [record, ...others],
+      })
+        .split('<context kind="drawing-comment" id="ctx_dc">\n')[1]
+        ?.split("\n</context>")[0];
+
+    expect(payload(fileComment)).toBe(
+      [
+        "drawing: docs/architecture.excalidraw",
+        "comment: Split this box",
+        "shapes:",
+        '- id=a1B2 rectangle "Server"',
+      ].join("\n"),
+    );
+    expect(payload({ ...chatComment, drawingContextId: ctx("ctx_d") })).toBe(
+      [
+        "drawing: attached file ref=ctx_d",
+        "comment: Split this box",
+        "shapes:",
+        "- id=c3D4 arrow",
+      ].join("\n"),
+    );
+    const drawingFile: ComposerContextRecord = {
+      version: 1,
+      contextId: ctx("ctx_d"),
+      kind: "file",
+      label: "drawing-1a2b3c4d.excalidraw",
+      attachmentId: "att_d",
+      name: "drawing-1a2b3c4d.excalidraw",
+      mimeType: "application/json",
+      sizeBytes: 2,
+    };
+    expect(
+      payload({ ...chatComment, drawingContextId: ctx("ctx_d") }, drawingFile)?.split("\n")[0],
+    ).toBe('drawing: attached file "drawing-1a2b3c4d.excalidraw"');
+    expect(
+      payload({ ...chatComment, drawingContextId: ctx("ctx_d"), screenshotContextId: ctx("ctx_s") })
+        ?.split("\n")
+        .at(-1),
+    ).toBe("screenshot: ref=ctx_s");
+    expect(payload(chatComment)?.split("\n")[0]).toBe("drawing: unavailable");
   });
 
   it("expands assistant citations with and without context references", () => {
@@ -504,6 +566,51 @@ describe("threadContextRecord", () => {
     expect(
       threadContextRecord({ environmentId, threadId: ThreadId.make("abc-123") }, "").contextId,
     ).toBe("thread_abc-123");
+  });
+});
+
+describe("reidentifyComposerContext", () => {
+  it("points a drawing comment at its drawing and screenshot under their new ids", () => {
+    const records: ComposerContextRecord[] = [
+      {
+        version: 1,
+        contextId: ctx("ctx_d"),
+        kind: "file",
+        label: "drawing.excalidraw",
+        attachmentId: "att_d",
+        name: "drawing.excalidraw",
+        mimeType: "application/json",
+        sizeBytes: 2,
+      },
+      {
+        version: 1,
+        contextId: ctx("ctx_s"),
+        kind: "image",
+        label: "selection.png",
+        attachmentId: "att_s",
+        name: "selection.png",
+        mimeType: "image/png",
+        sizeBytes: 10,
+      },
+      {
+        version: 1,
+        contextId: ctx("ctx_dc"),
+        kind: "drawing-comment",
+        label: "Drawing · 1 shape",
+        source: { type: "chat" },
+        comment: "Split this box",
+        shapes: [{ id: "c3D4", type: "arrow", text: "" }],
+        drawingContextId: ctx("ctx_d"),
+        screenshotContextId: ctx("ctx_s"),
+      },
+    ];
+    let next = 0;
+    const { context } = reidentifyComposerContext("", records, () => `new_${(next += 1)}`);
+    expect(context.records[2]).toMatchObject({
+      contextId: "new_3",
+      drawingContextId: "new_1",
+      screenshotContextId: "new_2",
+    });
   });
 });
 

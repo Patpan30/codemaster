@@ -1,0 +1,7 @@
+/* Excalidraw has no prop to hide its toolbar, properties panel, menus, hints and footer, so the
+   viewer keeps only the drawing: its canvases and frame titles. */
+[data-excalidraw-viewer]
+  .excalidraw
+  > :not(canvas, .excalidraw__canvas-wrapper, [id*="-frame-name-"]) {
+  display: none;
+}

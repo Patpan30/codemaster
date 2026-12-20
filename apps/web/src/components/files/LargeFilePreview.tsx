@@ -4,7 +4,11 @@ import type { FileOptions } from "@pierre/diffs/react";
 import { useGT } from "gt-react";
 import { lazy, Suspense, useImperativeHandle, type RefObject } from "react";
 
+import type { DraftId } from "~/composerDraftStore";
+
+import { DrawingLoading } from "../drawing/DrawingLoading";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { ExcalidrawFilePreview } from "./ExcalidrawFilePreview";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { countLineBreaks, useFullFileMarkdown, useFullFileText } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
@@ -26,7 +30,10 @@ export default function LargeFilePreview(props: {
   readonly delimiter: "," | "\t" | null;
   /** Renders the file as Markdown resolving links against this workspace; null shows source. */
   readonly markdownCwd: string | null;
+  /** Draws the file as an Excalidraw drawing once its whole text arrives. */
+  readonly drawing: boolean;
   readonly threadRef: ScopedThreadRef;
+  readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly workspaceMutationId: string | null;
   readonly copyContents: RefObject<(() => Promise<string>) | null>;
   readonly onRetry: () => void;
@@ -61,6 +68,17 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
       <CopyText copyContents={props.copyContents} text={file.done ? file.text : null} />
       {props.markdownCwd !== null ? (
         <MarkdownText {...props} markdownCwd={props.markdownCwd} file={file} />
+      ) : props.drawing ? (
+        file.done ? (
+          <ExcalidrawFilePreview
+            text={file.text}
+            relativePath={props.name}
+            composerDraftTarget={props.composerDraftTarget}
+            environmentId={props.threadRef.environmentId}
+          />
+        ) : (
+          <DrawingLoading />
+        )
       ) : (
         <SourceFilePreview
           name={props.name}

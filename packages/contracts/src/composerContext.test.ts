@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
+  COMPOSER_CONTEXT_DRAWING_SHAPES_MAX,
   COMPOSER_CONTEXT_KINDS,
   ComposerContextRecord,
   OrchestrationMessageContext,
@@ -139,6 +140,14 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
       { threadId: "thread-3", title: "review pr 413", environmentId: "environment-2" },
     ],
   },
+  "drawing-comment": {
+    ...base,
+    kind: "drawing-comment",
+    label: "architecture.excalidraw · 1 shape",
+    source: { type: "file", path: "docs/architecture.excalidraw" },
+    comment: "Split this box",
+    shapes: [{ id: "a1B2", type: "rectangle", text: "Server" }],
+  },
 };
 
 describe("ComposerContextRecord", () => {
@@ -182,5 +191,22 @@ describe("ReviewCommentContextRecord", () => {
       filePath,
     });
     expect(Option.getOrThrow(decoded)).toMatchObject({ kind: "review-comment", filePath });
+  });
+});
+
+describe("DrawingCommentContextRecord", () => {
+  it("round-trips, and drops a record with more shapes than the limit", () => {
+    const drawing = knownRecords["drawing-comment"];
+    expect(Option.getOrThrow(decodeRecord(drawing))).toEqual(drawing);
+    const shapes = Array.from({ length: COMPOSER_CONTEXT_DRAWING_SHAPES_MAX + 1 }, (_, index) => ({
+      id: `shape-${index}`,
+      type: "rectangle",
+      text: "",
+    }));
+    const context = decodeContext({
+      version: 1,
+      records: [drawing, { ...drawing, contextId: "ctx_2", shapes }],
+    });
+    expect(context.records.map((record) => record.contextId)).toEqual(["ctx_1"]);
   });
 });

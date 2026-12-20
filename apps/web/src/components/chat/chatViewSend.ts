@@ -51,6 +51,10 @@ import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
 import {
   asKnownContextRecord,
+  drawingCommentContextId,
+  drawingCommentContextReference,
+  type DrawingCommentDraft,
+  drawingCommentFromRecord,
   fileContextReference,
   imageContextReference,
   reviewCommentContextId,
@@ -270,6 +274,7 @@ export async function rewindToMessage(input: {
     const images: ComposerImageAttachment[] = [];
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, string>();
+    const restoredIdsByAttachmentId = new Map<string, string>();
     files.forEach((file, index) => {
       const attachment = {
         id: randomUUID(),
@@ -293,7 +298,10 @@ export async function rewindToMessage(input: {
         restoredFiles.push(restoredFile);
         reference = fileContextReference(restoredFile);
       }
-      if (original) chipsByAttachmentId.set(original.id, formatInlineContextReference(reference));
+      if (original) {
+        chipsByAttachmentId.set(original.id, formatInlineContextReference(reference));
+        restoredIdsByAttachmentId.set(original.id, attachment.id);
+      }
     });
     // The sent text names attachments by their old chip ids; point those chips at the copies.
     const attachmentChips = new Map(
@@ -345,6 +353,33 @@ export async function rewindToMessage(input: {
         formatInlineContextReference(reviewCommentContextReference(restored)),
       );
     }
+    // Drawing comments go back the same way, but a chat drawing's comment shares its drawing's id,
+    // so it takes the restored copy's new id to stay bound to it.
+    const heldDrawingComments = store.getComposerDraft(draftTarget)?.drawingComments ?? [];
+    const drawingComments: DrawingCommentDraft[] = [];
+    for (const candidate of message.context?.records ?? []) {
+      const record = asKnownContextRecord(candidate);
+      if (record?.kind !== "drawing-comment") continue;
+      const imported = drawingCommentFromRecord(record);
+      const drawing = message.context?.records.find(
+        (entry) => entry.contextId === record.drawingContextId,
+      );
+      const drawingId =
+        drawing?.kind === "file" && "attachmentId" in drawing
+          ? restoredIdsByAttachmentId.get(drawing.attachmentId)
+          : undefined;
+      const restored =
+        drawingId !== undefined
+          ? { ...imported, id: drawingId }
+          : [...heldDrawingComments, ...drawingComments].some((entry) => entry.id === imported.id)
+            ? { ...imported, id: randomUUID() }
+            : imported;
+      drawingComments.push(restored);
+      attachmentChips.set(
+        record.contextId,
+        formatInlineContextReference(drawingCommentContextReference(restored)),
+      );
+    }
     const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
     const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
     const nextPrompt =
@@ -369,6 +404,11 @@ export async function rewindToMessage(input: {
     for (const comment of reviewComments) {
       if (restoredPrompt.includes(reviewCommentContextId(comment.id))) {
         store.addReviewComment(draftTarget, comment, { appendReference: false });
+      }
+    }
+    for (const comment of drawingComments) {
+      if (restoredPrompt.includes(drawingCommentContextId(comment.id))) {
+        store.addDrawingComment(draftTarget, comment, { appendReference: false });
       }
     }
     store.addImages(draftTarget, images, { allowDuplicates: true });
@@ -408,7 +448,17 @@ export function restoreComposerDraft(
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
   store.addImages(draftTarget, images);
-  store.addFiles(draftTarget, snapshot.files);
+  // A drawing comment's drawing is its own file even when another file looks the same.
+  const drawingIds = new Set(snapshot.drawingComments.map((comment) => comment.id));
+  store.addFiles(
+    draftTarget,
+    snapshot.files.filter((file) => !drawingIds.has(file.id)),
+  );
+  store.addFiles(
+    draftTarget,
+    snapshot.files.filter((file) => drawingIds.has(file.id)),
+    { allowDuplicates: true },
+  );
   store.setTerminalContexts(
     draftTarget,
     withRestored(current?.terminalContexts, snapshot.terminalContexts, (context) => context.id),
@@ -416,6 +466,10 @@ export function restoreComposerDraft(
   store.setPreviewAnnotations(
     draftTarget,
     withRestored(current?.previewAnnotations, snapshot.previewAnnotations, (entry) => entry.id),
+  );
+  store.setDrawingComments(
+    draftTarget,
+    withRestored(current?.drawingComments, snapshot.drawingComments, (comment) => comment.id),
   );
   store.setReviewComments(
     draftTarget,
