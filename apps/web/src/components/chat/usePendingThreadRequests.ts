@@ -36,10 +36,7 @@ import {
   releaseDraftAttachment,
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
-import {
-  drawingCommentContextId,
-  type DrawingCommentDraft,
-} from "../../lib/composerContextRecords";
+import { drawingCommentContextId } from "../../lib/composerContextRecords";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   buildPendingUserInputAnswers,
@@ -54,7 +51,6 @@ import {
   answerContextRecords,
   projectPendingUserInputAnswer,
   threadContextsReferencedByAnswer,
-  withoutDrawingFiles,
 } from "../../pendingUserInput";
 import {
   changeQuestionAttachmentPreparation,
@@ -85,14 +81,12 @@ const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnsw
 const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
 const NO_PENDING_APPROVALS: ReturnType<typeof derivePendingApprovals> = [];
 const NO_PENDING_USER_INPUTS: ReturnType<typeof derivePendingUserInputs> = [];
-const NO_DRAWING_COMMENTS: ReadonlyArray<DrawingCommentDraft> = [];
 
 interface PendingUserInputDraftScope {
   readonly environmentId: EnvironmentId;
   readonly activeThreadId: ThreadId | null;
   readonly activePendingUserInput: PendingUserInput | null;
   readonly supportsQuestionAttachments: boolean;
-  readonly composerDraftTarget: ScopedThreadRef | DraftId;
 }
 
 function pendingUserInputDraftKeys(scope: PendingUserInputDraftScope) {
@@ -117,17 +111,6 @@ const selectQuestionComposerDrafts =
   (keys: ReadonlyArray<string>) =>
   (state: { readonly draftsByThreadKey: Record<string, ComposerThreadDraftState> }) =>
     Object.fromEntries(keys.map((key) => [key, state.draftsByThreadKey[key]]));
-
-const questionDraftsWithoutDrawingFiles = (
-  drafts: Record<string, ComposerThreadDraftState | undefined>,
-  drawingComments: ReadonlyArray<DrawingCommentDraft>,
-) =>
-  Object.fromEntries(
-    Object.entries(drafts).map(([key, draft]) => [
-      key,
-      draft && { ...draft, files: withoutDrawingFiles(draft.files, drawingComments) },
-    ]),
-  );
 
 const selectQuestionUploadsBlocked =
   (
@@ -225,16 +208,8 @@ export function usePendingUserInputDraft(scope: PendingUserInputDraftScope) {
   const activePendingQuestionIndex = usePendingUserInputQuestionIndex(
     (state) => state[requestKey] ?? 0,
   );
-  const storedQuestionDrafts = useComposerDraftStore(
+  const questionComposerDrafts = useComposerDraftStore(
     useShallow(selectQuestionComposerDrafts(keys)),
-  );
-  const drawingComments = useComposerDraftStore(
-    (state) =>
-      state.getComposerDraft(scope.composerDraftTarget)?.drawingComments ?? NO_DRAWING_COMMENTS,
-  );
-  const questionComposerDrafts = questionDraftsWithoutDrawingFiles(
-    storedQuestionDrafts,
-    drawingComments,
   );
   const questionUploadsBlocked = useAttachmentUploadStore(
     useShallow(selectQuestionUploadsBlocked(keys, questionComposerDrafts, scope.environmentId)),
@@ -255,10 +230,8 @@ export function usePendingUserInputDraft(scope: PendingUserInputDraftScope) {
 // Request callbacks read drafts when called, so the chat view never subscribes to them.
 function readPendingUserInputDraft(scope: PendingUserInputDraftScope) {
   const { requestKey, questionKeys: keys } = pendingUserInputDraftKeys(scope);
-  const store = useComposerDraftStore.getState();
-  const questionComposerDrafts = questionDraftsWithoutDrawingFiles(
-    selectQuestionComposerDrafts(keys)(store),
-    store.getComposerDraft(scope.composerDraftTarget)?.drawingComments ?? NO_DRAWING_COMMENTS,
+  const questionComposerDrafts = selectQuestionComposerDrafts(keys)(
+    useComposerDraftStore.getState(),
   );
   return deriveActivePendingDraft(
     scope,
@@ -402,7 +375,6 @@ export function usePendingThreadRequests(input: {
     activeThreadId,
     activePendingUserInput,
     supportsQuestionAttachments,
-    composerDraftTarget,
   };
   const activePendingIsResponding = activePendingUserInput
     ? activePendingUserInput.responseCapability === "not_resumable" ||
@@ -467,7 +439,6 @@ export function usePendingThreadRequests(input: {
       const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
       const providerAnswers = { ...answers };
       const threadDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
-      const drawingComments = threadDraft?.drawingComments ?? NO_DRAWING_COMMENTS;
       const pick =
         typeof composerDraftTarget !== "string" &&
         threadDraft?.modelSelectionExplicit &&
@@ -493,9 +464,7 @@ export function usePendingThreadRequests(input: {
             answerContextRecords(draft, threadDraft),
           );
         }
-        const attachments = draft
-          ? [...draft.images, ...withoutDrawingFiles(draft.files, drawingComments)]
-          : [];
+        const attachments = draft ? [...draft.images, ...draft.files] : [];
         if (attachments.length === 0) continue;
         await refreshExpiredAttachmentUploads({
           environmentId,

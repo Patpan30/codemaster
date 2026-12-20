@@ -516,7 +516,10 @@ export function useComposerContextImport(input: {
         case "drawing-comment": {
           const imported = drawingCommentFromRecord(record);
           const comment = conflicts ? { ...imported, id: randomUUID() } : imported;
-          if (record.drawingContextId) {
+          // An answer carries a drawing comment as text, never its drawing.
+          if (record.drawingContextId && questionAttachmentTarget !== null) {
+            skippedDependentAttachmentIds.add(record.drawingContextId);
+          } else if (record.drawingContextId) {
             dependentAttachmentLocalIds.set(record.drawingContextId, comment.id);
           }
           addComposerDraftDrawingComment(composerDraftTarget, comment, {
