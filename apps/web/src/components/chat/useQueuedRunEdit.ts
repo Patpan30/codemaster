@@ -79,7 +79,7 @@ import {
   environmentFileAttachmentBytes,
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
-import { composerDraftContentChanged } from "./composerSend.logic";
+import { composerDraftContentChanged, drawingCommentSendBlock } from "./composerSend.logic";
 import {
   attachmentContextIdsForRecord,
   discardQueuedEditDraft,
@@ -204,6 +204,19 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
+    const records = [
+      ...new Map(
+        [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+      ).values(),
+    ];
+    // Checked on what is sent: the composer's check sees only the edit draft's drawing comments,
+    // and a direct annotation send skips it.
+    const drawingCommentBlock = drawingCommentSendBlock(
+      records.some((record) => record.kind === "drawing-comment"),
+      appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null,
+      m,
+    );
+    if (drawingCommentBlock !== null) return drawingCommentBlock;
     const result = await input.editQueuedRun({
       environmentId,
       input: {
@@ -214,16 +227,7 @@ async function submitQueuedRunEdit(input: {
         edit: {
           messageId: editing.messageId,
           attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
+          context: { version: 1, records },
         },
       },
     });

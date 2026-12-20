@@ -123,6 +123,7 @@ import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
+  drawingCommentSendBlock,
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
@@ -203,25 +204,21 @@ function liveAttachmentCapabilities(
   const supportsAttachmentUploads = config !== null;
   return {
     supportsAttachmentUploads,
-    // A server without the capability drops a drawing comment as context it cannot read.
     blockReason:
-      send.drawingComments.length > 0 &&
-      config !== null &&
-      config.environment.capabilities.drawingComments !== true
-        ? m(msg("Update this server to send drawing comments"))
-        : fileAttachmentCapabilityBlockReason(
-            {
-              files: send.files,
-              environmentId,
-              attachmentUploadsCapabilityKnown: config !== null,
-              supportsAttachmentUploads,
-              maxFileAttachmentBytes: environmentFileAttachmentBytes(
-                config,
-                readPreparedConnection(environmentId),
-              ),
-            },
-            m,
+      drawingCommentSendBlock(send.drawingComments.length > 0, config, m) ??
+      fileAttachmentCapabilityBlockReason(
+        {
+          files: send.files,
+          environmentId,
+          attachmentUploadsCapabilityKnown: config !== null,
+          supportsAttachmentUploads,
+          maxFileAttachmentBytes: environmentFileAttachmentBytes(
+            config,
+            readPreparedConnection(environmentId),
           ),
+        },
+        m,
+      ),
   };
 }
 
@@ -922,16 +919,6 @@ export function useComposerSend(input: ComposerSendInput) {
             ),
           }),
         );
-        return;
-      }
-      // A direct annotation send skips the composer's check. Saving checks the files itself.
-      const { blockReason } = liveAttachmentCapabilities(
-        environmentId,
-        { files: [], drawingComments: composerDrawingComments },
-        m,
-      );
-      if (blockReason !== null) {
-        setThreadError(activeThread.id, blockReason);
         return;
       }
       // Edit mode repurposes the composer: sending saves the queued message
