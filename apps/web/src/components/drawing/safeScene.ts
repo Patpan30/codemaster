@@ -26,13 +26,14 @@ function toViewerElement(element: ExcalidrawElement): ExcalidrawElement {
 }
 
 // Excalidraw's loader throws on some malformed elements, and then never shows the scene. It drops
-// an element of a type it does not know, and one without finite bounds breaks fitting the view.
+// an element of a type it does not know, restores an empty text as deleted, and one without finite
+// bounds breaks fitting the view.
 function isLoadable(element: ExcalidrawElement, { restoreElements, getCommonBounds }: SceneChecks) {
   try {
     const restored = restoreElements([element], null, { repairBindings: true });
     return (
       restored.length > 0 &&
-      restored.every((entry) => getCommonBounds([entry]).every(Number.isFinite))
+      restored.every((entry) => !entry.isDeleted && getCommonBounds([entry]).every(Number.isFinite))
     );
   } catch {
     return false;
