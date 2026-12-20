@@ -26,6 +26,7 @@ import {
   composerTargetKey,
   DraftId,
   questionAttachmentDraftEnvironmentPrefix,
+  queuedRunEditDraftIdsForThread,
   useComposerDraftStore,
 } from "./composerDraftStore";
 import {
@@ -503,10 +504,9 @@ onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unanswer
     true,
   );
   pruneResolvedQuestionAttachmentDrafts(environmentId, threadId, pendingRequestIds);
-  dropUnreferencedDrawingComments(
-    scopeThreadRef(environmentId, threadId),
-    environmentId,
-    threadId,
-    pendingRequestIds,
-  );
+  const thread = scopeThreadRef(environmentId, threadId);
+  // While a queued message is edited, the drawing panel writes to the edit's draft.
+  for (const target of [thread, ...queuedRunEditDraftIdsForThread(thread)]) {
+    dropUnreferencedDrawingComments(target, environmentId, threadId, pendingRequestIds);
+  }
 });

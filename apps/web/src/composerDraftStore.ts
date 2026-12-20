@@ -1760,6 +1760,14 @@ function queuedRunEditThreadRef(draftId: string): ScopedThreadRef | null {
   return parseScopedThreadKey(rest.slice(0, rest.lastIndexOf(":")));
 }
 
+export function queuedRunEditDraftIdsForThread(threadRef: ScopedThreadRef): DraftId[] {
+  const threadKey = scopedThreadKey(threadRef);
+  return Object.keys(useComposerDraftStore.getState().draftsByThreadKey).flatMap((key) => {
+    const owner = queuedRunEditThreadRef(key);
+    return owner !== null && scopedThreadKey(owner) === threadKey ? [DraftId.make(key)] : [];
+  });
+}
+
 export function questionAttachmentDraftEnvironmentPrefix(environmentId: EnvironmentId): string {
   return `${encodeURIComponent(JSON.stringify(environmentId))}:question-`;
 }

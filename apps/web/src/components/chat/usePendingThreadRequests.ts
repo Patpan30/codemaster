@@ -364,8 +364,8 @@ export function usePendingThreadRequests(input: {
       respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
     : false;
   const activePendingApproval = pendingApprovals[0] ?? null;
-  // The composer's draft can be a queued edit, which the resolution listener leaves alone. The
-  // settled request shows as pending until its resolution arrives.
+  // Cleans up now rather than when the resolution arrives, until which the settled request still
+  // shows as pending.
   const dropDrawingCommentsLeftBy = (settledRequestId: RuntimeRequestId, threadId: ThreadId) =>
     dropUnreferencedDrawingComments(
       composerDraftTarget,
