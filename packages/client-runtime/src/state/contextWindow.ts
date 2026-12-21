@@ -13,6 +13,7 @@ import {
   COMPACTION_SUGGESTION_MIN_TOKENS,
   isClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
+import { isCustomApiAuth } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../handoff.ts";
@@ -390,8 +391,7 @@ export function compactBeforeSendTokens(input: {
     liveUsage,
     providerThread,
   );
-  const authType = provider.auth?.type?.trim().toLowerCase();
-  const isCustomApi = authType === "customapi" || authType === "customendpoint";
+  const isCustomApi = isCustomApiAuth(provider.auth);
   return contextWindow !== null &&
     shouldOfferResumeCompaction({
       provider: provider.driver,
