@@ -19,6 +19,7 @@ export type ProviderSessionTransition =
 export interface ProviderSessionTransitionState {
   readonly driver: ProviderDriverKind;
   readonly continuationIdentity: ProviderContinuationIdentity;
+  readonly isCustomApi?: boolean;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -43,6 +44,13 @@ export function decideProviderSessionTransition(input: {
 
   const current = input.current;
   const target = input.target;
+  if (Boolean(current.isCustomApi) !== Boolean(target.isCustomApi)) {
+    return {
+      type: "reject",
+      reason:
+        "Threads cannot switch between a custom API provider and an OAuth account. Start a new thread instead.",
+    };
+  }
   const continuationCompatible =
     current.continuationIdentity.driverKind === target.continuationIdentity.driverKind &&
     current.continuationIdentity.continuationKey === target.continuationIdentity.continuationKey;

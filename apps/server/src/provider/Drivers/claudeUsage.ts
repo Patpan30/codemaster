@@ -1,4 +1,4 @@
-import type { ClaudeSettings } from "@t3tools/contracts";
+import { customApiEndpointHost, type ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -149,6 +149,7 @@ export const claudeUsageReader: ProviderUsageReader<
   format: claudeUsageFormat,
   directories: Effect.fn("claudeUsageReader.directories")(function* ({
     instanceId,
+    displayName,
     config,
     environment,
     instanceEnvironment,
@@ -163,6 +164,22 @@ export const claudeUsageReader: ProviderUsageReader<
       instanceEnvironment,
       hostEnvironment: environment,
     });
+    if (config.customApiEnabled) {
+      const projectsDir = path.resolve(layout.sharedHomePath, "projects");
+      if (layout.mode === "authOverlay") {
+        return [{ dir: projectsDir, onlyCustomApiSessions: true as const }];
+      }
+      const endpointHost = customApiEndpointHost(config.customApiBaseUrl);
+      return [
+        {
+          dir: projectsDir,
+          providerInstanceId: instanceId,
+          providerDisplayName: displayName?.trim() || instanceId,
+          ...(endpointHost === null ? {} : { customApiEndpointHost: endpointHost }),
+          excludeFromCost: true as const,
+        },
+      ];
+    }
     return [{ dir: path.resolve(layout.sharedHomePath, "projects") }];
   }),
 };

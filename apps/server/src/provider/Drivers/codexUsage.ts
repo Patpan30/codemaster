@@ -1,6 +1,6 @@
 import { ServerConfig } from "../../config.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
-import type { CodexSettings } from "@t3tools/contracts";
+import { customApiEndpointHost, type CodexSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -561,6 +561,7 @@ export const codexUsageReader: ProviderUsageReader<
   }),
   directories: Effect.fn("codexUsageReader.directories")(function* ({
     instanceId,
+    displayName,
     config,
     environment,
     instanceEnvironment,
@@ -576,15 +577,27 @@ export const codexUsageReader: ProviderUsageReader<
       hostEnvironment: environment,
     });
     const sessionsDir = path.resolve(layout.sharedHomePath, "sessions");
-    return [
-      {
-        dir: sessionsDir,
-        transcriptDirs: [
-          sessionsDir,
-          path.resolve(layout.sharedHomePath, "archived_sessions"),
-          CodexSampleUsage.instanceDirectory(path, stateDir, instanceId),
-        ],
-      },
+    const transcriptDirs = [
+      sessionsDir,
+      path.resolve(layout.sharedHomePath, "archived_sessions"),
+      CodexSampleUsage.instanceDirectory(path, stateDir, instanceId),
     ];
+    if (config.customApiEnabled) {
+      if (layout.mode === "authOverlay") {
+        return [{ dir: sessionsDir, transcriptDirs, onlyCustomApiSessions: true as const }];
+      }
+      const endpointHost = customApiEndpointHost(config.customApiBaseUrl);
+      return [
+        {
+          dir: sessionsDir,
+          transcriptDirs,
+          providerInstanceId: instanceId,
+          providerDisplayName: displayName?.trim() || instanceId,
+          ...(endpointHost === null ? {} : { customApiEndpointHost: endpointHost }),
+          excludeFromCost: true as const,
+        },
+      ];
+    }
+    return [{ dir: sessionsDir, transcriptDirs }];
   }),
 };

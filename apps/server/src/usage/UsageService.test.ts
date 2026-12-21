@@ -18,6 +18,7 @@ import {
   type ProviderInstanceConfig,
   ProviderInstanceId,
   SecretProviderId,
+  USAGE_CONTRACT_VERSION,
   UsageDay,
   type UsageSource,
   type UsageSummary,
@@ -52,6 +53,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as AntigravityUsage from "../provider/Drivers/AntigravityUsage.ts";
+import { managedProviderInstanceDirName } from "../provider/Drivers/ClaudeHomeLayout.ts";
 import * as ProviderHostLive from "../provider/ProviderHostLive.ts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { totalTokens, type UsageRecord } from "@t3tools/provider-core/server/usage";
@@ -3848,6 +3850,184 @@ describe("UsageService", () => {
         }).pipe(
           Effect.scoped,
           Effect.provide(layerService({ prefix: "usage-service-revision-test", home, settings })),
+        );
+      }),
+  );
+
+  it.effect(
+    "attributes custom API provider transcripts to their instance with zero cost in both shared and isolated modes",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
+        const { transcript, home, settings } = yield* setup;
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            transcript,
+            claudeLine(1, 100, "claude-fable-5", "oauth-session-1") +
+              claudeLine(2, 180, "claude-fable-5", "shared-custom-session-1"),
+          ),
+        );
+
+        const sharedCustomApiId = ProviderInstanceId.make("claudeAgent_shared_gateway");
+        const isolatedCustomApiId = ProviderInstanceId.make("claudeAgent_isolated_gateway");
+        const customSettings = {
+          ...settings,
+          providerInstances: {
+            ...settings.providerInstances,
+            [sharedCustomApiId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              displayName: "Shared Gateway",
+              enabled: true,
+              usageAccess: "allowed" as const,
+              config: {
+                isolationMode: "shared" as const,
+                customApiEnabled: true,
+                customApiBaseUrl: "https://shared.example.com/v1",
+                customModels: ["claude-fable-5"],
+              },
+            },
+            [isolatedCustomApiId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              displayName: "Isolated Gateway",
+              enabled: true,
+              usageAccess: "allowed" as const,
+              config: {
+                isolationMode: "isolated" as const,
+                customApiEnabled: true,
+                customApiBaseUrl: "https://isolated.example.com/v1",
+                customModels: ["claude-fable-5"],
+              },
+            },
+          },
+        };
+
+        yield* Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const sql = yield* SqlClient.SqlClient;
+          // Record native session ownership for the shared-mode custom API instance.
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_threads (
+              provider_thread_id,
+              thread_id,
+              owner_node_id,
+              provider,
+              driver,
+              provider_instance_id,
+              provider_session_id,
+              status,
+              first_run_ordinal,
+              last_run_ordinal,
+              updated_at,
+              payload_json
+            )
+            VALUES (
+              'pt_shared_custom_1',
+              'thread_shared_custom_1',
+              NULL,
+              ${sharedCustomApiId},
+              'claudeAgent',
+              ${sharedCustomApiId},
+              'ps_shared_custom_1',
+              'idle',
+              1,
+              1,
+              '2026-08-01T10:00:00.000Z',
+              ${JSON.stringify({
+                nativeThreadRef: {
+                  driver: "claudeAgent",
+                  nativeId: "shared-custom-session-1",
+                  strength: "strong",
+                },
+              })}
+            )
+          `;
+
+          const isolatedTranscriptDir = NodePath.join(
+            config.stateDir,
+            "providers",
+            "claude",
+            "accounts",
+            managedProviderInstanceDirName(isolatedCustomApiId),
+            "home",
+            "projects",
+            "proj",
+          );
+          yield* Effect.promise(() => NodeFSP.mkdir(isolatedTranscriptDir, { recursive: true }));
+          yield* Effect.promise(() =>
+            NodeFSP.writeFile(
+              NodePath.join(isolatedTranscriptDir, "custom.jsonl"),
+              claudeLine(3, 250, "claude-fable-5", "isolated-custom-session-1"),
+            ),
+          );
+
+          const service = yield* UsageService.make;
+          const summary = yield* service.readSummary(WINDOW);
+
+          const oauthBucket = summary.buckets.find(
+            (bucket) => bucket.provider === "claude" && bucket.excludeFromCost !== true,
+          );
+          const sharedCustomBucket = summary.buckets.find(
+            (bucket) => bucket.providerInstanceId === sharedCustomApiId,
+          );
+          const isolatedCustomBucket = summary.buckets.find(
+            (bucket) => bucket.providerInstanceId === isolatedCustomApiId,
+          );
+
+          assert.isDefined(oauthBucket);
+          assert.strictEqual(oauthBucket!.totals.outputTokens, 100);
+          assert.isAbove(oauthBucket!.costUsd, 0);
+
+          assert.isDefined(sharedCustomBucket);
+          assert.strictEqual(sharedCustomBucket!.providerDisplayName, "Shared Gateway");
+          assert.strictEqual(sharedCustomBucket!.customApiEndpointHost, "shared.example.com");
+          assert.strictEqual(sharedCustomBucket!.excludeFromCost, true);
+          assert.strictEqual(sharedCustomBucket!.costUsd, 0);
+          assert.strictEqual(sharedCustomBucket!.cacheSavingsUsd, 0);
+          assert.strictEqual(sharedCustomBucket!.totals.outputTokens, 180);
+
+          assert.isDefined(isolatedCustomBucket);
+          assert.strictEqual(isolatedCustomBucket!.providerDisplayName, "Isolated Gateway");
+          assert.strictEqual(isolatedCustomBucket!.customApiEndpointHost, "isolated.example.com");
+          assert.strictEqual(isolatedCustomBucket!.excludeFromCost, true);
+          assert.strictEqual(isolatedCustomBucket!.costUsd, 0);
+          assert.strictEqual(isolatedCustomBucket!.totals.outputTokens, 250);
+
+          const merged = mergeUsage(
+            [{ environmentId: EnvironmentId.make("env:local"), label: "Local", summary }],
+            USAGE_CONTRACT_VERSION,
+          );
+          assert.strictEqual(merged.costUsd, oauthBucket!.costUsd);
+          assert.strictEqual(merged.providers.length, 1);
+          assert.strictEqual(merged.providers[0]!.totalTokens, 110);
+          assert.strictEqual(merged.providers[0]!.sessions, 1);
+          assert.strictEqual(merged.customApiProviders.length, 2);
+          const mergedShared = merged.customApiProviders.find(
+            (entry) => entry.providerInstanceId === sharedCustomApiId,
+          );
+          const mergedIsolated = merged.customApiProviders.find(
+            (entry) => entry.providerInstanceId === isolatedCustomApiId,
+          );
+          assert.isDefined(mergedShared);
+          assert.strictEqual(mergedShared!.displayName, "Shared Gateway");
+          assert.strictEqual(mergedShared!.endpointHost, "shared.example.com");
+          assert.strictEqual(mergedShared!.tokens.outputTokens, 180);
+          assert.strictEqual(mergedShared!.sessions, 1);
+          assert.isDefined(mergedIsolated);
+          assert.strictEqual(mergedIsolated!.displayName, "Isolated Gateway");
+          assert.strictEqual(mergedIsolated!.endpointHost, "isolated.example.com");
+          assert.strictEqual(mergedIsolated!.tokens.outputTokens, 250);
+          assert.strictEqual(mergedIsolated!.sessions, 1);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-custom-api-test",
+              home,
+              settings: customSettings,
+              environment: { CLAUDE_CONFIG_DIR: NodePath.join(home, "claude") },
+              ratesDocument: COPY_RATES,
+            }),
+          ),
         );
       }),
   );

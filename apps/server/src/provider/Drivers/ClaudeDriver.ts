@@ -73,6 +73,7 @@ import {
   resolveInstanceClaudeHomeLayout,
 } from "./ClaudeHomeLayout.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { buildClaudeCustomApiLaunch } from "../CustomApiLaunch.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -155,7 +156,9 @@ export const ClaudeDriver: ProviderDriver<
           }),
       ),
     );
-    const processEnv = yield* mergeClaudeProcessEnvironment(
+    const isCustomApi = config.customApiEnabled === true;
+    const windows = yield* HostProcess.isWindows;
+    const baseProcessEnv = yield* mergeClaudeProcessEnvironment(
       {
         ...config,
         enabled,
@@ -165,8 +168,11 @@ export const ClaudeDriver: ProviderDriver<
       },
       environment,
       hostEnvironment,
-      { stripAmbientAuth: homeLayout.isManagedDirectory },
+      { stripAmbientAuth: homeLayout.isManagedDirectory || isCustomApi },
     );
+    const processEnv = isCustomApi
+      ? buildClaudeCustomApiLaunch(config, baseProcessEnv, { windows }).env
+      : baseProcessEnv;
     const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,
@@ -214,7 +220,7 @@ export const ClaudeDriver: ProviderDriver<
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
       runtimePaths,
-      setup: { canAuthenticate: true, canInstall },
+      setup: { canAuthenticate: !isCustomApi, canInstall },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -381,69 +387,71 @@ export const ClaudeDriver: ProviderDriver<
     );
 
     let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
-    const checkUsageLimits = Effect.gen(function* () {
-      if (!effectiveConfig.enabled) return undefined;
-      const current = yield* readCurrentSnapshot;
-      const version = current?.version ?? undefined;
-      const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const probed = yield* probeClaudeCapabilities(
-        effectiveConfig,
-        processEnv,
-        stateDir,
-        "usageOnly",
-      ).pipe(Effect.result);
-      if (probed._tag === "Failure") {
-        return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
-      }
-      const capabilities = probed.success;
-      const usesSavedOAuth =
-        Boolean(capabilities.subscriptionType) &&
-        !capabilities.apiKeySource &&
-        !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-      const workspaceId = usesSavedOAuth ? yield* readOrganizationId : undefined;
-      const auth =
-        capabilities.email || workspaceId
-          ? {
-              ...(capabilities.email ? { email: capabilities.email } : {}),
-              ...(workspaceId ? { workspaceId } : {}),
-            }
-          : undefined;
-      const switchedAccount =
-        (capabilities.email !== undefined &&
-          current?.auth.email !== undefined &&
-          capabilities.email.toLowerCase() !== current.auth.email.toLowerCase()) ||
-        (workspaceId !== undefined &&
-          current?.auth.workspaceId !== undefined &&
-          workspaceId !== current.auth.workspaceId);
-      if (switchedAccount) {
-        yield* Ref.set(lastGoodCapabilities, undefined);
-        yield* Cache.invalidateAll(capabilitiesProbeCache);
-      }
-      if (!capabilities.usage) {
-        return {
-          usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
-          ...(auth ? { auth } : {}),
-        };
-      }
-      const usageLimits = yield* recordClaudeUsageResponse(scopedLimitNames, {
-        response: capabilities.usage,
-        checkedAt: capabilities.usageCheckedAt ?? checkedAt,
-      });
-      // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
-      const resetCredits =
-        usesSavedOAuth && !usageLimits.unavailable && version && (yield* usageAccess)
-          ? yield* ClaudeResetCredits.readClaudeResetCredits(configDir, version)
-          : undefined;
-      return {
-        usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
-        ...(auth ? { auth } : {}),
-      };
-    }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
+    const checkUsageLimits = isCustomApi
+      ? Effect.undefined
+      : Effect.gen(function* () {
+          if (!effectiveConfig.enabled) return undefined;
+          const current = yield* readCurrentSnapshot;
+          const version = current?.version ?? undefined;
+          const checkedAt = DateTime.formatIso(yield* DateTime.now);
+          const probed = yield* probeClaudeCapabilities(
+            effectiveConfig,
+            processEnv,
+            stateDir,
+            "usageOnly",
+          ).pipe(Effect.result);
+          if (probed._tag === "Failure") {
+            return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+          }
+          const capabilities = probed.success;
+          const usesSavedOAuth =
+            Boolean(capabilities.subscriptionType) &&
+            !capabilities.apiKeySource &&
+            !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+          const workspaceId = usesSavedOAuth ? yield* readOrganizationId : undefined;
+          const auth =
+            capabilities.email || workspaceId
+              ? {
+                  ...(capabilities.email ? { email: capabilities.email } : {}),
+                  ...(workspaceId ? { workspaceId } : {}),
+                }
+              : undefined;
+          const switchedAccount =
+            (capabilities.email !== undefined &&
+              current?.auth.email !== undefined &&
+              capabilities.email.toLowerCase() !== current.auth.email.toLowerCase()) ||
+            (workspaceId !== undefined &&
+              current?.auth.workspaceId !== undefined &&
+              workspaceId !== current.auth.workspaceId);
+          if (switchedAccount) {
+            yield* Ref.set(lastGoodCapabilities, undefined);
+            yield* Cache.invalidateAll(capabilitiesProbeCache);
+          }
+          if (!capabilities.usage) {
+            return {
+              usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
+              ...(auth ? { auth } : {}),
+            };
+          }
+          const usageLimits = yield* recordClaudeUsageResponse(scopedLimitNames, {
+            response: capabilities.usage,
+            checkedAt: capabilities.usageCheckedAt ?? checkedAt,
+          });
+          // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
+          const resetCredits =
+            usesSavedOAuth && !usageLimits.unavailable && version && (yield* usageAccess)
+              ? yield* ClaudeResetCredits.readClaudeResetCredits(configDir, version)
+              : undefined;
+          return {
+            usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
+            ...(auth ? { auth } : {}),
+          };
+        }).pipe(
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<ClaudeSettings>>({
@@ -487,16 +495,18 @@ export const ClaudeDriver: ProviderDriver<
     );
     readCurrentSnapshot = snapshot.getSnapshot;
 
-    const auth = yield* makeClaudeAuth({
-      instanceId,
-      credentialKey: homeLayout.credentialKey,
-      binaryPath: effectiveConfig.binaryPath,
-      environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
-      onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
-        Effect.andThen(snapshot.refresh),
-        Effect.ignore,
-      ),
-    });
+    const auth = isCustomApi
+      ? undefined
+      : yield* makeClaudeAuth({
+          instanceId,
+          credentialKey: homeLayout.credentialKey,
+          binaryPath: effectiveConfig.binaryPath,
+          environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+          onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+            Effect.andThen(snapshot.refresh),
+            Effect.ignore,
+          ),
+        });
 
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
@@ -577,6 +587,7 @@ export const ClaudeDriver: ProviderDriver<
       displayName,
       accentColor,
       enabled,
+      ...(isCustomApi ? { isCustomApi: true } : {}),
       snapshot,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
@@ -617,8 +628,8 @@ export const ClaudeDriver: ProviderDriver<
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,
-      consumeResetCredit,
-      auth,
+      ...(isCustomApi ? {} : { consumeResetCredit }),
+      ...(auth ? { auth } : {}),
     } satisfies ProviderInstance;
   }),
 };

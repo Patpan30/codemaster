@@ -159,6 +159,7 @@ import {
   materializeCodexShadowHome,
   resolveInstanceCodexHomeLayout,
 } from "../../provider/Drivers/CodexHomeLayout.ts";
+import { buildCodexCustomApiLaunch } from "../../provider/CustomApiLaunch.ts";
 import {
   boundProviderEventForLogging,
   shouldPersistProviderEvent,
@@ -2319,23 +2320,37 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     ),
   );
 
+  const baseLaunchArgs = codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs);
+  const mergedEnvironment = yield* mergeProviderInstanceEnvironment(environment, hostEnvironment);
+  const baseEnvironment =
+    config.setupMode === "managed"
+      ? mergedEnvironment
+      : yield* withVendorCliInstallPath(mergedEnvironment);
+  const customApiLaunch =
+    config.customApiEnabled === true
+      ? buildCodexCustomApiLaunch({
+          instanceId,
+          displayName: undefined,
+          config,
+          baseEnvironment,
+          launchArgs: baseLaunchArgs,
+          windows: yield* HostProcess.isWindows,
+        })
+      : null;
+
   const settings = {
     ...config,
     enabled,
     binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     homePath: homeLayout.effectiveHomePath ?? "",
-    launchArgs: codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs),
+    launchArgs: customApiLaunch ? customApiLaunch.launchArgs : baseLaunchArgs,
   } satisfies CodexSettings;
 
-  const mergedEnvironment = yield* mergeProviderInstanceEnvironment(environment, hostEnvironment);
   return yield* makeCodexAdapter({
     instanceId,
     settings,
     // Managed setup runs its private runtime, so only an existing Codex looks on the vendor PATH.
-    environment:
-      config.setupMode === "managed"
-        ? mergedEnvironment
-        : yield* withVendorCliInstallPath(mergedEnvironment),
+    environment: customApiLaunch ? customApiLaunch.env : baseEnvironment,
     clientFactory,
     digest,
     fileSystem,

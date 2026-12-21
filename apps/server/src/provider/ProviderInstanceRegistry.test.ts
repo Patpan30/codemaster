@@ -110,6 +110,10 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   shadowHomePath: "",
   launchArgs: "",
   customModels: [],
+  customApiEnabled: false,
+  customApiBaseUrl: "",
+  customApiKey: "",
+  customApiDefaultModel: "",
   ...overrides,
 });
 
@@ -119,6 +123,11 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   binaryPath: "claude",
   homePath: "",
   customModels: [],
+  customApiEnabled: false,
+  customApiBaseUrl: "",
+  customApiKey: "",
+  customApiDefaultModel: "",
+  customApiBackgroundModel: "",
   launchArgs: "",
   autoCompactWindow: "",
   idleCompaction: "default",

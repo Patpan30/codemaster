@@ -1,0 +1,233 @@
+import {
+  normalizeCustomApiBaseUrl,
+  type ClaudeSettings,
+  type CodexSettings,
+  type ModelCapabilities,
+  type ProviderInstanceId,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import { createModelCapabilities, readCustomModelEntries } from "@t3tools/shared/model";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+export const CODEX_CUSTOM_API_PROVIDER_ID = "t3_custom_api";
+export const CODEX_CUSTOM_API_ENV_KEY = "T3_CODEX_CUSTOM_API_KEY";
+
+const CLAUDE_AMBIENT_AUTH_KEYS = new Set([
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+]);
+
+const CODEX_AMBIENT_AUTH_KEYS = new Set([
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "ACCESS_TOKEN",
+  "T3CODE_CODEX_LAUNCH_ARGS",
+]);
+
+const CUSTOM_API_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
+  optionDescriptors: [],
+});
+
+const REAL_CLAUDE_SONNET_PATTERN = /(?:^|[/:])claude-[^/\s]*sonnet/i;
+const REAL_CLAUDE_OPUS_PATTERN = /(?:^|[/:])claude-[^/\s]*opus/i;
+
+function deleteEnvKeys(
+  env: NodeJS.ProcessEnv,
+  keys: ReadonlySet<string>,
+  caseInsensitive: boolean,
+): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  for (const key of Object.keys(next)) {
+    if (keys.has(caseInsensitive ? key.toUpperCase() : key)) {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
+function readPlainSecret(value: ClaudeSettings["customApiKey"]): string {
+  return typeof value === "string" ? value : "";
+}
+
+export function customApiProviderModels(
+  customModels: ClaudeSettings["customModels"] | CodexSettings["customModels"],
+  defaultModel: string,
+): ReadonlyArray<ServerProviderModel> {
+  const entries = readCustomModelEntries(customModels);
+  const trimmedDefault = defaultModel.trim();
+  const hasExplicitDefault =
+    trimmedDefault.length > 0 && entries.some((entry) => entry.slug === trimmedDefault);
+  return entries.map((entry, index) => {
+    const isDefault = hasExplicitDefault ? entry.slug === trimmedDefault : index === 0;
+    return {
+      slug: entry.slug,
+      name: entry.name,
+      isCustom: true,
+      ...(isDefault ? { isDefault: true } : {}),
+      capabilities: CUSTOM_API_MODEL_CAPABILITIES,
+    };
+  });
+}
+
+export interface ClaudeCustomApiLaunch {
+  readonly baseUrl: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly flagSettingsEnv: Readonly<Record<string, string>>;
+}
+
+export function buildClaudeCustomApiLaunch(
+  config: ClaudeSettings,
+  baseEnvironment: NodeJS.ProcessEnv,
+  options?: { readonly windows?: boolean },
+): ClaudeCustomApiLaunch {
+  const baseUrl =
+    normalizeCustomApiBaseUrl(config.customApiBaseUrl) ?? config.customApiBaseUrl.trim();
+  const apiKey = readPlainSecret(config.customApiKey);
+  const cleanedEnv = deleteEnvKeys(
+    baseEnvironment,
+    CLAUDE_AMBIENT_AUTH_KEYS,
+    options?.windows === true,
+  );
+  const env: NodeJS.ProcessEnv = {
+    ...cleanedEnv,
+    ANTHROPIC_BASE_URL: baseUrl,
+    ANTHROPIC_AUTH_TOKEN: apiKey,
+    ANTHROPIC_API_KEY: "",
+  };
+
+  const models = readCustomModelEntries(config.customModels).map((entry) => entry.slug);
+  const defaultModel = config.customApiDefaultModel.trim() || models[0] || "";
+  const backgroundModel = config.customApiBackgroundModel.trim() || defaultModel;
+  const sonnetModel = models.find((slug) => REAL_CLAUDE_SONNET_PATTERN.test(slug)) ?? defaultModel;
+  const opusModel = models.find((slug) => REAL_CLAUDE_OPUS_PATTERN.test(slug)) ?? defaultModel;
+
+  const flagSettingsEnv: Record<string, string> = {
+    ANTHROPIC_BASE_URL: baseUrl,
+    ANTHROPIC_API_KEY: "",
+    ...(backgroundModel ? { ANTHROPIC_DEFAULT_HAIKU_MODEL: backgroundModel } : {}),
+    ...(sonnetModel ? { ANTHROPIC_DEFAULT_SONNET_MODEL: sonnetModel } : {}),
+    ...(opusModel ? { ANTHROPIC_DEFAULT_OPUS_MODEL: opusModel } : {}),
+  };
+
+  return { baseUrl, env, flagSettingsEnv };
+}
+
+const quoteCliArg = (value: string) => `"${value.replace(/["\\$`]/g, "\\$&")}"`;
+
+export interface CodexCustomApiLaunch {
+  readonly baseUrl: string;
+  readonly launchArgs: string;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+export function buildCodexCustomApiLaunch(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly displayName?: string | undefined;
+  readonly config: CodexSettings;
+  readonly baseEnvironment: NodeJS.ProcessEnv;
+  readonly launchArgs: string;
+  readonly windows?: boolean;
+}): CodexCustomApiLaunch {
+  const normalizedBase =
+    normalizeCustomApiBaseUrl(input.config.customApiBaseUrl) ??
+    input.config.customApiBaseUrl.trim().replace(/\/+$/, "");
+  const baseUrl = normalizedBase.length > 0 ? `${normalizedBase}/v1` : "";
+  const providerName = (input.displayName?.trim() || "Custom API").replace(/[\r\n]+/g, " ");
+  const apiKey = readPlainSecret(input.config.customApiKey);
+
+  const cleanedEnv = deleteEnvKeys(
+    input.baseEnvironment,
+    CODEX_AMBIENT_AUTH_KEYS,
+    input.windows === true,
+  );
+  const env: NodeJS.ProcessEnv = {
+    ...cleanedEnv,
+    [CODEX_CUSTOM_API_ENV_KEY]: apiKey,
+  };
+
+  const overrides = [
+    `model_provider=${JSON.stringify(CODEX_CUSTOM_API_PROVIDER_ID)}`,
+    `model_providers.${CODEX_CUSTOM_API_PROVIDER_ID}={name=${JSON.stringify(providerName)},base_url=${JSON.stringify(baseUrl)},env_key=${JSON.stringify(CODEX_CUSTOM_API_ENV_KEY)},wire_api="responses",requires_openai_auth=false}`,
+  ]
+    .map((setting) => `-c ${quoteCliArg(setting)}`)
+    .join(" ");
+
+  const trimmedLaunchArgs = input.launchArgs.trim();
+  const launchArgs = trimmedLaunchArgs.length > 0 ? `${overrides} ${trimmedLaunchArgs}` : overrides;
+
+  return { baseUrl, launchArgs, env };
+}
+
+const ClaudeSettingsConflictShape = fromLenientJson(
+  Schema.Struct({
+    apiKeyHelper: Schema.optional(Schema.Unknown),
+    env: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+);
+const decodeConflictSettings = Schema.decodeUnknownEffect(ClaudeSettingsConflictShape);
+
+export interface ClaudeSettingsAuthConflict {
+  readonly filePath: string;
+  readonly keys: ReadonlyArray<string>;
+}
+
+export const detectClaudeCustomApiSettingsConflicts = Effect.fn(
+  "CustomApiLaunch.detectClaudeCustomApiSettingsConflicts",
+)(function* (input: {
+  readonly configDir: string;
+  readonly cwd: string | null;
+  readonly expectedBaseUrl: string;
+}): Effect.fn.Return<ClaudeSettingsAuthConflict | null, never, FileSystem.FileSystem | Path.Path> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const candidateFiles = [
+    path.join(input.configDir, "settings.json"),
+    ...(input.cwd
+      ? [
+          path.join(input.cwd, ".claude", "settings.json"),
+          path.join(input.cwd, ".claude", "settings.local.json"),
+        ]
+      : []),
+  ];
+  const expectedNormalized = normalizeCustomApiBaseUrl(input.expectedBaseUrl);
+
+  for (const filePath of candidateFiles) {
+    const raw = yield* fileSystem
+      .readFileString(filePath)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (raw === undefined) continue;
+    const parsed = yield* decodeConflictSettings(raw).pipe(Effect.orElseSucceed(() => undefined));
+    if (!parsed) continue;
+    const keys: string[] = [];
+    if (typeof parsed.apiKeyHelper === "string" && parsed.apiKeyHelper.trim().length > 0) {
+      keys.push("apiKeyHelper");
+    }
+    const env = parsed.env;
+    if (env) {
+      if (
+        typeof env.ANTHROPIC_AUTH_TOKEN === "string" &&
+        env.ANTHROPIC_AUTH_TOKEN.trim().length > 0
+      ) {
+        keys.push("env.ANTHROPIC_AUTH_TOKEN");
+      }
+      if (typeof env.ANTHROPIC_API_KEY === "string" && env.ANTHROPIC_API_KEY.trim().length > 0) {
+        keys.push("env.ANTHROPIC_API_KEY");
+      }
+      if (typeof env.ANTHROPIC_BASE_URL === "string" && env.ANTHROPIC_BASE_URL.trim().length > 0) {
+        const candidateBase = normalizeCustomApiBaseUrl(env.ANTHROPIC_BASE_URL);
+        if (candidateBase !== expectedNormalized) {
+          keys.push("env.ANTHROPIC_BASE_URL");
+        }
+      }
+    }
+    if (keys.length > 0) {
+      return { filePath, keys };
+    }
+  }
+  return null;
+});

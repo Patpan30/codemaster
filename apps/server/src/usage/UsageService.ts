@@ -1,7 +1,9 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
 import {
+  customApiEndpointHost,
   defaultInstanceIdForDriver,
+  isCustomApiConfig,
   providerInstanceConfigEnabledFlag,
   type ProviderInstanceConfig,
   ProviderInstanceId,
@@ -17,6 +19,7 @@ import {
   UsageReadError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -32,6 +35,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -56,6 +60,7 @@ import {
   usageTimestampFilter,
   UsageAggregator,
   type PreAggregatedFileRollup,
+  type UsageSourceAttribution,
 } from "./usageAggregation.ts";
 import {
   createOverrideRateTable,
@@ -135,6 +140,11 @@ interface TranscriptSource {
   readonly transcriptDirs: readonly string[];
   readonly physicalSourceId?: string;
   readonly fileName?: string;
+  readonly providerInstanceId?: ProviderInstanceId;
+  readonly providerDisplayName?: string;
+  readonly customApiEndpointHost?: string;
+  readonly excludeFromCost?: true;
+  readonly onlyCustomApiSessions?: true;
 }
 
 const RatesCacheFile = Schema.Struct({
@@ -179,6 +189,9 @@ function decodeSnapshot(document: unknown) {
 }
 
 const encodeUsageRecordKey = Schema.encodeSync(ScanCacheJson);
+const encodeCustomApiInstanceIds = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 const CachedSource = Schema.Struct({
   dir: Schema.String,
   volumeId: Schema.String,
@@ -340,6 +353,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;
+  const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
   const httpClient = yield* HttpClient.HttpClient;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
@@ -759,6 +773,7 @@ export const make = Effect.gen(function* () {
       Effect.fnUntraced(function* ([id, instance]) {
         const instanceConfig: ProviderUsageInstance<Config> = {
           instanceId: ProviderInstanceId.make(id),
+          ...(instance.displayName === undefined ? {} : { displayName: instance.displayName }),
           config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
           environment: yield* mergeProviderInstanceEnvironment(
             instance.environment,
@@ -859,12 +874,36 @@ export const make = Effect.gen(function* () {
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, transcriptDirs, fileName, refreshing } of directories) {
+      for (const {
+        dir: directory,
+        transcriptDirs,
+        fileName,
+        refreshing,
+        providerInstanceId,
+        providerDisplayName,
+        customApiEndpointHost,
+        excludeFromCost,
+        onlyCustomApiSessions,
+      } of directories) {
+        const attribution = {
+          ...(providerInstanceId === undefined ? {} : { providerInstanceId }),
+          ...(providerDisplayName === undefined ? {} : { providerDisplayName }),
+          ...(customApiEndpointHost === undefined ? {} : { customApiEndpointHost }),
+          ...(excludeFromCost === true ? { excludeFromCost: true as const } : {}),
+          ...(onlyCustomApiSessions === true ? { onlyCustomApiSessions: true as const } : {}),
+        };
         if (refreshing) {
-          const key = `${provider}\0${directory}`;
+          const key = `${provider}\0${directory}\0${providerInstanceId ?? ""}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          pending.push({ provider, dir: directory, volumeId: "", files: [], refreshing });
+          pending.push({
+            provider,
+            dir: directory,
+            volumeId: "",
+            files: [],
+            refreshing,
+            ...attribution,
+          });
           continue;
         }
         const sourceKey = provider + "\0" + directory;
@@ -925,7 +964,7 @@ export const make = Effect.gen(function* () {
           });
           cacheDirty = true;
         }
-        const key = `${provider}\0${dir}`;
+        const key = `${provider}\0${dir}\0${providerInstanceId ?? ""}`;
         const uniqueRoots = roots.filter((root) => {
           const rootKey = `${provider}\0${root}`;
           if (seenRoots.has(rootKey)) return false;
@@ -936,10 +975,16 @@ export const make = Effect.gen(function* () {
         const sharedIndex = sourceIndexByKey.get(key);
         if (sharedIndex !== undefined) {
           const shared = dirs[sharedIndex];
-          if (shared !== undefined && uniqueRoots.length > 0) {
+          if (shared !== undefined) {
+            const { onlyCustomApiSessions: _dropOnlyCustom, ...sharedWithoutOnlyCustom } = shared;
+            const keepOnlyCustom =
+              shared.onlyCustomApiSessions === true && onlyCustomApiSessions === true;
             dirs[sharedIndex] = {
-              ...shared,
-              transcriptDirs: [...shared.transcriptDirs, ...uniqueRoots],
+              ...sharedWithoutOnlyCustom,
+              ...(keepOnlyCustom ? { onlyCustomApiSessions: true as const } : {}),
+              ...(uniqueRoots.length > 0
+                ? { transcriptDirs: [...shared.transcriptDirs, ...uniqueRoots] }
+                : {}),
             };
           }
           continue;
@@ -956,6 +1001,7 @@ export const make = Effect.gen(function* () {
           transcriptDirs: uniqueRoots,
           ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
           ...(fileName === undefined ? {} : { fileName }),
+          ...attribution,
         });
       }
     }
@@ -1141,11 +1187,16 @@ export const make = Effect.gen(function* () {
         return [
           id,
           instance.driver,
+          instance.displayName ?? null,
           usageInstanceEnabled(instance),
           instance.usageAccess ?? null,
           typeof instanceConfig?.["setupMode"] === "string" ? instanceConfig["setupMode"] : null,
           typeof instanceConfig?.["homePath"] === "string" ? instanceConfig["homePath"] : null,
           typeof instanceConfig?.["binaryPath"] === "string" ? instanceConfig["binaryPath"] : null,
+          instanceConfig?.["customApiEnabled"] === true,
+          typeof instanceConfig?.["customApiBaseUrl"] === "string"
+            ? instanceConfig["customApiBaseUrl"]
+            : null,
           piSessionDir,
           cursorAccountDiscriminator,
           safeEnv,
@@ -1566,6 +1617,11 @@ export const make = Effect.gen(function* () {
     /** Every transcript path the walk listed, in walk order, whatever its mtime. */
     readonly walked?: readonly string[];
     readonly refreshing?: true;
+    readonly providerInstanceId?: ProviderInstanceId;
+    readonly providerDisplayName?: string;
+    readonly customApiEndpointHost?: string;
+    readonly excludeFromCost?: true;
+    readonly onlyCustomApiSessions?: true;
   }
 
   const scanTranscriptDir = Effect.fn("UsageService.scanTranscriptDir")(function* (
@@ -1573,13 +1629,31 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, transcriptDirs, physicalSourceId, fileName } = source;
+    const {
+      provider,
+      format,
+      dir,
+      volumeId,
+      transcriptDirs,
+      physicalSourceId,
+      fileName,
+      providerInstanceId,
+      providerDisplayName,
+      customApiEndpointHost,
+      excludeFromCost,
+      onlyCustomApiSessions,
+    } = source;
     const identity = {
       provider,
       dir,
       volumeId,
       transcriptDirs,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
+      ...(providerInstanceId === undefined ? {} : { providerInstanceId }),
+      ...(providerDisplayName === undefined ? {} : { providerDisplayName }),
+      ...(customApiEndpointHost === undefined ? {} : { customApiEndpointHost }),
+      ...(excludeFromCost === true ? { excludeFromCost: true as const } : {}),
+      ...(onlyCustomApiSessions === true ? { onlyCustomApiSessions: true as const } : {}),
     };
     const rootPresence = yield* Effect.forEach(
       transcriptDirs,
@@ -1825,11 +1899,97 @@ export const make = Effect.gen(function* () {
     { readonly summary: UsageSummary; readonly scannedAtMs: number }
   >();
 
+  const resolveCustomApiSessionAttributions = Effect.fn(
+    "UsageService.resolveCustomApiSessionAttributions",
+  )(function* (settings: ServerSettingsValue) {
+    const attributed = new Map<string, UsageSourceAttribution>();
+    const suppressed = new Set<string>();
+    const instances = new Map<
+      string,
+      {
+        readonly allowed: boolean;
+        readonly attribution: UsageSourceAttribution;
+      }
+    >();
+    for (const [id, instance] of Object.entries(settings.providerInstances)) {
+      if (
+        (instance.driver !== "claudeAgent" && instance.driver !== "codex") ||
+        !isCustomApiConfig(instance.config)
+      ) {
+        continue;
+      }
+      const baseUrl =
+        typeof instance.config === "object" &&
+        instance.config !== null &&
+        typeof (instance.config as Record<string, unknown>)["customApiBaseUrl"] === "string"
+          ? ((instance.config as Record<string, unknown>)["customApiBaseUrl"] as string)
+          : undefined;
+      const endpointHost = baseUrl === undefined ? null : customApiEndpointHost(baseUrl);
+      instances.set(id, {
+        allowed: usageInstanceEnabled(instance) && instance.usageAccess === "allowed",
+        attribution: {
+          providerInstanceId: ProviderInstanceId.make(id),
+          providerDisplayName: instance.displayName?.trim() || id,
+          ...(endpointHost === null ? {} : { customApiEndpointHost: endpointHost }),
+          excludeFromCost: true as const,
+        },
+      });
+    }
+    if (instances.size === 0 || Option.isNone(sqlClient)) {
+      return { attributed, suppressed, digest: "" };
+    }
+    const idsJson = encodeCustomApiInstanceIds([...instances.keys()]);
+    const rows = yield* sqlClient.value<{
+      readonly provider_instance_id: string;
+      readonly driver: string;
+      readonly native_id: string;
+    }>`
+      SELECT
+        provider_instance_id,
+        driver,
+        json_extract(payload_json, '$.nativeThreadRef.nativeId') AS native_id
+      FROM orchestration_v2_projection_provider_threads
+      WHERE provider_instance_id IN (SELECT value FROM json_each(${idsJson}))
+        AND json_extract(payload_json, '$.nativeThreadRef.nativeId') IS NOT NULL
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.catchCause(() =>
+        Effect.succeed(
+          [] as ReadonlyArray<{
+            readonly provider_instance_id: string;
+            readonly driver: string;
+            readonly native_id: string;
+          }>,
+        ),
+      ),
+    );
+    const digestParts: string[] = [];
+    for (const row of rows) {
+      if (typeof row.native_id !== "string" || row.native_id.length === 0) continue;
+      const usageProvider =
+        row.driver === "claudeAgent" ? "claude" : row.driver === "codex" ? "codex" : null;
+      if (usageProvider === null) continue;
+      const entry = instances.get(row.provider_instance_id);
+      if (entry === undefined) continue;
+      const key = `${usageProvider}\u0000${row.native_id}`;
+      if (entry.allowed) {
+        attributed.set(key, entry.attribution);
+        digestParts.push(`${key}=${row.provider_instance_id}`);
+      } else {
+        suppressed.add(key);
+        digestParts.push(`${key}=-`);
+      }
+    }
+    digestParts.sort();
+    return { attributed, suppressed, digest: digestParts.join("\n") };
+  });
+
   const summaryCacheKey = (
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     ratesVer: number,
     cacheVer: number,
+    customApiSessionsDigest: string,
   ) =>
     JSON.stringify([
       input.timeZone,
@@ -1842,6 +2002,7 @@ export const make = Effect.gen(function* () {
       settings,
       ratesVer,
       cacheVer,
+      customApiSessionsDigest,
     ]);
 
   const rememberSummary = (key: string, summary: UsageSummary, scannedAtMs: number) => {
@@ -1944,11 +2105,12 @@ export const make = Effect.gen(function* () {
     }
 
     yield* ensureScanCacheLoaded;
+    const customApiSessions = yield* resolveCustomApiSessionAttributions(settings);
     const maxStaleMs = provisional ? undefined : input.maxStaleMs;
     if (maxStaleMs !== undefined && maxStaleMs > 0) {
       yield* loadSavedRates;
       const cachedSummary = summaryCache.get(
-        summaryCacheKey(input, settings, ratesVersion, fileCacheVersion),
+        summaryCacheKey(input, settings, ratesVersion, fileCacheVersion, customApiSessions.digest),
       );
       if (cachedSummary !== undefined && startedAtMs - cachedSummary.scannedAtMs <= maxStaleMs) {
         return {
@@ -2167,12 +2329,28 @@ export const make = Effect.gen(function* () {
       if (priceOverrides.has(model.trim())) return;
       rateModels.add(alias === undefined ? (rateModel ?? model) : model);
     };
-    for (const files of filesByDir) {
+    for (const [dirIndex, files] of filesByDir.entries()) {
+      const scannedDir = scannedDirs[dirIndex];
+      if (scannedDir?.excludeFromCost === true || scannedDir?.onlyCustomApiSessions === true) {
+        continue;
+      }
+      const hasSharedCustomApiSessions =
+        customApiSessions.attributed.size > 0 || customApiSessions.suppressed.size > 0;
       for (const file of files) {
         if (
           file.cached !== undefined &&
           !file.preFiltered &&
-          !getFileMeta(file.cached).hasUnresolvedTier
+          !getFileMeta(file.cached).hasUnresolvedTier &&
+          !(
+            hasSharedCustomApiSessions &&
+            getFileMeta(file.cached).sessionIds.some((id) => {
+              const sessionKey = `${file.cached!.provider}\u0000${id}`;
+              return (
+                customApiSessions.attributed.has(sessionKey) ||
+                customApiSessions.suppressed.has(sessionKey)
+              );
+            })
+          )
         ) {
           const meta = getFileMeta(file.cached);
           if (
@@ -2183,13 +2361,29 @@ export const make = Effect.gen(function* () {
             continue;
           }
           for (const record of file.records) {
+            const sessionKey = `${record.provider}\u0000${record.sessionId}`;
+            if (
+              customApiSessions.attributed.has(sessionKey) ||
+              customApiSessions.suppressed.has(sessionKey)
+            ) {
+              continue;
+            }
             if (record.dedupeKey !== null || inWindow(record.timestampMs)) {
               addRateModel(record.model, record.rateModel);
             }
           }
           continue;
         }
-        for (const record of file.records) addRateModel(record.model, record.rateModel);
+        for (const record of file.records) {
+          const sessionKey = `${record.provider}\u0000${record.sessionId}`;
+          if (
+            customApiSessions.attributed.has(sessionKey) ||
+            customApiSessions.suppressed.has(sessionKey)
+          ) {
+            continue;
+          }
+          addRateModel(record.model, record.rateModel);
+        }
       }
     }
     // Capture fileCacheVersion before refreshForUnlistedModels or resolveServiceTiers can yield
@@ -2329,9 +2523,13 @@ export const make = Effect.gen(function* () {
       : "";
     const rollupDayFormatter = isDaily ? makeUsageDayFormatter(input.timeZone) : undefined;
     let rollupsBuilt = 0;
-    const getOrBuildRollup = (entry: CachedFile): PreAggregatedFileRollup => {
+    const getOrBuildRollup = (
+      entry: CachedFile,
+      excludeFromCost?: true,
+    ): PreAggregatedFileRollup => {
+      const entryContextKey = excludeFromCost ? `${rollupContextKey}\0no-cost` : rollupContextKey;
       let byContext = fileRollupCache.get(entry);
-      const existing = byContext?.get(rollupContextKey);
+      const existing = byContext?.get(entryContextKey);
       if (existing !== undefined) return existing;
       rollupsBuilt += 1;
       const rollup = preAggregateFileRecords(
@@ -2343,6 +2541,7 @@ export const make = Effect.gen(function* () {
           modelAliases,
           rateModel: rateModelResolver,
           ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+          ...(excludeFromCost === true ? { excludeFromCost: true as const } : {}),
         },
         rollupDayFormatter,
       );
@@ -2353,7 +2552,7 @@ export const make = Effect.gen(function* () {
         const oldestKey = byContext.keys().next().value;
         if (oldestKey !== undefined) byContext.delete(oldestKey);
       }
-      byContext.set(rollupContextKey, rollup);
+      byContext.set(entryContextKey, rollup);
       return rollup;
     };
 
@@ -2369,8 +2568,30 @@ export const make = Effect.gen(function* () {
         message,
         refreshing,
         hostId: sourceHostId,
+        providerInstanceId,
+        providerDisplayName,
+        customApiEndpointHost,
+        excludeFromCost,
+        onlyCustomApiSessions,
       },
     ] of scannedDirs.entries()) {
+      const attribution: UsageSourceAttribution | undefined =
+        providerInstanceId !== undefined ||
+        providerDisplayName !== undefined ||
+        customApiEndpointHost !== undefined ||
+        excludeFromCost === true
+          ? {
+              ...(providerInstanceId === undefined ? {} : { providerInstanceId }),
+              ...(providerDisplayName === undefined ? {} : { providerDisplayName }),
+              ...(customApiEndpointHost === undefined ? {} : { customApiEndpointHost }),
+              ...(excludeFromCost === true ? { excludeFromCost: true as const } : {}),
+            }
+          : undefined;
+      const hasSharedSessionAttribution =
+        attribution === undefined &&
+        (onlyCustomApiSessions === true ||
+          customApiSessions.attributed.size > 0 ||
+          customApiSessions.suppressed.size > 0);
       let scannedFiles = 0;
       let skippedFiles = 0;
       let malformedRecords = 0;
@@ -2381,9 +2602,21 @@ export const make = Effect.gen(function* () {
 
       for (const file of filesByDir[index] ?? []) {
         const cached = activeCachedFiles.get(file);
+        const fileTouchesCustomApiSession =
+          hasSharedSessionAttribution &&
+          cached !== undefined &&
+          (onlyCustomApiSessions === true ||
+            getFileMeta(cached).sessionIds.some((id) => {
+              const sessionKey = `${provider}\u0000${id}`;
+              return (
+                customApiSessions.attributed.has(sessionKey) ||
+                customApiSessions.suppressed.has(sessionKey)
+              );
+            }));
         const canUseRollup =
           isDaily &&
           cached !== undefined &&
+          !fileTouchesCustomApiSession &&
           isIsolatedCachedFile(cached) &&
           !duplicateCachedFiles.has(cached) &&
           (externalCollisions.size === 0 ||
@@ -2394,7 +2627,7 @@ export const make = Effect.gen(function* () {
           );
 
         if (canUseRollup) {
-          const rollup = getOrBuildRollup(cached);
+          const rollup = getOrBuildRollup(cached, excludeFromCost);
           const malformedInWindow = file.preFiltered
             ? file.malformedRecords.length
             : file.malformedRecords.length === 0
@@ -2411,7 +2644,7 @@ export const make = Effect.gen(function* () {
           }
           scannedFiles += 1;
           for (const bucket of rollup.buckets) {
-            if (aggregator.addPreAggregated(bucket, dir)) {
+            if (aggregator.addPreAggregated(bucket, dir, attribution)) {
               counted = true;
               for (const sessionId of bucket.sessionIds) sessionIds.add(sessionId);
             }
@@ -2440,6 +2673,13 @@ export const make = Effect.gen(function* () {
         const eventOccurrences = new Map<string, number>();
         for (const rawRecord of records) {
           const record = correctedRecord(rawRecord);
+          let recordAttribution = attribution;
+          if (recordAttribution === undefined && hasSharedSessionAttribution) {
+            const sessionKey = `${record.provider}\u0000${record.sessionId}`;
+            if (customApiSessions.suppressed.has(sessionKey)) continue;
+            recordAttribution = customApiSessions.attributed.get(sessionKey);
+            if (onlyCustomApiSessions === true && recordAttribution === undefined) continue;
+          }
           let usageRecord = record;
           if (
             sharedSessionProviders.has(record.provider) &&
@@ -2457,9 +2697,14 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, dir, recordAttribution)) {
             counted = true;
-            if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
+            if (
+              record.sessionId.length > 0 &&
+              (excludeFromCost === true || recordAttribution?.excludeFromCost !== true)
+            ) {
+              sessionIds.add(record.sessionId);
+            }
           }
         }
       }
@@ -2474,6 +2719,10 @@ export const make = Effect.gen(function* () {
           volumeId,
           ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
         },
+        ...(providerInstanceId === undefined ? {} : { providerInstanceId }),
+        ...(providerDisplayName === undefined ? {} : { providerDisplayName }),
+        ...(customApiEndpointHost === undefined ? {} : { customApiEndpointHost }),
+        ...(excludeFromCost === true ? { excludeFromCost: true as const } : {}),
         status:
           files === null && scannedFiles === 0
             ? "missing"
@@ -2576,7 +2825,13 @@ export const make = Effect.gen(function* () {
       );
     if (isSettledSummary) {
       rememberSummary(
-        summaryCacheKey(input, settings, scanRatesVersion, scanFileCacheVersion),
+        summaryCacheKey(
+          input,
+          settings,
+          scanRatesVersion,
+          scanFileCacheVersion,
+          customApiSessions.digest,
+        ),
         summary,
         effectiveScannedAtMs,
       );

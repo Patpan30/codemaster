@@ -8,9 +8,20 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../config.ts";
 import { parseRateTable, priceUsage } from "../../usage/usagePricing.ts";
+import { managedProviderInstanceDirName } from "./ClaudeHomeLayout.ts";
 import { claudeUsageFormat, claudeUsageReader, parseClaudeLine } from "./claudeUsage.ts";
 
 const ISOLATED_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({ isolationMode: "isolated" });
+const ISOLATED_CUSTOM_API_SETTINGS = Schema.decodeSync(ClaudeSettings)({
+  isolationMode: "isolated",
+  customApiEnabled: true,
+  customApiBaseUrl: "https://openrouter.ai/api",
+});
+const SHARED_CUSTOM_API_SETTINGS = Schema.decodeSync(ClaudeSettings)({
+  isolationMode: "shared",
+  customApiEnabled: true,
+  customApiBaseUrl: "https://openrouter.ai/api",
+});
 
 function claudeLine(overrides: {
   messageId: string;
@@ -220,5 +231,70 @@ it.layer(NodeServices.layer)("claudeUsageReader.directories", (it) => {
         .pipe(Effect.provideService(ServerConfig.ServerConfig, { stateDir } as never));
       expect(dirs).toEqual([{ dir: path.resolve(customDir, "projects") }]);
     }),
+  );
+
+  it.effect(
+    "marks isolated custom API providers with instance attribution and shared ones with onlyCustomApiSessions",
+    () =>
+      Effect.gen(function* () {
+        if (claudeUsageReader.kind !== "transcripts") {
+          throw new Error("Expected transcript-based Claude usage reader");
+        }
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-custom-api-dir-" });
+        const stateDir = path.join(root, "state");
+        const sharedHome = path.join(root, "shared-claude");
+        const instanceId = ProviderInstanceId.make("claudeAgent_openrouter");
+
+        const isolatedDirs = yield* claudeUsageReader
+          .directories(
+            {
+              instanceId,
+              displayName: "OpenRouter",
+              config: ISOLATED_CUSTOM_API_SETTINGS,
+              environment: {},
+              configured: true,
+            },
+            { awaitRefresh: false },
+          )
+          .pipe(Effect.provideService(ServerConfig.ServerConfig, { stateDir } as never));
+        expect(isolatedDirs).toEqual([
+          {
+            dir: path.resolve(
+              stateDir,
+              "providers",
+              "claude",
+              "accounts",
+              managedProviderInstanceDirName(instanceId),
+              "home",
+              "projects",
+            ),
+            providerInstanceId: instanceId,
+            providerDisplayName: "OpenRouter",
+            customApiEndpointHost: "openrouter.ai",
+            excludeFromCost: true,
+          },
+        ]);
+
+        const sharedDirs = yield* claudeUsageReader
+          .directories(
+            {
+              instanceId,
+              displayName: "OpenRouter",
+              config: SHARED_CUSTOM_API_SETTINGS,
+              environment: { CLAUDE_CONFIG_DIR: sharedHome },
+              configured: true,
+            },
+            { awaitRefresh: false },
+          )
+          .pipe(Effect.provideService(ServerConfig.ServerConfig, { stateDir } as never));
+        expect(sharedDirs).toEqual([
+          {
+            dir: path.resolve(sharedHome, "projects"),
+            onlyCustomApiSessions: true,
+          },
+        ]);
+      }),
   );
 });

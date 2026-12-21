@@ -66,7 +66,7 @@ function deadSessionRecord(
 }
 
 function layerTest(
-  metadata: Readonly<Record<string, { continuationKey: string }>>,
+  metadata: Readonly<Record<string, { continuationKey: string; isCustomApi?: boolean }>>,
   planSelectionTransition: ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"] = () =>
     Effect.succeed({ type: "restart_session" }),
 ) {
@@ -81,8 +81,18 @@ function layerTest(
   const continuationKeys = Object.fromEntries(
     Object.entries(metadata).map(([id, value]) => [id, value.continuationKey]),
   );
+  const customApiInstances = new Set(
+    Object.entries(metadata)
+      .filter(([, value]) => value.isCustomApi)
+      .map(([id]) => id),
+  );
   return ProviderSwitch.layer.pipe(
-    Layer.provide(ProviderAdapterRegistry.layerFromAdapters(adapters, { continuationKeys })),
+    Layer.provide(
+      ProviderAdapterRegistry.layerFromAdapters(adapters, {
+        continuationKeys,
+        ...(customApiInstances.size > 0 ? { customApiInstances } : {}),
+      }),
+    ),
   );
 }
 
@@ -198,4 +208,75 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect(
+  "rejects switching a started thread between an OAuth account and a custom API provider",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+      const customApiId = ProviderInstanceId.make("codex_custom_api");
+      const thread = projection();
+
+      const oauthToCustom = yield* service
+        .plan({
+          projection: thread,
+          targetModelSelection: { instanceId: customApiId, model: "gpt-5.2-codex" },
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(oauthToCustom, ProviderSwitch.ProviderSwitchPlanError);
+      assert.include(String(oauthToCustom.cause), "custom API");
+
+      const customToOauth = yield* service
+        .plan({
+          projection: {
+            ...thread,
+            thread: {
+              ...thread.thread,
+              modelSelection: { instanceId: customApiId, model: "gpt-5.2-codex" },
+            },
+            providerSessions: [
+              {
+                ...thread.providerSessions[0]!,
+                providerInstanceId: customApiId,
+              },
+            ],
+          },
+          targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.1-codex" },
+        })
+        .pipe(Effect.flip);
+      assert.instanceOf(customToOauth, ProviderSwitch.ProviderSwitchPlanError);
+      assert.include(String(customToOauth.cause), "custom API");
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          [currentInstanceId]: { continuationKey: "codex:account:primary" },
+          codex_custom_api: { continuationKey: "codex:custom-api:custom", isCustomApi: true },
+        }),
+      ),
+    ),
+);
+
+it.effect("allows an unstarted thread to switch between OAuth and custom API providers", () =>
+  Effect.gen(function* () {
+    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+    const customApiId = ProviderInstanceId.make("codex_custom_api");
+    const thread = projection();
+    const result = yield* service.plan({
+      projection: {
+        ...thread,
+        providerSessions: [],
+        providerThreads: [],
+      },
+      targetModelSelection: { instanceId: customApiId, model: "gpt-5.2-codex" },
+    });
+    assert.equal(result.transition.type, "create_with_handoff");
+  }).pipe(
+    Effect.provide(
+      layerTest({
+        [currentInstanceId]: { continuationKey: "codex:account:primary" },
+        codex_custom_api: { continuationKey: "codex:custom-api:custom", isCustomApi: true },
+      }),
+    ),
+  ),
 );

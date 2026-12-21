@@ -838,3 +838,163 @@ it.effect(
       }).pipe(Effect.provide(workerDeps));
     }),
 );
+
+it.effect("auto_continue never fails over an OAuth thread onto a custom API provider", () =>
+  Effect.gen(function* () {
+    const startMs = Date.parse("2026-08-01T10:00:00.000Z");
+    yield* TestClock.setTime(startMs);
+    const startAt = DateTime.makeUnsafe(startMs);
+    const resetIso = DateTime.formatIso(DateTime.makeUnsafe(startMs + 3_600_000));
+    const oauthId = ProviderInstanceId.make("claudeAgent");
+    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const settings = {
+      accountFailoverMode: "auto_continue" as const,
+      autoResumeLimitedThreads: false,
+      snoozeLimitedThreads: false,
+      providerInstances: {
+        [customApiId]: {
+          driver: claudeDriver,
+          enabled: true,
+          displayName: "OpenRouter",
+          config: { customApiEnabled: true, customApiBaseUrl: "https://openrouter.ai/api" },
+        },
+      },
+    };
+    const stubAdapter = (
+      instanceId: ProviderInstanceId,
+    ): ProviderAdapter.ProviderAdapter["Service"] =>
+      ({
+        instanceId,
+        driver: claudeDriver,
+        getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed({ kind: "preserve_session" } as never),
+      }) as unknown as ProviderAdapter.ProviderAdapter["Service"];
+    const snapshots = [
+      {
+        instanceId: oauthId,
+        driver: claudeDriver,
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready" as const,
+        auth: {
+          status: "authenticated" as const,
+          type: "claudeai",
+          email: "work@example.com",
+          workspaceId: "w1",
+        },
+        checkedAt: DateTime.formatIso(startAt),
+        models: [],
+        slashCommands: [],
+        skills: [],
+        usageLimits: {
+          checkedAt: DateTime.formatIso(startAt),
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session" as const,
+              label: "Session",
+              usedPercent: 100,
+              resetsAt: resetIso,
+            },
+          ],
+        },
+      },
+      {
+        instanceId: customApiId,
+        driver: claudeDriver,
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready" as const,
+        auth: {
+          status: "authenticated" as const,
+          type: "customEndpoint",
+          label: "Custom API",
+          endpoint: "https://openrouter.ai",
+        },
+        checkedAt: DateTime.formatIso(startAt),
+        models: [{ slug: "claude-opus-4-6", name: "claude-opus-4-6" }],
+        slashCommands: [],
+        skills: [],
+      },
+    ];
+    const providerRegistryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+      getProviders: Effect.succeed(snapshots),
+      streamChanges: Stream.empty,
+    } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
+    const databaseLayer = SqlitePersistence.layerMemory;
+    const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+      { name: "usage-limit-failover-no-custom-api" },
+      ProviderAdapterRegistry.layerFromAdapters([stubAdapter(oauthId), stubAdapter(customApiId)], {
+        customApiInstances: new Set([customApiId]),
+      }),
+      { databaseLayer, runEffectWorker: false, settings },
+    );
+    const workerDeps = Layer.mergeAll(
+      baseRuntime,
+      Scheduler.layer,
+      ServerSettings.layerTest(settings),
+      providerRegistryLayer,
+    );
+
+    const threadId = ThreadId.make("thread:no-custom-api-failover");
+    const runId = RunId.make("run:no-custom-api-failover-1");
+    yield* Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const thread = makeThread(threadId, startAt, {
+        providerInstanceId: oauthId,
+        modelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
+      });
+      const run = makeRun(threadId, runId, startAt, {
+        providerInstanceId: oauthId,
+        modelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
+        status: "failed",
+        completedAt: startAt,
+      });
+      yield* sink.write({
+        events: [
+          threadCreatedEvent("event:no-custom:thread", thread, startAt),
+          runEvent("event:no-custom:run", "run.created", run, startAt),
+          turnItemUpdatedEvent(
+            "event:no-custom:err",
+            {
+              id: TurnItemId.make("item:no-custom:err"),
+              threadId,
+              runId,
+              nodeId: run.rootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "failed",
+              title: null,
+              startedAt: startAt,
+              completedAt: startAt,
+              updatedAt: startAt,
+              type: "error",
+              failure: {
+                class: "usage_limit",
+                message: "Usage limit reached",
+                code: null,
+                retryable: null,
+                resetAt: resetIso,
+              },
+            },
+            startAt,
+          ),
+        ],
+      });
+
+      yield* Layer.build(UsageLimitRecoveryWorker.layer);
+      yield* TestClock.adjust("5 seconds");
+
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runs.length, 1);
+      assert.equal(after.thread.modelSelection.instanceId, oauthId);
+    }).pipe(Effect.provide(workerDeps));
+  }),
+);

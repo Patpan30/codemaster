@@ -242,6 +242,10 @@ import {
   resolveInstanceClaudeHomeLayout,
 } from "../../provider/Drivers/ClaudeHomeLayout.ts";
 import {
+  buildClaudeCustomApiLaunch,
+  detectClaudeCustomApiSettingsConflicts,
+} from "../../provider/CustomApiLaunch.ts";
+import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   resolveClaudeCatalogContextWindowTokens,
   type ClaudeModelCatalog,
@@ -2808,7 +2812,12 @@ export function makeClaudeQueryOptions(input: {
           autoCompactWindow: Number(autoCompactWindow),
         } as ClaudeSdkSettings);
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
-  // pins the alias to itself.
+  // pins the alias to itself. Custom API providers also map non-secret base URL and model aliases
+  // via flag settings so user settings.json env cannot override them.
+  const customApiFlagEnv =
+    input.settings?.customApiEnabled === true
+      ? buildClaudeCustomApiLaunch(input.settings, {}).flagSettingsEnv
+      : undefined;
   const aliasOverrideEnv =
     compiledSelection.pinnedAlias === undefined
       ? undefined
@@ -2820,6 +2829,7 @@ export function makeClaudeQueryOptions(input: {
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
+      customApiFlagEnv === undefined &&
       autoCompactWindow === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
@@ -2827,6 +2837,7 @@ export function makeClaudeQueryOptions(input: {
           ...compactQuerySettings,
           env: {
             ...compactQuerySettings?.env,
+            ...customApiFlagEnv,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
@@ -6672,6 +6683,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   // running Claude has the extension. User and managed settings env still win over it in Claude.
   const resolveClaudeInChrome = Effect.fn("ClaudeAdapter.resolveClaudeInChrome")(
     function* (browserToolsAvailable: boolean, cwd: string | null) {
+      if (adapterOptions.settings.customApiEnabled === true) return false;
       // Windows env names ignore case, so an existing Claude_Code_Enable_Cfc is still a choice.
       // Node's Windows spawn keeps the first case-insensitive match in sorted key order.
       const instanceEnv = (name: string) => {
@@ -13013,7 +13025,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   };
                 }
               }
-              if (message.error === "authentication_failed") {
+              if (
+                message.error === "authentication_failed" &&
+                adapterOptions.settings.customApiEnabled !== true
+              ) {
                 context.authenticationFailureMessage = claudeSignedOutMessage({
                   configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
                   cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
@@ -15584,6 +15599,28 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const resolvedTurnCwd = yield* fileSystem
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
             .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
+          if (adapterOptions.settings.customApiEnabled === true) {
+            const configDir = yield* resolveClaudeHomePath(
+              adapterOptions.settings,
+              adapterOptions.environment,
+            ).pipe(Effect.provideService(Path.Path, path));
+            const conflict = yield* detectClaudeCustomApiSettingsConflicts({
+              configDir,
+              cwd: turnInput.runtimePolicy.cwd,
+              expectedBaseUrl: adapterOptions.settings.customApiBaseUrl,
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            );
+            if (conflict !== null) {
+              return yield* new ClaudeAgentSdkQueryRunnerError({
+                method: "customApiSettingsConflict",
+                cause: new Error(
+                  `Claude settings file '${conflict.filePath}' sets ${conflict.keys.join(", ")}, which overrides this custom API provider's credentials. Remove those entries from that file to run this custom API provider.`,
+                ),
+              });
+            }
+          }
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.
@@ -18040,13 +18077,18 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       homeLayout.effectiveHomePath !== undefined
         ? { ...config, homePath: homeLayout.effectiveHomePath }
         : config;
+    const isCustomApi = config.customApiEnabled === true;
+    const windows = yield* HostProcess.isWindows;
     const baseEnvironment = yield* mergeClaudeProcessEnvironment(
       { ...resolvedConfig, enabled },
       environment,
       hostEnvironment,
-      { stripAmbientAuth: homeLayout.isManagedDirectory },
+      { stripAmbientAuth: homeLayout.isManagedDirectory || isCustomApi },
     );
-    const claudeEnvironment = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
+    const mergedClaudeEnv = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
+    const claudeEnvironment = isCustomApi
+      ? buildClaudeCustomApiLaunch(resolvedConfig, mergedClaudeEnv, { windows }).env
+      : mergedClaudeEnv;
     const random = yield* SecureRandom.SecureRandom;
     const binaryPath = yield* resolveClaudeSdkExecutablePath(
       expandHomePath(resolvedConfig.binaryPath, yield* HostProcess.HomeDirectory),

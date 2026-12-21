@@ -32,10 +32,12 @@ import type {
   ServerProviderSkill,
 } from "@t3tools/contracts";
 import {
+  customApiEndpointOrigin,
   PREFERRED_DEFAULT_CODEX_MODELS,
   RuntimeMode,
   ServerSettingsError,
 } from "@t3tools/contracts";
+import { customApiProviderModels } from "./CustomApiLaunch.ts";
 
 import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -1120,7 +1122,9 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
 });
 
 const emptyCodexModelsFromSettings = (codexSettings: CodexSettings): ServerProvider["models"] =>
-  appendCustomCodexModels([], codexSettings.customModels);
+  codexSettings.customApiEnabled
+    ? customApiProviderModels(codexSettings.customModels, codexSettings.customApiDefaultModel)
+    : appendCustomCodexModels([], codexSettings.customModels);
 
 const CODEX_SLASH_COMMANDS: ServerProvider["slashCommands"] = [
   COMPACT_SLASH_COMMAND,
@@ -1274,7 +1278,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     launchArgs: resolveCodexLaunchArgs(codexSettings.launchArgs, resolvedEnvironment),
     cwd: process.cwd(),
     environment: resolvedEnvironment,
-    ...(managedAuth ? { skipNativeUsage: true } : {}),
+    ...(managedAuth || codexSettings.customApiEnabled ? { skipNativeUsage: true } : {}),
     // The provider's scope, not the probe's: it outlives this check and closes on shutdown.
     startupWorkScope: yield* Scope.Scope,
   }).pipe(
@@ -1336,6 +1340,34 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   }
 
   const snapshot = probeResult.success.value;
+  if (codexSettings.customApiEnabled) {
+    const endpoint =
+      customApiEndpointOrigin(codexSettings.customApiBaseUrl) ?? snapshot.endpoint ?? undefined;
+    return buildServerProvider({
+      presentation: snapshot.supportedRuntimeModes
+        ? { ...CODEX_PRESENTATION, supportedRuntimeModes: snapshot.supportedRuntimeModes }
+        : CODEX_PRESENTATION,
+      enabled: codexSettings.enabled,
+      checkedAt,
+      models: customApiProviderModels(
+        codexSettings.customModels,
+        codexSettings.customApiDefaultModel,
+      ),
+      skills: snapshot.skills,
+      slashCommands: CODEX_SLASH_COMMANDS.filter((command) => command.name !== "feedback"),
+      probe: {
+        installed: true,
+        version: snapshot.version ?? null,
+        status: "ready",
+        auth: {
+          status: "authenticated",
+          type: "customEndpoint",
+          label: "Custom API",
+          ...(endpoint ? { endpoint } : {}),
+        },
+      },
+    });
+  }
   const accountStatus = managedAuth
     ? { status: "ready" as const, auth: managedAuth, message: undefined }
     : accountProbeStatus(

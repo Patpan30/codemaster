@@ -54,6 +54,7 @@ export interface ProviderAdapterRegistryV2Shape {
       readonly driver: ProviderAdapter.ProviderAdapter["Service"]["driver"];
       readonly continuationKey: string;
       readonly enabled: boolean;
+      readonly isCustomApi?: boolean;
       readonly capabilities: OrchestrationV2ProviderCapabilities;
     },
     ProviderAdapterRegistryV2Error
@@ -174,6 +175,7 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           driver: instance.driverKind,
           continuationKey: instance.continuationIdentity.continuationKey,
           enabled: instance.enabled,
+          ...(instance.isCustomApi === true ? { isCustomApi: true } : {}),
           capabilities,
         };
       }),
@@ -183,7 +185,10 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
 
 function makeRegistry(
   adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>,
-  continuationKeys?: Readonly<Record<string, string>>,
+  options?: {
+    readonly continuationKeys?: Readonly<Record<string, string>>;
+    readonly customApiInstances?: ReadonlySet<string>;
+  },
 ): ProviderAdapterRegistryV2Shape {
   const get = Effect.fn("ProviderAdapterRegistry.get")(function* (instanceId: ProviderInstanceId) {
     const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
@@ -192,10 +197,12 @@ function makeRegistry(
     }
     return adapter;
   });
+  const continuationKeys = options?.continuationKeys;
+  const customApiInstances = options?.customApiInstances;
   return {
     get,
     list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
-    ...(continuationKeys === undefined
+    ...(continuationKeys === undefined && customApiInstances === undefined
       ? {}
       : {
           getMetadata: Effect.fn("ProviderAdapterRegistry.getMetadata")(function* (instanceId) {
@@ -209,8 +216,9 @@ function makeRegistry(
               );
             return {
               driver: adapter.driver,
-              continuationKey: continuationKeys[instanceId] ?? `${adapter.driver}:${instanceId}`,
+              continuationKey: continuationKeys?.[instanceId] ?? `${adapter.driver}:${instanceId}`,
               enabled: true,
+              ...(customApiInstances?.has(instanceId) ? { isCustomApi: true } : {}),
               capabilities,
             };
           }),
@@ -220,11 +228,14 @@ function makeRegistry(
 
 export function layerFromAdapters(
   adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>,
-  options?: { readonly continuationKeys?: Readonly<Record<string, string>> },
+  options?: {
+    readonly continuationKeys?: Readonly<Record<string, string>>;
+    readonly customApiInstances?: ReadonlySet<string>;
+  },
 ): Layer.Layer<ProviderAdapterRegistryV2> {
   return Layer.succeed(
     ProviderAdapterRegistryV2,
-    ProviderAdapterRegistryV2.of(makeRegistry(adapters, options?.continuationKeys)),
+    ProviderAdapterRegistryV2.of(makeRegistry(adapters, options)),
   );
 }
 
