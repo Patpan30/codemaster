@@ -91,6 +91,7 @@ import {
   customApiDraftChanged,
   needsCustomApiConnectionTest,
   readCustomApiFormDraft,
+  validateCustomApiDraft,
   type CustomApiFormDraft,
 } from "./CustomApiSettingsForm.logic";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
@@ -857,11 +858,21 @@ function CustomApiCardEditor(props: {
     environmentId: props.environmentId,
     driver: props.driver,
     instanceId: props.instanceId,
+    savedDraft,
   });
   const isDirty = customApiDraftChanged(draft, savedDraft);
 
   const handleSave = async () => {
     if (props.readOnly || isSaving || !isDirty) return;
+    const validationError = validateCustomApiDraft(draft, savedDraft);
+    if (validationError !== null) {
+      setTestState({
+        status: "failed",
+        message: actions.validationMessage(validationError),
+        passedSignature: null,
+      });
+      return;
+    }
     if (
       needsCustomApiConnectionTest({
         draft,
@@ -915,6 +926,7 @@ function CustomApiCardEditor(props: {
       environmentId={props.environmentId}
       driver={props.driver}
       instanceId={props.instanceId}
+      savedDraft={savedDraft}
       draft={draft}
       onChange={(next) => setDraftState({ seenSignature: savedSignature, draft: next })}
       testState={testState}

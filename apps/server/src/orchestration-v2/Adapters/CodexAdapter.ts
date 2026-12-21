@@ -159,7 +159,11 @@ import {
   materializeCodexShadowHome,
   resolveInstanceCodexHomeLayout,
 } from "../../provider/Drivers/CodexHomeLayout.ts";
-import { buildCodexCustomApiLaunch } from "../../provider/CustomApiLaunch.ts";
+import {
+  buildCodexCustomApiLaunch,
+  CUSTOM_API_MISSING_KEY_MESSAGE,
+  hasResolvedCustomApiKey,
+} from "../../provider/CustomApiLaunch.ts";
 import {
   boundProviderEventForLogging,
   shouldPersistProviderEvent,
@@ -2458,12 +2462,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+        const sessionSettings = resolvedRuntime?.config ?? adapterOptions.settings;
+        if (
+          sessionSettings.customApiEnabled === true &&
+          !hasResolvedCustomApiKey(sessionSettings.customApiKey)
+        ) {
+          return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
+            driver: CODEX_PROVIDER,
+            providerSessionId: input.providerSessionId,
+            cause: new Error(CUSTOM_API_MISSING_KEY_MESSAGE),
+          });
+        }
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
+          settings: sessionSettings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);

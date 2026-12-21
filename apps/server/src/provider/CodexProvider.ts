@@ -37,7 +37,11 @@ import {
   RuntimeMode,
   ServerSettingsError,
 } from "@t3tools/contracts";
-import { customApiProviderModels } from "./CustomApiLaunch.ts";
+import {
+  CUSTOM_API_MISSING_KEY_MESSAGE,
+  customApiProviderModels,
+  hasResolvedCustomApiKey,
+} from "./CustomApiLaunch.ts";
 
 import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -1343,6 +1347,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   if (codexSettings.customApiEnabled) {
     const endpoint =
       customApiEndpointOrigin(codexSettings.customApiBaseUrl) ?? snapshot.endpoint ?? undefined;
+    const hasKey = hasResolvedCustomApiKey(codexSettings.customApiKey);
     return buildServerProvider({
       presentation: snapshot.supportedRuntimeModes
         ? { ...CODEX_PRESENTATION, supportedRuntimeModes: snapshot.supportedRuntimeModes }
@@ -1358,9 +1363,10 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
       probe: {
         installed: true,
         version: snapshot.version ?? null,
-        status: "ready",
+        status: hasKey ? "ready" : "error",
+        ...(hasKey ? {} : { message: CUSTOM_API_MISSING_KEY_MESSAGE }),
         auth: {
-          status: "authenticated",
+          status: hasKey ? "authenticated" : "unauthenticated",
           type: "customEndpoint",
           label: "Custom API",
           ...(endpoint ? { endpoint } : {}),

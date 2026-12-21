@@ -136,14 +136,23 @@ export function customApiDraftChanged(
 export type CustomApiDraftValidationError =
   | "missing_base_url"
   | "invalid_base_url"
+  | "base_url_changed"
   | "missing_key"
   | "missing_models";
 
 export function validateCustomApiDraft(
   draft: CustomApiFormDraft,
+  savedDraft?: CustomApiFormDraft | null,
 ): CustomApiDraftValidationError | null {
   if (draft.baseUrl.trim().length === 0) return "missing_base_url";
-  if (normalizeCustomApiBaseUrl(draft.baseUrl) === null) return "invalid_base_url";
+  const normalizedBaseUrl = normalizeCustomApiBaseUrl(draft.baseUrl);
+  if (normalizedBaseUrl === null) return "invalid_base_url";
+  if (savedDraft != null && draft.apiKeyConfigured) {
+    const savedBaseUrl = normalizeCustomApiBaseUrl(savedDraft.baseUrl) ?? savedDraft.baseUrl.trim();
+    if (savedBaseUrl.length > 0 && savedBaseUrl !== normalizedBaseUrl) {
+      return "base_url_changed";
+    }
+  }
   const hasKey =
     draft.apiKeyConfigured ||
     (typeof draft.apiKey === "string" ? draft.apiKey.trim().length > 0 : true);

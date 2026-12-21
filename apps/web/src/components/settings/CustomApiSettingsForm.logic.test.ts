@@ -86,4 +86,28 @@ describe("CustomApiSettingsForm.logic", () => {
       customApiDefaultModel: "qwen3-coder",
     });
   });
+
+  it("flags base_url_changed when editing Base URL without entering a new key", () => {
+    const saved = readCustomApiFormDraft({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://old.example.com",
+      customApiKey: REDACTED_SECRET_PLACEHOLDER,
+      customModels: ["m1"],
+      customApiDefaultModel: "m1",
+    });
+    expect(validateCustomApiDraft({ ...saved, baseUrl: "https://new.example.com/v1" }, saved)).toBe(
+      "base_url_changed",
+    );
+    expect(
+      validateCustomApiDraft(
+        {
+          ...saved,
+          baseUrl: "https://new.example.com/v1",
+          apiKey: "sk-fake-new",
+          apiKeyConfigured: false,
+        },
+        saved,
+      ),
+    ).toBeNull();
+  });
 });

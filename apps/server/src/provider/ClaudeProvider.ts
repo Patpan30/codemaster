@@ -79,7 +79,11 @@ import {
   resolveClaudeUpdateRequiredModels,
   withUltracodeToggle,
 } from "./ClaudeModelCatalog.ts";
-import { customApiProviderModels } from "./CustomApiLaunch.ts";
+import {
+  CUSTOM_API_MISSING_KEY_MESSAGE,
+  customApiProviderModels,
+  hasResolvedCustomApiKey,
+} from "./CustomApiLaunch.ts";
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
@@ -899,6 +903,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 
   if (claudeSettings.customApiEnabled) {
     const endpoint = customApiEndpointOrigin(claudeSettings.customApiBaseUrl) ?? undefined;
+    const hasKey = hasResolvedCustomApiKey(claudeSettings.customApiKey);
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
       enabled: claudeSettings.enabled,
@@ -909,9 +914,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       probe: {
         installed: true,
         version: parsedVersion,
-        status: "ready",
+        status: hasKey ? "ready" : "error",
+        ...(hasKey ? {} : { message: CUSTOM_API_MISSING_KEY_MESSAGE }),
         auth: {
-          status: "authenticated",
+          status: hasKey ? "authenticated" : "unauthenticated",
           type: "customEndpoint",
           label: "Custom API",
           ...(endpoint ? { endpoint } : {}),

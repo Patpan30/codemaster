@@ -53,6 +53,7 @@ export function useCustomApiConnectionActions(input: {
   readonly environmentId: EnvironmentId;
   readonly driver: ProviderCustomApiDriver;
   readonly instanceId?: ProviderInstanceId | undefined;
+  readonly savedDraft?: CustomApiFormDraft | null | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -69,8 +70,10 @@ export function useCustomApiConnectionActions(input: {
         return gt`Base URL is required.`;
       case "invalid_base_url":
         return gt`Enter a valid http:// or https:// Base URL without query parameters.`;
+      case "base_url_changed":
+        return gt`The Base URL changed. Enter the API key again.`;
       case "missing_key":
-        return gt`API key is required.`;
+        return gt`Enter an API key. If your endpoint doesn't check keys, enter any value.`;
       case "missing_models":
         return gt`Add at least one model ID.`;
     }
@@ -91,6 +94,13 @@ export function useCustomApiConnectionActions(input: {
         ok: false,
         message: gt`Enter a valid http:// or https:// Base URL without query parameters.`,
       };
+    }
+    const keyValidation = validateCustomApiDraft(
+      { ...draft, models: draft.models.length > 0 ? draft.models : ["_"] },
+      input.savedDraft,
+    );
+    if (keyValidation === "base_url_changed" || keyValidation === "missing_key") {
+      return { ok: false, message: validationMessage(keyValidation) };
     }
     const apiKey = apiKeyForCustomApiRpc(draft);
     const result = await listModelsCommand({
@@ -130,7 +140,7 @@ export function useCustomApiConnectionActions(input: {
     readonly signature: string;
   }> => {
     const signature = customApiConnectionSignature(draft);
-    const validation = validateCustomApiDraft(draft);
+    const validation = validateCustomApiDraft(draft, input.savedDraft);
     if (validation !== null) {
       return { ok: false, message: validationMessage(validation), signature };
     }
@@ -174,6 +184,7 @@ export function CustomApiSettingsForm(props: {
   readonly environmentId: EnvironmentId;
   readonly driver: ProviderCustomApiDriver;
   readonly instanceId?: ProviderInstanceId | undefined;
+  readonly savedDraft?: CustomApiFormDraft | null | undefined;
   readonly draft: CustomApiFormDraft;
   readonly onChange: (next: CustomApiFormDraft) => void;
   readonly testState: CustomApiConnectionTestState;
@@ -192,6 +203,7 @@ export function CustomApiSettingsForm(props: {
     environmentId: props.environmentId,
     driver: props.driver,
     instanceId: props.instanceId,
+    savedDraft: props.savedDraft,
   });
 
   const [manualModelInput, setManualModelInput] = useState("");

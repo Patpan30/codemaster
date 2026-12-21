@@ -51,7 +51,14 @@ function deleteEnvKeys(
 }
 
 function readPlainSecret(value: ClaudeSettings["customApiKey"]): string {
-  return typeof value === "string" ? value : "";
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export const CUSTOM_API_MISSING_KEY_MESSAGE =
+  "Custom API key is missing or could not be resolved. Re-enter the API key in Settings → Providers.";
+
+export function hasResolvedCustomApiKey(value: ClaudeSettings["customApiKey"]): boolean {
+  return readPlainSecret(value).length > 0;
 }
 
 export function customApiProviderModels(

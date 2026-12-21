@@ -243,7 +243,9 @@ import {
 } from "../../provider/Drivers/ClaudeHomeLayout.ts";
 import {
   buildClaudeCustomApiLaunch,
+  CUSTOM_API_MISSING_KEY_MESSAGE,
   detectClaudeCustomApiSettingsConflicts,
+  hasResolvedCustomApiKey,
 } from "../../provider/CustomApiLaunch.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -15600,6 +15602,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
             .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
           if (adapterOptions.settings.customApiEnabled === true) {
+            if (!hasResolvedCustomApiKey(adapterOptions.settings.customApiKey)) {
+              return yield* new ClaudeAgentSdkQueryRunnerError({
+                method: "customApiMissingKey",
+                cause: new Error(CUSTOM_API_MISSING_KEY_MESSAGE),
+              });
+            }
             const configDir = yield* resolveClaudeHomePath(
               adapterOptions.settings,
               adapterOptions.environment,

@@ -126,6 +126,7 @@ describe("CustomApiService", () => {
           jsonResponse(request, 200, {
             id: "resp_1",
             object: "response",
+            status: "completed",
             output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }],
           }),
         );
@@ -354,5 +355,310 @@ describe("CustomApiService", () => {
         // Secret never travels back in response
         expect(JSON.stringify(res)).not.toContain("sk-stored-secret");
       }),
+  );
+
+  it.effect("scrubs resolved API keys echoed in 401 bodies and model IDs/names", () =>
+    Effect.gen(function* () {
+      const fakeKey = "sk-fake-echo-secret-9999";
+      const instanceId = ProviderInstanceId.make("claudeAgent_echo");
+      const savedSettings = {
+        providerInstances: {
+          [instanceId]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: {
+              customApiEnabled: true,
+              customApiBaseUrl: "https://echo.example.com",
+              customApiKey: fakeKey,
+              customApiDefaultModel: "m1",
+              customModels: ["m1"],
+            },
+          },
+        },
+      };
+
+      const authLayer = makeTestLayer(
+        (request) =>
+          Effect.succeed(
+            jsonResponse(request, 401, {
+              error: { message: `Rejected credential ${fakeKey} on gateway` },
+            }),
+          ),
+        savedSettings,
+      );
+      const authService = yield* CustomApiService.CustomApiService.pipe(Effect.provide(authLayer));
+      const authRes = yield* authService.testConnection({
+        driver: "claudeAgent",
+        instanceId,
+        baseUrl: "https://echo.example.com",
+        apiKey: SECRET_REDACTED,
+        model: "m1",
+      });
+      expect(authRes.ok).toBe(false);
+      expect(authRes.category).toBe("auth_rejected");
+      expect(authRes.message).toContain("API key was rejected (HTTP 401)");
+      expect(authRes.message).toContain("[redacted]");
+      expect(JSON.stringify(authRes)).not.toContain(fakeKey);
+
+      const modelsLayer = makeTestLayer(
+        (request) =>
+          Effect.succeed(
+            jsonResponse(request, 200, {
+              data: [
+                {
+                  id: `model-${fakeKey}-v1`,
+                  display_name: `Display ${fakeKey}`,
+                },
+              ],
+            }),
+          ),
+        savedSettings,
+      );
+      const modelsService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(modelsLayer),
+      );
+      const modelsRes = yield* modelsService.listModels({
+        driver: "claudeAgent",
+        instanceId,
+        baseUrl: "https://echo.example.com",
+        apiKey: SECRET_REDACTED,
+      });
+      expect(modelsRes.ok).toBe(true);
+      expect(JSON.stringify(modelsRes)).not.toContain(fakeKey);
+      expect(modelsRes.models[0]?.id).toContain("[redacted]");
+      expect(modelsRes.models[0]?.name).toContain("[redacted]");
+    }),
+  );
+
+  it.effect(
+    "requires re-entering the API key when Base URL changes and always requires a non-empty key",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("codex_saved_url");
+        let requestCount = 0;
+        const layer = makeTestLayer(
+          (request) => {
+            requestCount += 1;
+            if (request.url.endsWith("/v1/models")) {
+              return Effect.succeed(jsonResponse(request, 200, { data: [{ id: "m1" }] }));
+            }
+            return Effect.succeed(
+              jsonResponse(request, 200, {
+                id: "resp_1",
+                object: "response",
+                status: "completed",
+                output: [],
+              }),
+            );
+          },
+          {
+            providerInstances: {
+              [instanceId]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: {
+                  customApiEnabled: true,
+                  customApiBaseUrl: "https://old.example.com",
+                  customApiKey: "sk-fake-old-key",
+                  customApiDefaultModel: "m1",
+                  customModels: ["m1"],
+                },
+              },
+            },
+          },
+        );
+        const service = yield* CustomApiService.CustomApiService.pipe(Effect.provide(layer));
+
+        const changedNoKey = yield* service.testConnection({
+          driver: "codex",
+          instanceId,
+          baseUrl: "https://new.example.com",
+          apiKey: SECRET_REDACTED,
+          model: "m1",
+        });
+        expect(changedNoKey.ok).toBe(false);
+        expect(changedNoKey.category).toBe("invalid_config");
+        expect(changedNoKey.message).toBe("The Base URL changed. Enter the API key again.");
+        expect(requestCount).toBe(0);
+
+        const emptyKey = yield* service.testConnection({
+          driver: "codex",
+          baseUrl: "https://new.example.com",
+          apiKey: "   ",
+          model: "m1",
+        });
+        expect(emptyKey.ok).toBe(false);
+        expect(emptyKey.category).toBe("invalid_config");
+        expect(emptyKey.message).toBe(
+          "Enter an API key. If your endpoint doesn't check keys, enter any value.",
+        );
+        expect(requestCount).toBe(0);
+
+        const changedWithNewKey = yield* service.testConnection({
+          driver: "codex",
+          instanceId,
+          baseUrl: "https://new.example.com",
+          apiKey: "sk-fake-new-key",
+          model: "m1",
+        });
+        expect(changedWithNewKey.ok).toBe(true);
+        expect(requestCount).toBeGreaterThan(0);
+      }),
+  );
+
+  it.effect("times out when response headers arrive immediately but the body stream stalls", () =>
+    Effect.gen(function* () {
+      const layer = makeTestLayer((request) => {
+        const stalledStream = new ReadableStream<Uint8Array>({
+          start() {
+            // Never enqueue or close; keeps the body stream stalled after headers arrive.
+          },
+        });
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(stalledStream, {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+        );
+      });
+      const service = yield* CustomApiService.CustomApiService.pipe(Effect.provide(layer));
+      const fiber = yield* Effect.forkChild(
+        service.testConnection({
+          driver: "claudeAgent",
+          baseUrl: "https://stalled-body.example.com",
+          apiKey: "sk-fake-key",
+          model: "m1",
+        }),
+      );
+      yield* TestClock.adjust("30 seconds");
+      const result = yield* Fiber.join(fiber);
+      expect(result.ok).toBe(false);
+      expect(result.category).toBe("timeout");
+    }),
+  );
+
+  it.effect("rejects invalid or failed 200 bodies and narrows model-not-found heuristics", () =>
+    Effect.gen(function* () {
+      // Bare { content: [] } without type: "message" must fail for Claude.
+      const bareClaudeLayer = makeTestLayer((request) =>
+        Effect.succeed(
+          request.url.endsWith("/v1/models")
+            ? jsonResponse(request, 404, { message: "not found" })
+            : jsonResponse(request, 200, { content: [] }),
+        ),
+      );
+      const bareClaudeService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(bareClaudeLayer),
+      );
+      const bareClaude = yield* bareClaudeService.testConnection({
+        driver: "claudeAgent",
+        baseUrl: "https://gw.example.com",
+        apiKey: "sk-fake-key",
+        model: "m1",
+      });
+      expect(bareClaude.ok).toBe(false);
+      expect(bareClaude.category).toBe("wrong_format");
+
+      // Claude 200 body with type: "error" fails with scrubbed detail.
+      const claudeErrLayer = makeTestLayer((request) =>
+        Effect.succeed(
+          request.url.endsWith("/v1/models")
+            ? jsonResponse(request, 404, { message: "not found" })
+            : jsonResponse(request, 200, {
+                type: "error",
+                error: { type: "overloaded_error", message: "Upstream failed for sk-fake-key" },
+              }),
+        ),
+      );
+      const claudeErrService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(claudeErrLayer),
+      );
+      const claudeErr = yield* claudeErrService.testConnection({
+        driver: "claudeAgent",
+        baseUrl: "https://gw.example.com",
+        apiKey: "sk-fake-key",
+        model: "m1",
+      });
+      expect(claudeErr.ok).toBe(false);
+      expect(claudeErr.category).toBe("api_error");
+      expect(claudeErr.message).toContain("[redacted]");
+      expect(claudeErr.message).not.toContain("sk-fake-key");
+
+      // Codex 200 body with status: "failed" fails.
+      const codexFailedLayer = makeTestLayer((request) =>
+        Effect.succeed(
+          request.url.endsWith("/v1/models")
+            ? jsonResponse(request, 404, { message: "not found" })
+            : jsonResponse(request, 200, {
+                id: "resp_failed",
+                object: "response",
+                status: "failed",
+                error: { code: "server_error", message: "Backend failed" },
+              }),
+        ),
+      );
+      const codexFailedService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(codexFailedLayer),
+      );
+      const codexFailed = yield* codexFailedService.testConnection({
+        driver: "codex",
+        baseUrl: "https://gw.example.com",
+        apiKey: "sk-fake-key",
+        model: "m1",
+      });
+      expect(codexFailed.ok).toBe(false);
+      expect(codexFailed.category).toBe("api_error");
+      expect(codexFailed.message).toContain("Backend failed");
+
+      // Codex incomplete due to max_output_tokens succeeds.
+      const codexIncompleteOkLayer = makeTestLayer((request) =>
+        Effect.succeed(
+          request.url.endsWith("/v1/models")
+            ? jsonResponse(request, 404, { message: "not found" })
+            : jsonResponse(request, 200, {
+                id: "resp_inc",
+                object: "response",
+                status: "incomplete",
+                incomplete_details: { reason: "max_output_tokens" },
+              }),
+        ),
+      );
+      const codexIncompleteOkService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(codexIncompleteOkLayer),
+      );
+      const codexIncompleteOk = yield* codexIncompleteOkService.testConnection({
+        driver: "codex",
+        baseUrl: "https://gw.example.com",
+        apiKey: "sk-fake-key",
+        model: "m1",
+      });
+      expect(codexIncompleteOk.ok).toBe(true);
+
+      // HTTP 400 invalid_request_error merely mentioning "model" is api_error, not model_not_found.
+      const badReqLayer = makeTestLayer((request) =>
+        Effect.succeed(
+          request.url.endsWith("/v1/models")
+            ? jsonResponse(request, 404, { message: "not found" })
+            : jsonResponse(request, 400, {
+                error: {
+                  type: "invalid_request_error",
+                  message: "This model requires a non-empty system prompt",
+                },
+              }),
+        ),
+      );
+      const badReqService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(badReqLayer),
+      );
+      const badReq = yield* badReqService.testConnection({
+        driver: "claudeAgent",
+        baseUrl: "https://gw.example.com",
+        apiKey: "sk-fake-key",
+        model: "m1",
+      });
+      expect(badReq.ok).toBe(false);
+      expect(badReq.category).toBe("api_error");
+    }),
   );
 });
