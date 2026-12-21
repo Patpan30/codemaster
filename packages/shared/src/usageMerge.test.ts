@@ -4,7 +4,7 @@ import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
   type UsageBucket,
-  type UsageDay,
+  UsageDay,
   type UsageProviderKind,
   UsageSummary,
 } from "@t3tools/contracts";
@@ -443,5 +443,88 @@ describe("mergeUsage", () => {
     expect(customModel?.excludeFromCost).toBe(true);
     expect(customModel?.costUsd).toBe(0);
     expect(customModel?.providerInstanceId).toBe(customInstanceId);
+  });
+
+  it("counts a shared custom-only session spanning two days once and keeps daily tokens out of ordinary providers", () => {
+    const customInstanceId = ProviderInstanceId.make("claudeAgent_openrouter");
+    const day1 = bucket({
+      day: UsageDay.make("2026-04-01"),
+      provider: "claude",
+      model: "qwen/qwen3-coder",
+      sourcePath: "/Users/dev/.claude/projects",
+      providerInstanceId: customInstanceId,
+      providerDisplayName: "OpenRouter",
+      customApiEndpointHost: "openrouter.ai",
+      excludeFromCost: true,
+      costUsd: 0,
+      cacheSavingsUsd: 0,
+      costSource: "unpriced",
+      records: 1,
+      unpricedRecords: 1,
+      unpricedTokens: 1160,
+      sessions: 1,
+    });
+    const day2 = bucket({
+      day: UsageDay.make("2026-04-02"),
+      provider: "claude",
+      model: "qwen/qwen3-coder",
+      sourcePath: "/Users/dev/.claude/projects",
+      providerInstanceId: customInstanceId,
+      providerDisplayName: "OpenRouter",
+      customApiEndpointHost: "openrouter.ai",
+      excludeFromCost: true,
+      costUsd: 0,
+      cacheSavingsUsd: 0,
+      costSource: "unpriced",
+      records: 1,
+      unpricedRecords: 1,
+      unpricedTokens: 1160,
+      sessions: 1,
+    });
+
+    const baseSummary = summary(
+      [day1, day2],
+      [
+        {
+          provider: "claude",
+          hostId: "mac",
+          homePath: "/Users/dev/.claude/projects",
+          distinctSessions: 0,
+        },
+      ],
+    );
+    const sharedSummary = {
+      ...baseSummary,
+      sources: [
+        {
+          ...baseSummary.sources[0]!,
+          customApiDistinctSessions: { [customInstanceId]: 1 },
+        },
+      ],
+    };
+
+    const merged = mergeUsage([environment("env-a", sharedSummary)], USAGE_CONTRACT_VERSION);
+
+    expect(merged.sessions).toBe(1);
+    expect(merged.costUsd).toBe(0);
+    expect(merged.providers).toEqual([]);
+    expect(merged.customApiProviders).toEqual([
+      expect.objectContaining({
+        providerInstanceId: customInstanceId,
+        displayName: "OpenRouter",
+        sessions: 1,
+        totalTokens: 2320,
+      }),
+    ]);
+    expect(merged.daily).toHaveLength(2);
+    expect(merged.daily[0]?.byProvider.size).toBe(0);
+    expect(merged.daily[0]?.byCustomApiProvider?.get(customInstanceId)).toEqual({
+      provider: "claude",
+      totalTokens: 1160,
+    });
+    expect(merged.daily[1]?.byCustomApiProvider?.get(customInstanceId)).toEqual({
+      provider: "claude",
+      totalTokens: 1160,
+    });
   });
 });

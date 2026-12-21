@@ -199,6 +199,7 @@ function UsageScreen(props: {
         costUsd: hour.costUsd,
         totalTokens: hour.totalTokens,
         byProvider: hour.byProvider,
+        ...(hour.byCustomApiProvider ? { byCustomApiProvider: hour.byCustomApiProvider } : {}),
       }))
     : merged.daily;
 

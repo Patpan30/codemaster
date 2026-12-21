@@ -111,6 +111,8 @@ export const UsageSource = Schema.Struct({
   malformedRecords: NonNegativeInt,
   /** Total this count; bucket counts double-count sessions spanning days or models. */
   distinctSessions: NonNegativeInt,
+  /** Distinct session counts per custom API instance when scanned from a shared directory. */
+  customApiDistinctSessions: Schema.optionalKey(Schema.Record(Schema.String, NonNegativeInt)),
   message: Schema.NullOr(TrimmedNonEmptyString),
   /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
   refreshing: Schema.optionalKey(Schema.Literal(true)),

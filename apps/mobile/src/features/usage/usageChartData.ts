@@ -21,7 +21,12 @@ export function buildChartDays(
     const totals = byDay.get(day);
     const values = PROVIDER_ORDER.map((provider) => {
       const entry = totals?.byProvider.get(provider);
-      const value = entry === undefined ? 0 : metric === "cost" ? entry.costUsd : entry.totalTokens;
+      let value = entry === undefined ? 0 : metric === "cost" ? entry.costUsd : entry.totalTokens;
+      if (metric === "tokens" && totals?.byCustomApiProvider !== undefined) {
+        for (const custom of totals.byCustomApiProvider.values()) {
+          if (custom.provider === provider) value += custom.totalTokens;
+        }
+      }
       return { provider, value };
     });
     return {

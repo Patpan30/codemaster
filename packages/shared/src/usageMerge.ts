@@ -1,7 +1,7 @@
 import {
+  ProviderInstanceId,
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
-  type ProviderInstanceId,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
@@ -72,6 +72,10 @@ export interface DailyTotals {
   readonly costUsd: number;
   readonly totalTokens: number;
   readonly byProvider: ReadonlyMap<UsageProviderKind, { costUsd: number; totalTokens: number }>;
+  readonly byCustomApiProvider?: ReadonlyMap<
+    ProviderInstanceId,
+    { provider: UsageProviderKind; totalTokens: number }
+  >;
 }
 
 export interface HourlyTotals {
@@ -80,6 +84,10 @@ export interface HourlyTotals {
   readonly costUsd: number;
   readonly totalTokens: number;
   readonly byProvider: ReadonlyMap<UsageProviderKind, { costUsd: number; totalTokens: number }>;
+  readonly byCustomApiProvider?: ReadonlyMap<
+    ProviderInstanceId,
+    { provider: UsageProviderKind; totalTokens: number }
+  >;
 }
 
 export interface CostQuality {
@@ -332,11 +340,23 @@ function ownedContribution(
   const sessionsByProvider = new Map<UsageProviderKind, number>();
   const sessionsByCustomApiInstance = new Map<ProviderInstanceId, number>();
   for (const [sourcePathKey, { source, sessions }] of ownedSourceSessions) {
+    if (source.customApiDistinctSessions !== undefined) {
+      for (const [rawId, count] of Object.entries(source.customApiDistinctSessions)) {
+        const instanceId = ProviderInstanceId.make(rawId);
+        sessionsByCustomApiInstance.set(
+          instanceId,
+          (sessionsByCustomApiInstance.get(instanceId) ?? 0) + count,
+        );
+      }
+      const provider = source.fingerprint.provider;
+      sessionsByProvider.set(provider, (sessionsByProvider.get(provider) ?? 0) + sessions);
+      continue;
+    }
     const fallbackInstanceId = customApiInstanceBySourcePath.get(sourcePathKey);
     const customInstanceId =
       source.excludeFromCost === true && source.providerInstanceId !== undefined
         ? source.providerInstanceId
-        : fallbackInstanceId !== null
+        : fallbackInstanceId !== undefined && fallbackInstanceId !== null && sessions > 0
           ? fallbackInstanceId
           : undefined;
     if (customInstanceId !== undefined) {
@@ -492,6 +512,10 @@ export function mergeUsage(
       costUsd: number;
       totalTokens: number;
       byProvider: Map<UsageProviderKind, { costUsd: number; totalTokens: number }>;
+      byCustomApiProvider: Map<
+        ProviderInstanceId,
+        { provider: UsageProviderKind; totalTokens: number }
+      >;
     }
   >();
   const hourlyAccumulator = new Map<
@@ -502,6 +526,10 @@ export function mergeUsage(
       costUsd: number;
       totalTokens: number;
       byProvider: Map<UsageProviderKind, { costUsd: number; totalTokens: number }>;
+      byCustomApiProvider: Map<
+        ProviderInstanceId,
+        { provider: UsageProviderKind; totalTokens: number }
+      >;
     }
   >();
   const contributingEnvironments: EnvironmentId[] = [];
@@ -527,37 +555,6 @@ export function mergeUsage(
       };
       provider.sessions += providerSessions;
       providerAccumulator.set(providerKind, provider);
-    }
-
-    for (const [instanceId, instanceSessions] of sessionsByCustomApiInstance) {
-      sessions += instanceSessions;
-      if (instanceSessions === 0) continue;
-      const sourceMeta = environment.summary.sources.find(
-        (source) => source.providerInstanceId === instanceId,
-      );
-      const existing = customApiProviderAccumulator.get(instanceId);
-      if (existing) {
-        existing.sessions += instanceSessions;
-      } else if (sourceMeta) {
-        customApiProviderAccumulator.set(instanceId, {
-          providerInstanceId: instanceId,
-          provider: sourceMeta.fingerprint.provider,
-          displayName: sourceMeta.providerDisplayName ?? instanceId,
-          endpointHost: sourceMeta.customApiEndpointHost ?? null,
-          totalTokens: 0,
-          tokens: {
-            uncachedInputTokens: 0,
-            cachedInputTokens: 0,
-            cacheCreationTokens: 0,
-            outputTokens: 0,
-            reasoningTokens: 0,
-          },
-          records: 0,
-          sessions: instanceSessions,
-          bucketSessions: 0,
-          hasDedicatedSource: true,
-        });
-      }
     }
 
     for (const bucket of buckets) {
@@ -600,7 +597,6 @@ export function mergeUsage(
         providerAccumulator.set(bucket.provider, provider);
       } else if (bucket.providerInstanceId !== undefined) {
         const instanceId = bucket.providerInstanceId;
-        const dedicatedSessions = sessionsByCustomApiInstance.get(instanceId);
         const customProvider = customApiProviderAccumulator.get(instanceId) ?? {
           providerInstanceId: instanceId,
           provider: bucket.provider,
@@ -615,9 +611,9 @@ export function mergeUsage(
             reasoningTokens: 0,
           },
           records: 0,
-          sessions: dedicatedSessions ?? 0,
+          sessions: 0,
           bucketSessions: 0,
-          hasDedicatedSource: dedicatedSessions !== undefined,
+          hasDedicatedSource: false,
         };
         if (bucket.providerDisplayName) customProvider.displayName = bucket.providerDisplayName;
         if (bucket.customApiEndpointHost)
@@ -695,13 +691,26 @@ export function mergeUsage(
         costUsd: 0,
         totalTokens: 0,
         byProvider: new Map<UsageProviderKind, { costUsd: number; totalTokens: number }>(),
+        byCustomApiProvider: new Map<
+          ProviderInstanceId,
+          { provider: UsageProviderKind; totalTokens: number }
+        >(),
       };
       day.costUsd += bucketCostUsd;
       day.totalTokens += tokens;
-      const dayProvider = day.byProvider.get(bucket.provider) ?? { costUsd: 0, totalTokens: 0 };
-      dayProvider.costUsd += bucketCostUsd;
-      dayProvider.totalTokens += tokens;
-      day.byProvider.set(bucket.provider, dayProvider);
+      if (isCustomApi && bucket.providerInstanceId !== undefined) {
+        const dayCustom = day.byCustomApiProvider.get(bucket.providerInstanceId) ?? {
+          provider: bucket.provider,
+          totalTokens: 0,
+        };
+        dayCustom.totalTokens += tokens;
+        day.byCustomApiProvider.set(bucket.providerInstanceId, dayCustom);
+      } else {
+        const dayProvider = day.byProvider.get(bucket.provider) ?? { costUsd: 0, totalTokens: 0 };
+        dayProvider.costUsd += bucketCostUsd;
+        dayProvider.totalTokens += tokens;
+        day.byProvider.set(bucket.provider, dayProvider);
+      }
       dailyAccumulator.set(bucket.day, day);
 
       if (bucket.hourStart !== undefined) {
@@ -711,17 +720,63 @@ export function mergeUsage(
           costUsd: 0,
           totalTokens: 0,
           byProvider: new Map<UsageProviderKind, { costUsd: number; totalTokens: number }>(),
+          byCustomApiProvider: new Map<
+            ProviderInstanceId,
+            { provider: UsageProviderKind; totalTokens: number }
+          >(),
         };
         hour.costUsd += bucketCostUsd;
         hour.totalTokens += tokens;
-        const hourProvider = hour.byProvider.get(bucket.provider) ?? {
-          costUsd: 0,
-          totalTokens: 0,
-        };
-        hourProvider.costUsd += bucketCostUsd;
-        hourProvider.totalTokens += tokens;
-        hour.byProvider.set(bucket.provider, hourProvider);
+        if (isCustomApi && bucket.providerInstanceId !== undefined) {
+          const hourCustom = hour.byCustomApiProvider.get(bucket.providerInstanceId) ?? {
+            provider: bucket.provider,
+            totalTokens: 0,
+          };
+          hourCustom.totalTokens += tokens;
+          hour.byCustomApiProvider.set(bucket.providerInstanceId, hourCustom);
+        } else {
+          const hourProvider = hour.byProvider.get(bucket.provider) ?? {
+            costUsd: 0,
+            totalTokens: 0,
+          };
+          hourProvider.costUsd += bucketCostUsd;
+          hourProvider.totalTokens += tokens;
+          hour.byProvider.set(bucket.provider, hourProvider);
+        }
         hourlyAccumulator.set(bucket.hourStart, hour);
+      }
+    }
+
+    for (const [instanceId, instanceSessions] of sessionsByCustomApiInstance) {
+      sessions += instanceSessions;
+      const existing = customApiProviderAccumulator.get(instanceId);
+      if (existing) {
+        existing.sessions += instanceSessions;
+        existing.hasDedicatedSource = true;
+      } else if (instanceSessions > 0) {
+        const sourceMeta = environment.summary.sources.find(
+          (source) => source.providerInstanceId === instanceId,
+        );
+        if (sourceMeta) {
+          customApiProviderAccumulator.set(instanceId, {
+            providerInstanceId: instanceId,
+            provider: sourceMeta.fingerprint.provider,
+            displayName: sourceMeta.providerDisplayName ?? instanceId,
+            endpointHost: sourceMeta.customApiEndpointHost ?? null,
+            totalTokens: 0,
+            tokens: {
+              uncachedInputTokens: 0,
+              cachedInputTokens: 0,
+              cacheCreationTokens: 0,
+              outputTokens: 0,
+              reasoningTokens: 0,
+            },
+            records: 0,
+            sessions: instanceSessions,
+            bucketSessions: 0,
+            hasDedicatedSource: true,
+          });
+        }
       }
     }
   }
@@ -792,12 +847,24 @@ export function mergeUsage(
       costUsd: totals.costUsd,
       totalTokens: totals.totalTokens,
       byProvider: totals.byProvider,
+      ...(totals.byCustomApiProvider.size > 0
+        ? { byCustomApiProvider: totals.byCustomApiProvider }
+        : {}),
     }))
     .sort((a, b) => a.day.localeCompare(b.day));
 
-  const hourly: HourlyTotals[] = [...hourlyAccumulator.values()].sort((a, b) =>
-    a.hourStart.localeCompare(b.hourStart),
-  );
+  const hourly: HourlyTotals[] = [...hourlyAccumulator.values()]
+    .map((totals) => ({
+      day: totals.day,
+      hourStart: totals.hourStart,
+      costUsd: totals.costUsd,
+      totalTokens: totals.totalTokens,
+      byProvider: totals.byProvider,
+      ...(totals.byCustomApiProvider.size > 0
+        ? { byCustomApiProvider: totals.byCustomApiProvider }
+        : {}),
+    }))
+    .sort((a, b) => a.hourStart.localeCompare(b.hourStart));
 
   return {
     costUsd,

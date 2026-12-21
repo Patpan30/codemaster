@@ -126,7 +126,8 @@ export function UsageModelDialog({
 
             {/* Unpriced cost is unknown, not zero, so its trend shows tokens. */}
             <UsageProviderChart
-              providers={providers}
+              providers={isCustomApiModel ? [] : providers}
+              customApiProviders={usage.customApiProviders}
               days={chartWindow.days}
               daily={usage.daily}
               hours={chartWindow.hours}

@@ -700,6 +700,9 @@ function UsageOverview({
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const visibleCustomApiProviders = merged.customApiProviders.filter(
+    (entry) => !hiddenProviders.has(entry.provider),
+  );
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -826,76 +829,74 @@ function UsageOverview({
                           other: "tokens",
                         },
                       )}`
-                    : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(totals?.costUsd ?? 0, locale) }}`}
+                    : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens`}
                 </p>
               </div>
             );
           })}
 
-          {merged.customApiProviders
-            .filter((entry) => !hiddenProviders.has(entry.provider))
-            .map((entry) => {
-              const formattedSessions = formatCount(entry.sessions, locale);
-              const sessionLabel = gt`${plural(
-                { count: entry.sessions },
-                {
-                  one: part`${{ formatted: formattedSessions }} session`,
-                  other: part`${{ formatted: formattedSessions }} sessions`,
-                },
-              )}`;
-              const providerLoading = loadingProviders.has(entry.provider);
-              return (
-                <div key={entry.providerInstanceId} className="flex flex-col gap-1">
-                  <dl className="flex items-baseline justify-between gap-4">
-                    <dt className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-                      <span
-                        aria-hidden
-                        className="size-2 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: PROVIDER_PRESENTATION[entry.provider].color,
-                        }}
-                      />
-                      <ProviderMark provider={entry.provider} className="size-4" />
-                      <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className="truncate">{entry.displayName}</span>
-                        {entry.endpointHost ? (
-                          <span className="truncate font-mono text-2xs text-muted-foreground">
-                            {entry.endpointHost}
-                          </span>
-                        ) : null}
-                        <span
-                          className={cn(
-                            "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
-                            figureClass(providerLoading),
-                          )}
-                        >
-                          {sessionLabel}
+          {visibleCustomApiProviders.map((entry) => {
+            const formattedSessions = formatCount(entry.sessions, locale);
+            const sessionLabel = gt`${plural(
+              { count: entry.sessions },
+              {
+                one: part`${{ formatted: formattedSessions }} session`,
+                other: part`${{ formatted: formattedSessions }} sessions`,
+              },
+            )}`;
+            const providerLoading = loadingProviders.has(entry.provider);
+            return (
+              <div key={entry.providerInstanceId} className="flex flex-col gap-1">
+                <dl className="flex items-baseline justify-between gap-4">
+                  <dt className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                    <span
+                      aria-hidden
+                      className="size-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: PROVIDER_PRESENTATION[entry.provider].color,
+                      }}
+                    />
+                    <ProviderMark provider={entry.provider} className="size-4" />
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="truncate">{entry.displayName}</span>
+                      {entry.endpointHost ? (
+                        <span className="truncate font-mono text-2xs text-muted-foreground">
+                          {entry.endpointHost}
                         </span>
+                      ) : null}
+                      <span
+                        className={cn(
+                          "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
+                          figureClass(providerLoading),
+                        )}
+                      >
+                        {sessionLabel}
                       </span>
-                    </dt>
-                    <dd
-                      className={cn(
-                        "shrink-0 text-sm font-medium text-foreground tabular-nums",
-                        figureClass(providerLoading),
-                      )}
-                    >
-                      {gt`${{ tokens: formatTokens(entry.totalTokens, locale) }} ${plural(
-                        { n: Math.round(entry.totalTokens) },
-                        { one: "token", other: "tokens" },
-                      )}`}
-                    </dd>
-                  </dl>
-                  <p
+                    </span>
+                  </dt>
+                  <dd
                     className={cn(
-                      "text-xs text-muted-foreground tabular-nums",
+                      "shrink-0 text-sm font-medium text-foreground tabular-nums",
                       figureClass(providerLoading),
                     )}
                   >
-                    {gt`${{ input: formatTokens(entry.tokens.uncachedInputTokens, locale) }} in · ${{ cached: formatTokens(entry.tokens.cachedInputTokens, locale) }} cached · ${{ cacheWrite: formatTokens(entry.tokens.cacheCreationTokens, locale) }} cache write · ${{ output: formatTokens(entry.tokens.outputTokens, locale) }} out`}
-                  </p>
-                </div>
-              );
-            })}
+                    {gt`${{ tokens: formatTokens(entry.totalTokens, locale) }} ${plural(
+                      { n: Math.round(entry.totalTokens) },
+                      { one: "token", other: "tokens" },
+                    )}`}
+                  </dd>
+                </dl>
+                <p
+                  className={cn(
+                    "text-xs text-muted-foreground tabular-nums",
+                    figureClass(providerLoading),
+                  )}
+                >
+                  {gt`${{ input: formatTokens(entry.tokens.uncachedInputTokens, locale) }} in · ${{ cached: formatTokens(entry.tokens.cachedInputTokens, locale) }} cached · ${{ cacheWrite: formatTokens(entry.tokens.cacheCreationTokens, locale) }} cache write · ${{ output: formatTokens(entry.tokens.outputTokens, locale) }} out`}
+                </p>
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">
@@ -910,6 +911,7 @@ function UsageOverview({
           </h2>
           <UsageProviderChart
             providers={activeProviders}
+            customApiProviders={visibleCustomApiProviders}
             loadingProviders={chartLoadingProviders}
             days={days}
             daily={merged.daily}
@@ -928,7 +930,12 @@ function UsageOverview({
         <h2 className="text-sm font-medium text-foreground">
           <T>Totals</T>
         </h2>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
+        <dl
+          className={cn(
+            "grid grid-cols-2 gap-x-6 gap-y-4 py-1",
+            metric === "cost" ? "md:grid-cols-5" : "md:grid-cols-4",
+          )}
+        >
           <Metric
             loading={loadingPartial}
             label={gt`Processed tokens`}
@@ -949,11 +956,13 @@ function UsageOverview({
             label={gt({ context: "output tokens" })`Output`}
             value={formatTokens(merged.outputTokens, locale)}
           />
-          <Metric
-            loading={loadingPartial}
-            label={gt`Cache savings`}
-            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
-          />
+          {metric === "cost" ? (
+            <Metric
+              loading={loadingPartial}
+              label={gt`Cache savings`}
+              value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+            />
+          ) : null}
         </dl>
       </section>
 
@@ -1022,9 +1031,11 @@ function UsageOverview({
                 <th className="w-full py-2 text-left font-normal">
                   <T>Model</T>
                 </th>
-                <th className="py-2 pl-6 font-normal">
-                  <T>Cost</T>
-                </th>
+                {metric === "cost" ? (
+                  <th className="py-2 pl-6 font-normal">
+                    <T>Cost</T>
+                  </th>
+                ) : null}
                 <th className="hidden py-2 pl-6 font-normal sm:table-cell">
                   <T context="column heading, percentage share">Share</T>
                 </th>
@@ -1036,7 +1047,10 @@ function UsageOverview({
             <tbody>
               {breakdownModels.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                  <td
+                    colSpan={metric === "cost" ? 5 : 4}
+                    className="py-6 text-center text-muted-foreground"
+                  >
                     <T>No activity in this window.</T>
                   </td>
                 </tr>
@@ -1085,19 +1099,21 @@ function UsageOverview({
                           </div>
                         ) : null}
                       </td>
-                      <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
-                        {isCustomApiModel ? (
-                          <span className="text-muted-foreground">
-                            <T>Tokens only</T>
-                          </span>
-                        ) : isModelCostUnknown(model) ? (
-                          <span className="text-muted-foreground">
-                            <T>Unpriced</T>
-                          </span>
-                        ) : (
-                          formatUsd(model.costUsd, locale)
-                        )}
-                      </td>
+                      {metric === "cost" ? (
+                        <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
+                          {isCustomApiModel ? (
+                            <span className="text-muted-foreground">
+                              <T>Tokens only</T>
+                            </span>
+                          ) : isModelCostUnknown(model) ? (
+                            <span className="text-muted-foreground">
+                              <T>Unpriced</T>
+                            </span>
+                          ) : (
+                            formatUsd(model.costUsd, locale)
+                          )}
+                        </td>
+                      ) : null}
                       <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
                         {share === null ? "" : formatPercent(share, undefined, locale)}
                       </td>
@@ -1129,9 +1145,21 @@ function UsageOverview({
                       {PROVIDER_PRESENTATION[provider].label}
                     </th>
                   ))}
-                  <th className="py-2 pl-4 text-right font-normal">
-                    <T>Total</T>
-                  </th>
+                  {metric === "tokens"
+                    ? visibleCustomApiProviders.map((entry) => (
+                        <th
+                          key={entry.providerInstanceId}
+                          className="py-2 pl-4 text-right font-normal"
+                        >
+                          {entry.displayName}
+                        </th>
+                      ))
+                    : null}
+                  {metric === "cost" ? (
+                    <th className="py-2 pl-4 text-right font-normal">
+                      <T>Total</T>
+                    </th>
+                  ) : null}
                   <th className="py-2 pr-2 pl-4 text-right font-normal">
                     <T>Tokens</T>
                   </th>
@@ -1141,7 +1169,10 @@ function UsageOverview({
                 {breakdownPeriods.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={activeProviders.length + 3}
+                      colSpan={
+                        activeProviders.length +
+                        (metric === "tokens" ? visibleCustomApiProviders.length + 2 : 3)
+                      }
                       className="py-6 text-center text-muted-foreground"
                     >
                       <T>No activity in this window.</T>
@@ -1172,20 +1203,45 @@ function UsageOverview({
                             figureClass(loadingProviders.has(provider)),
                           )}
                         >
-                          {formatUsd(period.byProvider.get(provider)?.costUsd ?? 0, locale)}
+                          {metric === "tokens"
+                            ? formatTokens(
+                                period.byProvider.get(provider)?.totalTokens ?? 0,
+                                locale,
+                              )
+                            : formatUsd(period.byProvider.get(provider)?.costUsd ?? 0, locale)}
                         </td>
                       ))}
+                      {metric === "tokens"
+                        ? visibleCustomApiProviders.map((entry) => (
+                            <td
+                              key={entry.providerInstanceId}
+                              className={cn(
+                                "py-2 pl-4 text-right text-muted-foreground tabular-nums",
+                                figureClass(loadingProviders.has(entry.provider)),
+                              )}
+                            >
+                              {formatTokens(
+                                period.byCustomApiProvider?.get(entry.providerInstanceId)
+                                  ?.totalTokens ?? 0,
+                                locale,
+                              )}
+                            </td>
+                          ))
+                        : null}
+                      {metric === "cost" ? (
+                        <td
+                          className={cn(
+                            "py-2 pl-4 text-right text-foreground tabular-nums",
+                            figureClass(loadingPartial),
+                          )}
+                        >
+                          {formatUsd(period.costUsd, locale)}
+                        </td>
+                      ) : null}
                       <td
                         className={cn(
-                          "py-2 pl-4 text-right text-foreground tabular-nums",
-                          figureClass(loadingPartial),
-                        )}
-                      >
-                        {formatUsd(period.costUsd, locale)}
-                      </td>
-                      <td
-                        className={cn(
-                          "py-2 pr-2 pl-4 text-right text-muted-foreground tabular-nums",
+                          "py-2 pr-2 pl-4 text-right tabular-nums",
+                          metric === "tokens" ? "text-foreground" : "text-muted-foreground",
                           figureClass(loadingPartial),
                         )}
                       >

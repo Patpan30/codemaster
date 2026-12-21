@@ -4012,6 +4012,13 @@ describe("UsageService", () => {
           assert.strictEqual(mergedShared!.endpointHost, "shared.example.com");
           assert.strictEqual(mergedShared!.tokens.outputTokens, 180);
           assert.strictEqual(mergedShared!.sessions, 1);
+          const sharedSource = summary.sources.find(
+            (source) => source.excludeFromCost !== true && source.fingerprint.provider === "claude",
+          );
+          assert.strictEqual(sharedSource?.distinctSessions, 1);
+          assert.deepStrictEqual(sharedSource?.customApiDistinctSessions, {
+            [sharedCustomApiId]: 1,
+          });
           assert.isDefined(mergedIsolated);
           assert.strictEqual(mergedIsolated!.displayName, "Isolated Gateway");
           assert.strictEqual(mergedIsolated!.endpointHost, "isolated.example.com");

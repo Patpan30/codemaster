@@ -1899,6 +1899,35 @@ export const make = Effect.gen(function* () {
     { readonly summary: UsageSummary; readonly scannedAtMs: number }
   >();
 
+  const customApiInstanceUsesSharedDirectory = (
+    id: string,
+    instance: ServerSettingsValue["providerInstances"][ProviderInstanceId],
+  ): boolean => {
+    const config =
+      typeof instance.config === "object" && instance.config !== null
+        ? (instance.config as Record<string, unknown>)
+        : {};
+    const homePath = typeof config["homePath"] === "string" ? config["homePath"].trim() : "";
+    const shadowHomePath =
+      typeof config["shadowHomePath"] === "string" ? config["shadowHomePath"].trim() : "";
+    const isolationMode =
+      typeof config["isolationMode"] === "string" ? config["isolationMode"] : "";
+    const envVarName = instance.driver === "claudeAgent" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+    const hasEnvHome = (instance.environment ?? []).some((variable) => {
+      const name = hostPlatform === "win32" ? variable.name.toUpperCase() : variable.name;
+      return (
+        name === envVarName &&
+        typeof variable.value === "string" &&
+        variable.value.trim().length > 0
+      );
+    });
+    if (instance.driver === "codex" && shadowHomePath.length > 0) return true;
+    if (homePath.length > 0 || hasEnvHome) return false;
+    if (id === "claudeAgent" || id === "codex") return false;
+    if (instance.driver === "codex" && config["setupMode"] === "managed") return false;
+    return isolationMode === "shared";
+  };
+
   const resolveCustomApiSessionAttributions = Effect.fn(
     "UsageService.resolveCustomApiSessionAttributions",
   )(function* (settings: ServerSettingsValue) {
@@ -1914,7 +1943,8 @@ export const make = Effect.gen(function* () {
     for (const [id, instance] of Object.entries(settings.providerInstances)) {
       if (
         (instance.driver !== "claudeAgent" && instance.driver !== "codex") ||
-        !isCustomApiConfig(instance.config)
+        !isCustomApiConfig(instance.config) ||
+        !customApiInstanceUsesSharedDirectory(id, instance)
       ) {
         continue;
       }
@@ -2598,6 +2628,7 @@ export const make = Effect.gen(function* () {
       // Distinct per source. Buckets carry per-cell session counts, but a
       // session spans days and models, so clients total this figure instead.
       const sessionIds = new Set<string>();
+      const customApiSessionIds = new Map<ProviderInstanceId, Set<string>>();
       let counted = false;
 
       for (const file of filesByDir[index] ?? []) {
@@ -2699,16 +2730,35 @@ export const make = Effect.gen(function* () {
           }
           if (aggregator.add(usageRecord, dir, recordAttribution)) {
             counted = true;
-            if (
-              record.sessionId.length > 0 &&
-              (excludeFromCost === true || recordAttribution?.excludeFromCost !== true)
-            ) {
-              sessionIds.add(record.sessionId);
+            if (record.sessionId.length > 0) {
+              if (
+                excludeFromCost !== true &&
+                recordAttribution?.excludeFromCost === true &&
+                recordAttribution.providerInstanceId !== undefined
+              ) {
+                let ids = customApiSessionIds.get(recordAttribution.providerInstanceId);
+                if (ids === undefined) {
+                  ids = new Set<string>();
+                  customApiSessionIds.set(recordAttribution.providerInstanceId, ids);
+                }
+                ids.add(record.sessionId);
+              } else {
+                sessionIds.add(record.sessionId);
+              }
             }
           }
         }
       }
 
+      const customApiDistinctSessions =
+        customApiSessionIds.size > 0
+          ? Object.fromEntries(
+              [...customApiSessionIds.entries()].map(([instanceKey, ids]) => [
+                instanceKey,
+                ids.size,
+              ]),
+            )
+          : undefined;
       const sourceMessage =
         message ?? (files === null ? "No transcript directory on this environment." : null);
       sources.push({
@@ -2735,6 +2785,7 @@ export const make = Effect.gen(function* () {
         skippedFiles,
         malformedRecords,
         distinctSessions: sessionIds.size,
+        ...(customApiDistinctSessions === undefined ? {} : { customApiDistinctSessions }),
         message:
           malformedRecords > 0
             ? [sourceMessage, formatMalformedUsageWarning(malformedRecords)]
