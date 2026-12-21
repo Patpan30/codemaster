@@ -279,6 +279,24 @@ const NON_SUBSCRIPTION_AUTH_TYPES = new Set([
   "foundry",
 ]);
 
+export function isCustomApiAuth(
+  auth: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
+): boolean {
+  if (!auth) return false;
+  const normalizedType = auth.type?.trim().toLowerCase();
+  return normalizedType === "customendpoint";
+}
+
+/**
+ * Custom API providers never mix with OAuth/subscription accounts in either direction.
+ */
+export function areAuthTypesSwitchCompatible(
+  left: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
+  right: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
+): boolean {
+  return isCustomApiAuth(left) === isCustomApiAuth(right);
+}
+
 function authCompatibilityBucket(auth: ServerProvider["auth"]): string {
   const endpoint = auth.endpoint?.trim().toLowerCase() ?? "";
   const normalizedType = auth.type?.trim().toLowerCase();

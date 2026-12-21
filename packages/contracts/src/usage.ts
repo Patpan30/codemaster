@@ -62,6 +62,12 @@ export const UsageBucket = Schema.Struct({
   provider: UsageProviderKind,
   model: TrimmedNonEmptyString,
   sourcePath: Schema.optional(NonBlankString),
+  /** Set for custom API provider instances so clients group and label them separately. */
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  providerDisplayName: Schema.optionalKey(TrimmedNonEmptyString),
+  customApiEndpointHost: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Custom API buckets report tokens only and never contribute to dollar cost totals. */
+  excludeFromCost: Schema.optionalKey(Schema.Literal(true)),
   totals: UsageTokenTotals,
   costUsd: Schema.Number,
   cacheSavingsUsd: Schema.Number,
@@ -108,6 +114,10 @@ export const UsageSource = Schema.Struct({
   message: Schema.NullOr(TrimmedNonEmptyString),
   /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
   refreshing: Schema.optionalKey(Schema.Literal(true)),
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  providerDisplayName: Schema.optionalKey(TrimmedNonEmptyString),
+  customApiEndpointHost: Schema.optionalKey(TrimmedNonEmptyString),
+  excludeFromCost: Schema.optionalKey(Schema.Literal(true)),
 });
 export type UsageSource = typeof UsageSource.Type;
 

@@ -10,7 +10,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  areAuthTypesSwitchCompatible,
   collectProviderUsageLimits,
+  isCustomApiAuth,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
   collectHttpQuotaSources,
@@ -206,6 +208,24 @@ describe("new thread model fallback", () => {
       "claudeAgent_personal",
       "claudeAgent_isolated",
     ]);
+
+    expect(isCustomApiAuth(openRouterClaude.auth)).toBe(true);
+    expect(isCustomApiAuth(primaryClaude.auth)).toBe(false);
+    expect(areAuthTypesSwitchCompatible(primaryClaude.auth, openRouterClaude.auth)).toBe(false);
+    expect(areAuthTypesSwitchCompatible(openRouterClaude.auth, primaryClaude.auth)).toBe(false);
+    expect(areAuthTypesSwitchCompatible(primaryClaude.auth, sharedPersonalClaude.auth)).toBe(true);
+
+    // Reverse direction: a custom API account never fails over to an OAuth account.
+    expect(
+      resolveHealthySiblingAccounts({
+        providers: [openRouterClaude, primaryClaude, sharedPersonalClaude],
+        currentSelection: {
+          instanceId: openRouterClaude.instanceId,
+          model: "claude-opus-4-6",
+        },
+        now,
+      }),
+    ).toEqual([]);
     expect(siblings[0]?.remainingPercent).toBe(75);
     expect(remainingAccountQuotaPercent(primaryClaude, now)).toBe(0);
 

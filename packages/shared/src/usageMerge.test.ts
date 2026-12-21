@@ -1,4 +1,5 @@
 import {
+  ProviderInstanceId,
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
@@ -362,5 +363,85 @@ describe("mergeUsage", () => {
         expect(merged.duplicateSources).toEqual([`windows: ${windows.homePath}`]);
       }
     });
+  });
+
+  it("attributes custom API buckets to their provider instance and excludes them from cost totals", () => {
+    const customInstanceId = ProviderInstanceId.make("claudeAgent_openrouter");
+    const customBucket = bucket({
+      provider: "claude",
+      model: "qwen/qwen3-coder",
+      sourcePath: "/state/providers/claude/accounts/openrouter/custom-api/projects",
+      providerInstanceId: customInstanceId,
+      providerDisplayName: "OpenRouter",
+      customApiEndpointHost: "openrouter.ai",
+      excludeFromCost: true,
+      costUsd: 0,
+      cacheSavingsUsd: 0,
+      costSource: "unpriced",
+      records: 4,
+      unpricedRecords: 4,
+      unpricedTokens: 1160,
+      sessions: 2,
+    });
+    const oauthBucket = bucket({
+      provider: "claude",
+      model: "claude-sonnet-4-5",
+      sourcePath: "/Users/dev/.claude/projects",
+      costUsd: 12,
+      cacheSavingsUsd: 2,
+      costSource: "modelPriced",
+      records: 2,
+      unpricedRecords: 0,
+      unpricedTokens: 0,
+      sessions: 1,
+    });
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [oauthBucket, customBucket],
+            [
+              {
+                provider: "claude",
+                hostId: "mac",
+                homePath: "/Users/dev/.claude/projects",
+                distinctSessions: 1,
+              },
+              {
+                provider: "claude",
+                hostId: "mac",
+                homePath: "/state/providers/claude/accounts/openrouter/custom-api/projects",
+                distinctSessions: 2,
+              },
+            ],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.costUsd).toBe(12);
+    expect(merged.costQuality.cacheSavingsUsd).toBe(2);
+    expect(merged.costQuality.unpricedShare).toBe(0);
+    expect(merged.totalTokens).toBe(2320);
+    expect(merged.providers).toHaveLength(1);
+    expect(merged.providers[0]?.provider).toBe("claude");
+    expect(merged.providers[0]?.totalTokens).toBe(1160);
+    expect(merged.customApiProviders).toEqual([
+      expect.objectContaining({
+        providerInstanceId: customInstanceId,
+        provider: "claude",
+        displayName: "OpenRouter",
+        endpointHost: "openrouter.ai",
+        totalTokens: 1160,
+        sessions: 2,
+        records: 4,
+      }),
+    ]);
+    const customModel = merged.models.find((m) => m.model === "qwen/qwen3-coder");
+    expect(customModel?.excludeFromCost).toBe(true);
+    expect(customModel?.costUsd).toBe(0);
+    expect(customModel?.providerInstanceId).toBe(customInstanceId);
   });
 });

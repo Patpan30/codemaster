@@ -1,6 +1,7 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  type ProviderInstanceId,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
@@ -25,9 +26,25 @@ export interface ProviderTotals {
   readonly tokenShare: number;
 }
 
+export interface CustomApiProviderTotals {
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly provider: UsageProviderKind;
+  readonly displayName: string;
+  readonly endpointHost: string | null;
+  readonly totalTokens: number;
+  readonly tokens: UsageTokenTotals;
+  readonly records: number;
+  readonly sessions: number;
+  readonly tokenShare: number;
+}
+
 export interface ModelTotals {
   readonly model: string;
   readonly provider: UsageProviderKind;
+  readonly providerInstanceId?: ProviderInstanceId | undefined;
+  readonly providerDisplayName?: string | undefined;
+  readonly customApiEndpointHost?: string | undefined;
+  readonly excludeFromCost?: true | undefined;
   readonly costUsd: number;
   readonly totalTokens: number;
   readonly tokens: UsageTokenTotals;
@@ -40,7 +57,9 @@ export interface ModelTotals {
 
 /** When every record lacks rates, costUsd is unknown and must not be displayed as a dollar figure. */
 export function isModelCostUnknown(model: ModelTotals): boolean {
-  return model.records > 0 && model.unpricedRecords >= model.records;
+  return (
+    model.excludeFromCost === true || (model.records > 0 && model.unpricedRecords >= model.records)
+  );
 }
 
 export function splitOutputTokens({ outputTokens, reasoningTokens }: UsageTokenTotals) {
@@ -102,6 +121,7 @@ export interface MergedUsage {
   readonly records: number;
   readonly sessions: number;
   readonly providers: readonly ProviderTotals[];
+  readonly customApiProviders: readonly CustomApiProviderTotals[];
   readonly models: readonly ModelTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
@@ -159,7 +179,13 @@ function bucketsForSource(summary: UsageSummary, source: UsageSource): readonly 
 }
 
 function bucketKey(bucket: UsageBucket): string {
-  return JSON.stringify([bucket.day, bucket.hourStart ?? null, bucket.provider, bucket.model]);
+  return JSON.stringify([
+    bucket.day,
+    bucket.hourStart ?? null,
+    bucket.provider,
+    bucket.providerInstanceId ?? null,
+    bucket.model,
+  ]);
 }
 
 function claimSources(
@@ -257,10 +283,14 @@ function ownedContribution(
 ): {
   readonly buckets: readonly UsageBucket[];
   readonly sessionsByProvider: ReadonlyMap<UsageProviderKind, number>;
+  readonly sessionsByCustomApiInstance: ReadonlyMap<ProviderInstanceId, number>;
 } {
   const ownedProviders = new Set<UsageProviderKind>();
   const ownedSources = new Set<string>();
-  const sessionsByProvider = new Map<UsageProviderKind, number>();
+  const ownedSourceSessions = new Map<
+    string,
+    { readonly source: UsageSource; readonly sessions: number }
+  >();
   for (const source of environment.summary.sources) {
     if (source.status === "missing") continue;
     const key = sourceKey(source.fingerprint);
@@ -268,25 +298,61 @@ function ownedContribution(
     // mounts, and only the winning reading may count.
     if (ownerScanByFingerprint.get(key)?.source === source) {
       const provider = source.fingerprint.provider;
+      const sourcePathKey = `${provider}\u0000${source.fingerprint.resolvedHomePath}`;
       ownedProviders.add(provider);
-      ownedSources.add(`${provider}\u0000${source.fingerprint.resolvedHomePath}`);
-      // Count distinct sessions per directory; bucket sums overcount sessions spanning days/models.
-      sessionsByProvider.set(
-        provider,
-        (sessionsByProvider.get(provider) ?? 0) +
-          (sessionsByFingerprint.get(key) ?? source.distinctSessions),
+      ownedSources.add(sourcePathKey);
+      ownedSourceSessions.set(sourcePathKey, {
+        source,
+        sessions: sessionsByFingerprint.get(key) ?? source.distinctSessions,
+      });
+    }
+  }
+  const buckets = environment.summary.buckets.filter(
+    (bucket) =>
+      supplementalBuckets.has(bucket) ||
+      (bucket.sourcePath === undefined
+        ? ownedProviders.has(bucket.provider)
+        : ownedSources.has(`${bucket.provider}\u0000${bucket.sourcePath}`)),
+  );
+  const customApiInstanceBySourcePath = new Map<string, ProviderInstanceId | null>();
+  for (const bucket of buckets) {
+    if (bucket.sourcePath === undefined) continue;
+    const sourcePathKey = `${bucket.provider}\u0000${bucket.sourcePath}`;
+    if (bucket.excludeFromCost === true && bucket.providerInstanceId !== undefined) {
+      const existing = customApiInstanceBySourcePath.get(sourcePathKey);
+      if (existing === undefined) {
+        customApiInstanceBySourcePath.set(sourcePathKey, bucket.providerInstanceId);
+      } else if (existing !== bucket.providerInstanceId) {
+        customApiInstanceBySourcePath.set(sourcePathKey, null);
+      }
+    } else {
+      customApiInstanceBySourcePath.set(sourcePathKey, null);
+    }
+  }
+  const sessionsByProvider = new Map<UsageProviderKind, number>();
+  const sessionsByCustomApiInstance = new Map<ProviderInstanceId, number>();
+  for (const [sourcePathKey, { source, sessions }] of ownedSourceSessions) {
+    const fallbackInstanceId = customApiInstanceBySourcePath.get(sourcePathKey);
+    const customInstanceId =
+      source.excludeFromCost === true && source.providerInstanceId !== undefined
+        ? source.providerInstanceId
+        : fallbackInstanceId !== null
+          ? fallbackInstanceId
+          : undefined;
+    if (customInstanceId !== undefined) {
+      sessionsByCustomApiInstance.set(
+        customInstanceId,
+        (sessionsByCustomApiInstance.get(customInstanceId) ?? 0) + sessions,
       );
+    } else {
+      const provider = source.fingerprint.provider;
+      sessionsByProvider.set(provider, (sessionsByProvider.get(provider) ?? 0) + sessions);
     }
   }
   return {
-    buckets: environment.summary.buckets.filter(
-      (bucket) =>
-        supplementalBuckets.has(bucket) ||
-        (bucket.sourcePath === undefined
-          ? ownedProviders.has(bucket.provider)
-          : ownedSources.has(`${bucket.provider}\u0000${bucket.sourcePath}`)),
-    ),
+    buckets,
     sessionsByProvider,
+    sessionsByCustomApiInstance,
   };
 }
 
@@ -315,6 +381,7 @@ const EMPTY_MERGED: MergedUsage = {
   records: 0,
   sessions: 0,
   providers: [],
+  customApiProviders: [],
   models: [],
   daily: [],
   hourly: [],
@@ -375,6 +442,7 @@ export function mergeUsage(
   let outputTokens = 0;
   let reasoningTokens = 0;
   let records = 0;
+  let costEligibleRecords = 0;
   let sessions = 0;
   let cacheSavingsUsd = 0;
   let providerReportedRecords = 0;
@@ -386,10 +454,30 @@ export function mergeUsage(
     UsageProviderKind,
     { costUsd: number; totalTokens: number; records: number; sessions: number }
   >();
+  const customApiProviderAccumulator = new Map<
+    ProviderInstanceId,
+    {
+      providerInstanceId: ProviderInstanceId;
+      provider: UsageProviderKind;
+      displayName: string;
+      endpointHost: string | null;
+      totalTokens: number;
+      tokens: UsageTokenTotals;
+      records: number;
+      sessions: number;
+      bucketSessions: number;
+      hasDedicatedSource: boolean;
+    }
+  >();
   const modelAccumulator = new Map<
     string,
     {
+      model: string;
       provider: UsageProviderKind;
+      providerInstanceId?: ProviderInstanceId | undefined;
+      providerDisplayName?: string | undefined;
+      customApiEndpointHost?: string | undefined;
+      excludeFromCost?: true | undefined;
       costUsd: number;
       totalTokens: number;
       tokens: UsageTokenTotals;
@@ -419,7 +507,7 @@ export function mergeUsage(
   const contributingEnvironments: EnvironmentId[] = [];
 
   for (const environment of current) {
-    const { buckets, sessionsByProvider } = ownedContribution(
+    const { buckets, sessionsByProvider, sessionsByCustomApiInstance } = ownedContribution(
       environment,
       ownerScanByFingerprint,
       supplementalBucketsByEnvironment.get(environment.environmentId) ?? new Set(),
@@ -441,43 +529,132 @@ export function mergeUsage(
       providerAccumulator.set(providerKind, provider);
     }
 
+    for (const [instanceId, instanceSessions] of sessionsByCustomApiInstance) {
+      sessions += instanceSessions;
+      if (instanceSessions === 0) continue;
+      const sourceMeta = environment.summary.sources.find(
+        (source) => source.providerInstanceId === instanceId,
+      );
+      const existing = customApiProviderAccumulator.get(instanceId);
+      if (existing) {
+        existing.sessions += instanceSessions;
+      } else if (sourceMeta) {
+        customApiProviderAccumulator.set(instanceId, {
+          providerInstanceId: instanceId,
+          provider: sourceMeta.fingerprint.provider,
+          displayName: sourceMeta.providerDisplayName ?? instanceId,
+          endpointHost: sourceMeta.customApiEndpointHost ?? null,
+          totalTokens: 0,
+          tokens: {
+            uncachedInputTokens: 0,
+            cachedInputTokens: 0,
+            cacheCreationTokens: 0,
+            outputTokens: 0,
+            reasoningTokens: 0,
+          },
+          records: 0,
+          sessions: instanceSessions,
+          bucketSessions: 0,
+          hasDedicatedSource: true,
+        });
+      }
+    }
+
     for (const bucket of buckets) {
       const tokens = bucketTokens(bucket);
+      const isCustomApi = bucket.excludeFromCost === true;
+      const bucketCostUsd = isCustomApi ? 0 : bucket.costUsd;
 
-      costUsd += bucket.costUsd;
-      cacheSavingsUsd += bucket.cacheSavingsUsd;
       uncachedInputTokens += bucket.totals.uncachedInputTokens;
       cachedInputTokens += bucket.totals.cachedInputTokens;
       cacheCreationTokens += bucket.totals.cacheCreationTokens;
       outputTokens += bucket.totals.outputTokens;
       reasoningTokens += bucket.totals.reasoningTokens;
       records += bucket.records;
-      unpricedRecords += bucket.unpricedRecords;
-      if (bucket.costSource === "providerReported") providerReportedRecords += bucket.records;
-      if (bucket.categoryCostUsd !== undefined) {
-        categoryCost.input += bucket.categoryCostUsd.input;
-        categoryCost.cacheRead += bucket.categoryCostUsd.cacheRead;
-        categoryCost.cacheWrite += bucket.categoryCostUsd.cacheWrite;
-        categoryCost.output += bucket.categoryCostUsd.output;
+
+      if (!isCustomApi) {
+        costUsd += bucket.costUsd;
+        cacheSavingsUsd += bucket.cacheSavingsUsd;
+        costEligibleRecords += bucket.records;
+        unpricedRecords += bucket.unpricedRecords;
+        if (bucket.costSource === "providerReported") providerReportedRecords += bucket.records;
+        if (bucket.categoryCostUsd !== undefined) {
+          categoryCost.input += bucket.categoryCostUsd.input;
+          categoryCost.cacheRead += bucket.categoryCostUsd.cacheRead;
+          categoryCost.cacheWrite += bucket.categoryCostUsd.cacheWrite;
+          categoryCost.output += bucket.categoryCostUsd.output;
+        }
+        speedCost.fast += bucket.fastCostUsd ?? 0;
+        speedCost.ultrafast += bucket.ultrafastCostUsd ?? 0;
+        speedCost.premium += bucket.speedPremiumUsd ?? 0;
+
+        const provider = providerAccumulator.get(bucket.provider) ?? {
+          costUsd: 0,
+          totalTokens: 0,
+          records: 0,
+          sessions: 0,
+        };
+        provider.costUsd += bucket.costUsd;
+        provider.totalTokens += tokens;
+        provider.records += bucket.records;
+        providerAccumulator.set(bucket.provider, provider);
+      } else if (bucket.providerInstanceId !== undefined) {
+        const instanceId = bucket.providerInstanceId;
+        const dedicatedSessions = sessionsByCustomApiInstance.get(instanceId);
+        const customProvider = customApiProviderAccumulator.get(instanceId) ?? {
+          providerInstanceId: instanceId,
+          provider: bucket.provider,
+          displayName: bucket.providerDisplayName ?? instanceId,
+          endpointHost: bucket.customApiEndpointHost ?? null,
+          totalTokens: 0,
+          tokens: {
+            uncachedInputTokens: 0,
+            cachedInputTokens: 0,
+            cacheCreationTokens: 0,
+            outputTokens: 0,
+            reasoningTokens: 0,
+          },
+          records: 0,
+          sessions: dedicatedSessions ?? 0,
+          bucketSessions: 0,
+          hasDedicatedSource: dedicatedSessions !== undefined,
+        };
+        if (bucket.providerDisplayName) customProvider.displayName = bucket.providerDisplayName;
+        if (bucket.customApiEndpointHost)
+          customProvider.endpointHost = bucket.customApiEndpointHost;
+        customProvider.totalTokens += tokens;
+        customProvider.tokens = {
+          uncachedInputTokens:
+            customProvider.tokens.uncachedInputTokens + bucket.totals.uncachedInputTokens,
+          cachedInputTokens:
+            customProvider.tokens.cachedInputTokens + bucket.totals.cachedInputTokens,
+          cacheCreationTokens:
+            customProvider.tokens.cacheCreationTokens + bucket.totals.cacheCreationTokens,
+          outputTokens: customProvider.tokens.outputTokens + bucket.totals.outputTokens,
+          reasoningTokens: customProvider.tokens.reasoningTokens + bucket.totals.reasoningTokens,
+        };
+        customProvider.records += bucket.records;
+        customProvider.bucketSessions += bucket.sessions;
+        customApiProviderAccumulator.set(instanceId, customProvider);
       }
-      speedCost.fast += bucket.fastCostUsd ?? 0;
-      speedCost.ultrafast += bucket.ultrafastCostUsd ?? 0;
-      speedCost.premium += bucket.speedPremiumUsd ?? 0;
 
-      const provider = providerAccumulator.get(bucket.provider) ?? {
-        costUsd: 0,
-        totalTokens: 0,
-        records: 0,
-        sessions: 0,
-      };
-      provider.costUsd += bucket.costUsd;
-      provider.totalTokens += tokens;
-      provider.records += bucket.records;
-      providerAccumulator.set(bucket.provider, provider);
-
-      const modelKey = `${bucket.provider} ${bucket.model}`;
+      const modelKey =
+        isCustomApi && bucket.providerInstanceId !== undefined
+          ? `${bucket.provider}\u0000${bucket.providerInstanceId}\u0000${bucket.model}`
+          : `${bucket.provider}\u0000\u0000${bucket.model}`;
       const model = modelAccumulator.get(modelKey) ?? {
+        model: bucket.model,
         provider: bucket.provider,
+        ...(isCustomApi && bucket.providerInstanceId !== undefined
+          ? { providerInstanceId: bucket.providerInstanceId }
+          : {}),
+        ...(isCustomApi && bucket.providerDisplayName !== undefined
+          ? { providerDisplayName: bucket.providerDisplayName }
+          : {}),
+        ...(isCustomApi && bucket.customApiEndpointHost !== undefined
+          ? { customApiEndpointHost: bucket.customApiEndpointHost }
+          : {}),
+        ...(isCustomApi ? { excludeFromCost: true as const } : {}),
         costUsd: 0,
         totalTokens: 0,
         tokens: {
@@ -491,7 +668,7 @@ export function mergeUsage(
         unpricedRecords: 0,
         unpricedTokens: 0,
       };
-      model.costUsd += bucket.costUsd;
+      model.costUsd += bucketCostUsd;
       model.totalTokens += tokens;
       model.tokens = {
         uncachedInputTokens: model.tokens.uncachedInputTokens + bucket.totals.uncachedInputTokens,
@@ -501,11 +678,16 @@ export function mergeUsage(
         reasoningTokens: model.tokens.reasoningTokens + bucket.totals.reasoningTokens,
       };
       model.records += bucket.records;
-      model.unpricedRecords += bucket.unpricedRecords;
-      if (bucket.unpricedTokens !== undefined) {
-        model.unpricedTokens += bucket.unpricedTokens;
-      } else if (bucket.records > 0) {
-        model.unpricedTokens += (tokens * bucket.unpricedRecords) / bucket.records;
+      if (isCustomApi) {
+        model.unpricedRecords += bucket.records;
+        model.unpricedTokens += tokens;
+      } else {
+        model.unpricedRecords += bucket.unpricedRecords;
+        if (bucket.unpricedTokens !== undefined) {
+          model.unpricedTokens += bucket.unpricedTokens;
+        } else if (bucket.records > 0) {
+          model.unpricedTokens += (tokens * bucket.unpricedRecords) / bucket.records;
+        }
       }
       modelAccumulator.set(modelKey, model);
 
@@ -514,10 +696,10 @@ export function mergeUsage(
         totalTokens: 0,
         byProvider: new Map<UsageProviderKind, { costUsd: number; totalTokens: number }>(),
       };
-      day.costUsd += bucket.costUsd;
+      day.costUsd += bucketCostUsd;
       day.totalTokens += tokens;
       const dayProvider = day.byProvider.get(bucket.provider) ?? { costUsd: 0, totalTokens: 0 };
-      dayProvider.costUsd += bucket.costUsd;
+      dayProvider.costUsd += bucketCostUsd;
       dayProvider.totalTokens += tokens;
       day.byProvider.set(bucket.provider, dayProvider);
       dailyAccumulator.set(bucket.day, day);
@@ -530,13 +712,13 @@ export function mergeUsage(
           totalTokens: 0,
           byProvider: new Map<UsageProviderKind, { costUsd: number; totalTokens: number }>(),
         };
-        hour.costUsd += bucket.costUsd;
+        hour.costUsd += bucketCostUsd;
         hour.totalTokens += tokens;
         const hourProvider = hour.byProvider.get(bucket.provider) ?? {
           costUsd: 0,
           totalTokens: 0,
         };
-        hourProvider.costUsd += bucket.costUsd;
+        hourProvider.costUsd += bucketCostUsd;
         hourProvider.totalTokens += tokens;
         hour.byProvider.set(bucket.provider, hourProvider);
         hourlyAccumulator.set(bucket.hourStart, hour);
@@ -558,17 +740,48 @@ export function mergeUsage(
     }))
     .sort((a, b) => b.costUsd - a.costUsd);
 
-  const models: ModelTotals[] = [...modelAccumulator.entries()]
-    .map(([key, totals]) => ({
-      model: key.slice(key.indexOf(" ") + 1),
+  for (const totals of customApiProviderAccumulator.values()) {
+    if (!totals.hasDedicatedSource && totals.bucketSessions > 0) {
+      totals.sessions += totals.bucketSessions;
+      sessions += totals.bucketSessions;
+    }
+  }
+
+  const customApiProviders: CustomApiProviderTotals[] = [...customApiProviderAccumulator.values()]
+    .map((totals) => ({
+      providerInstanceId: totals.providerInstanceId,
       provider: totals.provider,
+      displayName: totals.displayName,
+      endpointHost: totals.endpointHost,
+      totalTokens: totals.totalTokens,
+      tokens: totals.tokens,
+      records: totals.records,
+      sessions: totals.sessions,
+      tokenShare: totalTokens === 0 ? 0 : totals.totalTokens / totalTokens,
+    }))
+    .sort((a, b) => b.totalTokens - a.totalTokens || a.displayName.localeCompare(b.displayName));
+
+  const models: ModelTotals[] = [...modelAccumulator.values()]
+    .map((totals) => ({
+      model: totals.model,
+      provider: totals.provider,
+      ...(totals.providerInstanceId !== undefined
+        ? { providerInstanceId: totals.providerInstanceId }
+        : {}),
+      ...(totals.providerDisplayName !== undefined
+        ? { providerDisplayName: totals.providerDisplayName }
+        : {}),
+      ...(totals.customApiEndpointHost !== undefined
+        ? { customApiEndpointHost: totals.customApiEndpointHost }
+        : {}),
+      ...(totals.excludeFromCost !== undefined ? { excludeFromCost: totals.excludeFromCost } : {}),
       costUsd: totals.costUsd,
       totalTokens: totals.totalTokens,
       tokens: totals.tokens,
       records: totals.records,
       unpricedRecords: totals.unpricedRecords,
       unpricedTokens: totals.unpricedTokens,
-      costShare: costUsd === 0 ? 0 : totals.costUsd / costUsd,
+      costShare: totals.excludeFromCost === true || costUsd === 0 ? 0 : totals.costUsd / costUsd,
       tokenShare: totalTokens === 0 ? 0 : totals.totalTokens / totalTokens,
     }))
     .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
@@ -597,14 +810,18 @@ export function mergeUsage(
     records,
     sessions,
     providers,
+    customApiProviders,
     models,
     daily,
     hourly,
     costQuality: {
-      providerReportedShare: records === 0 ? 0 : providerReportedRecords / records,
-      unpricedShare: records === 0 ? 0 : unpricedRecords / records,
+      providerReportedShare:
+        costEligibleRecords === 0 ? 0 : providerReportedRecords / costEligibleRecords,
+      unpricedShare: costEligibleRecords === 0 ? 0 : unpricedRecords / costEligibleRecords,
       modelPricedShare:
-        records === 0 ? 0 : (records - providerReportedRecords - unpricedRecords) / records,
+        costEligibleRecords === 0
+          ? 0
+          : (costEligibleRecords - providerReportedRecords - unpricedRecords) / costEligibleRecords,
       cacheSavingsUsd,
     },
     categoryCost: {
