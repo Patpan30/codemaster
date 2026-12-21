@@ -11,8 +11,12 @@ import {
   draftSupportedRuntimeModes,
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import {
+  resolveHealthySiblingAccounts,
+  resolveNewThreadModelSelection,
+} from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
@@ -272,9 +276,11 @@ import { useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
+  resolveCycleAccountTarget,
   resolveProjectDefaultProviderModelSelection,
   shouldShowInstanceBadge,
 } from "../providerInstances";
+import { resolveAppModelSelectionForInstance } from "../modelSelection";
 import {
   useClientSettings,
   useClientSettingsHydrated,
@@ -1021,22 +1027,26 @@ export default function ChatView(props: ChatViewProps) {
       resolveProjectDefaultProviderModelSelection(draftProviders, settings, draftThread.projectId))
     : null;
   const draftFallbackResetDeadlines = (() => {
-    if (!draftThread || !draftResolvedDefaultSelection || !settings.fallbackModelSelection) {
+    if (!draftThread || !draftResolvedDefaultSelection) {
       return EMPTY_DEADLINES;
     }
+    const defaultProvider = draftProviders.find(
+      (entry) => entry.instanceId === draftResolvedDefaultSelection.instanceId,
+    );
     const deadlines: number[] = [];
-    for (const instanceId of [
-      draftResolvedDefaultSelection.instanceId,
-      settings.fallbackModelSelection.instanceId,
-    ]) {
-      const provider = draftProviders.find((entry) => entry.instanceId === instanceId);
-      for (const window of provider?.usageLimits?.windows ?? []) {
+    for (const provider of draftProviders) {
+      const relevant =
+        provider.instanceId === draftResolvedDefaultSelection.instanceId ||
+        provider.instanceId === settings.fallbackModelSelection?.instanceId ||
+        (defaultProvider !== undefined && provider.driver === defaultProvider.driver);
+      if (!relevant) continue;
+      for (const window of provider.usageLimits?.windows ?? []) {
         if ((window.usedPercent ?? 0) < 100 || !window.resetsAt) continue;
         const resetsAtMs = Date.parse(window.resetsAt);
         if (Number.isFinite(resetsAtMs)) deadlines.push(resetsAtMs);
       }
     }
-    return deadlines;
+    return deadlines.length > 0 ? deadlines : EMPTY_DEADLINES;
   })();
   const draftModelNowMs = useNowAfterDeadlines(draftFallbackResetDeadlines);
   const draftModelResolution = draftThread
@@ -3148,6 +3158,33 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const limitFailoverDeadlines = (() => {
+    if (limitRecoveryRun === null || activeThreadShell === null) return EMPTY_DEADLINES;
+    const currentDriver = providerStatuses.find(
+      (entry) => entry.instanceId === activeThreadShell.modelSelection.instanceId,
+    )?.driver;
+    const deadlines: number[] = [];
+    for (const provider of providerStatuses) {
+      if (currentDriver !== undefined && provider.driver !== currentDriver) continue;
+      for (const window of provider.usageLimits?.windows ?? []) {
+        if ((window.usedPercent ?? 0) < 100 || !window.resetsAt) continue;
+        const resetsAtMs = Date.parse(window.resetsAt);
+        if (Number.isFinite(resetsAtMs)) deadlines.push(resetsAtMs);
+      }
+    }
+    return deadlines.length > 0 ? deadlines : EMPTY_DEADLINES;
+  })();
+  const limitFailoverNowMs = useNowAfterDeadlines(limitFailoverDeadlines);
+  const limitFailoverCandidate =
+    limitRecoveryRun !== null && activeThreadShell !== null
+      ? (resolveHealthySiblingAccounts({
+          providers: providerStatuses,
+          currentSelection: activeThreadShell.modelSelection,
+          settings,
+          projectId: activeThreadShell.projectId,
+          now: limitFailoverNowMs,
+        })[0] ?? null)
+      : null;
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
@@ -3160,6 +3197,34 @@ export default function ChatView(props: ChatViewProps) {
           recovery: activeThreadShell.limitRecovery ?? null,
           snoozedUntil: activeThreadShell.snoozedUntil,
           timestampFormat,
+          failoverAccount: limitFailoverCandidate
+            ? {
+                label: resolveProviderInstanceDisplayName(limitFailoverCandidate.provider),
+                remainingPercent: limitFailoverCandidate.remainingPercent,
+                selection: limitFailoverCandidate.selection,
+              }
+            : null,
+          onFailover: async (selection) => {
+            const turnResult = await startThreadTurn({
+              environmentId,
+              input: {
+                threadId: activeThreadShell.id,
+                manualContinuationOfRunId: limitRecoveryRun.runId,
+                message: {
+                  messageId: newMessageId(),
+                  role: "user",
+                  text: "",
+                  attachments: [],
+                },
+                modelSelection: selection,
+                runtimeMode,
+                interactionMode: activeThreadShell.interactionMode ?? DEFAULT_INTERACTION_MODE,
+                dispatchMode: "start",
+              },
+            });
+            if (turnResult._tag === "Failure") throw squashAtomCommandFailure(turnResult);
+            onProviderModelSelectStable(selection.instanceId, selection.model);
+          },
           onChange: async (limitRecovery) => {
             const result = await updateThreadMetadata({
               environmentId,
@@ -3195,6 +3260,18 @@ export default function ChatView(props: ChatViewProps) {
     const fallbackWindow = fallback
       ? `${fallback.provider.instanceId}:${fallback.resetsAt ?? ""}`
       : null;
+    const fallbackProvider = fallbackSelection
+      ? providerStatuses.find((provider) => provider.instanceId === fallbackSelection.instanceId)
+      : undefined;
+    const rawFallbackModelName =
+      fallbackProvider?.models.find((model) => model.slug === fallbackSelection?.model)?.name ??
+      fallbackSelection?.model ??
+      "";
+    const sameDriverSiblingFallback =
+      fallback !== null &&
+      fallbackProvider !== undefined &&
+      fallbackProvider.driver === fallback.provider.driver &&
+      fallbackProvider.instanceId !== fallback.provider.instanceId;
     const fallbackItems: ComposerBannerStackItem[] =
       fallback &&
       fallbackSelection &&
@@ -3203,15 +3280,14 @@ export default function ChatView(props: ChatViewProps) {
         ? [
             modelFallbackBannerItem(
               {
-                fallbackModelName:
-                  providerStatuses
-                    .find((provider) => provider.instanceId === fallbackSelection.instanceId)
-                    ?.models.find((model) => model.slug === fallbackSelection.model)?.name ??
-                  fallbackSelection.model,
-                defaultProviderName: fallback.provider.displayName ?? fallback.provider.driver,
-                defaultModelName:
-                  fallback.provider.models.find((model) => model.slug === defaultSelection.model)
-                    ?.name ?? defaultSelection.model,
+                fallbackModelName: sameDriverSiblingFallback
+                  ? `${resolveProviderInstanceDisplayName(fallbackProvider)} · ${rawFallbackModelName}`
+                  : rawFallbackModelName,
+                defaultProviderName: resolveProviderInstanceDisplayName(fallback.provider),
+                defaultModelName: sameDriverSiblingFallback
+                  ? resolveProviderInstanceDisplayName(fallback.provider)
+                  : (fallback.provider.models.find((model) => model.slug === defaultSelection.model)
+                      ?.name ?? defaultSelection.model),
                 resetsAt: fallback.resetsAt,
                 timestampFormat,
                 onUseDefault: () =>
@@ -3399,6 +3475,38 @@ export default function ChatView(props: ChatViewProps) {
         );
         const next = logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
         if (next) onEnvironmentChangeStable(next.environmentId);
+      },
+      "composer.cycleAccount": ({ event }) => {
+        const lockedContinuationKey =
+          !supportsProviderSwitchingViaHandoff && activeRuntime?.providerInstanceId
+            ? providerInstanceEntries.find(
+                (entry) => entry.instanceId === activeRuntime.providerInstanceId,
+              )?.continuationGroupKey
+            : undefined;
+        const target = resolveCycleAccountTarget({
+          entries: providerInstanceEntries,
+          currentInstanceId: activeProviderInstanceId ?? null,
+          lockedProvider: modelPickerLockedProvider,
+          lockedContinuationGroupKey: lockedContinuationKey,
+          hasMultipleSelections: multipleModelSelections !== null,
+        });
+        if (!target) return false;
+        if (event.repeat) return;
+        const preferredModel =
+          resolveAppModelSelectionForInstance(
+            target.next.instanceId,
+            settings,
+            providerStatuses,
+            activeUsageModel,
+          ) ?? "";
+        if (!preferredModel) return false;
+        const switched = onProviderModelSelectStable(target.next.instanceId, preferredModel);
+        if (switched) {
+          toastManager.add({
+            type: "info",
+            title: gt`Switched to ${{ account: target.next.displayName }}`,
+          });
+        }
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;

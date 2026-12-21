@@ -13,17 +13,17 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 
 ## Multiple accounts and presets
 
-Isolate separate Claude accounts or router presets with distinct `CLAUDE_CONFIG_DIR` directories:
+Open **Settings → Providers**, select Claude, and click **Add account** to sign into a second Claude subscription without setting up folders by hand. Choose a profile sharing mode:
 
-```bash
-mkdir -p ~/.claude_personal
-CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
-```
+- **Share skills, settings & thread history** (default): keeps this account's sign-in credentials separate in a managed directory while linking skills, `CLAUDE.md`, `settings.json`, plugins, and native `projects/` history from your primary Claude config directory so existing threads can continue seamlessly between accounts.
+- **Isolated profile**: creates a clean managed Claude config directory with its own sign-in, settings, skills, and native history.
 
-Add a second Claude instance in **Settings → Providers** (or **Add Claude account** on mobile) pointing **CLAUDE_CONFIG_DIR path** to `~/.claude_personal` (leave empty for the default directory). Always use `CLAUDE_CONFIG_DIR` rather than `HOME` so system keychain paths stay intact.
+Notes:
 
-- Existing threads can only switch between Claude instances sharing the same config directory.
-- Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
+- User-scope MCP servers added with `claude mcp add -s user` are stored inside `.claude.json`, which stays private per account—re-add them or configure them in **Settings → Tools** so every account sees them.
+- Shared profiles read `settings.json` from your primary Claude directory; if that file sets `env.ANTHROPIC_API_KEY`, `env.ANTHROPIC_AUTH_TOKEN`, or `apiKeyHelper`, those overrides apply to shared profiles too. Managed accounts automatically ignore ambient host `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` environment variables unless you set them explicitly on the instance.
+- Removing an account in **Settings → Providers** permanently deletes its managed sign-in folder (and any isolated native history stored there).
+- You can still point **CLAUDE_CONFIG_DIR path** to a custom directory manually (such as `~/.claude_personal`) or use **Environment variables** for API keys and endpoint overrides (not **Launch arguments**).
 - Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
 
 ## Compact long conversations

@@ -99,4 +99,41 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toBe("instance");
       }),
   );
+
+  it.effect(
+    "strips inherited ambient Claude auth variables for managed accounts while keeping explicit instance credentials",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-auth-" });
+        const host = {
+          CLAUDE_CODE_OAUTH_TOKEN: "host-oauth",
+          ANTHROPIC_API_KEY: "host-api-key",
+          ANTHROPIC_AUTH_TOKEN: "host-auth-token",
+          KEEP: "1",
+        };
+
+        expect(
+          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, host, {
+            stripAmbientAuth: true,
+          }),
+        ).toEqual({
+          CLAUDE_CODE_ENTRYPOINT: "t3-code",
+          KEEP: "1",
+        });
+
+        expect(
+          yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: true },
+            [{ name: "ANTHROPIC_AUTH_TOKEN", value: "instance-token", sensitive: true }],
+            host,
+            { stripAmbientAuth: true },
+          ),
+        ).toEqual({
+          CLAUDE_CODE_ENTRYPOINT: "t3-code",
+          ANTHROPIC_AUTH_TOKEN: "instance-token",
+          KEEP: "1",
+        });
+      }),
+  );
 });

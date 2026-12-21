@@ -534,6 +534,14 @@ export interface OrchestratorV2Shape {
     readonly threadId: ThreadId;
     readonly limitRecovery: OrchestrationV2LimitRecoveryUpdate;
   }) => Effect.Effect<void, OrchestratorV2Error>;
+  readonly autoFailoverLimitRecovery: (input: {
+    readonly commandId: CommandId;
+    readonly messageId: MessageId;
+    readonly threadId: ThreadId;
+    readonly sourceRunId: RunId;
+    readonly expectedProviderInstanceId: ProviderInstanceId;
+    readonly modelSelection: ModelSelection;
+  }) => Effect.Effect<boolean, OrchestratorV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, OrchestratorV2Error>;
@@ -1016,7 +1024,8 @@ function mayStartSubagentFollowup(
   return (
     command.createdBy === "user" ||
     command.creationSource === "mcp" ||
-    command.usageLimitContinuationOfRunId !== undefined
+    command.usageLimitContinuationOfRunId !== undefined ||
+    command.manualContinuationOfRunId !== undefined
   );
 }
 
@@ -8846,6 +8855,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         dispatchMode = { type: "queue_after_active" };
       }
+    }
+    if (
+      command.manualContinuationOfRunId !== undefined &&
+      projection.thread.limitRecovery?.runId === command.manualContinuationOfRunId
+    ) {
+      const now = yield* DateTime.now;
+      const clearedEvent = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...projection.thread,
+          limitRecovery: null,
+          updatedAt: now,
+        },
+      });
+      projection = applyToProjection(projection, clearedEvent);
     }
     if (
       command.notification !== undefined &&
@@ -20190,6 +20220,90 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     }),
+    autoFailoverLimitRecovery: Effect.fn("OrchestratorV2.autoFailoverLimitRecovery")(
+      function (input) {
+        const command = {
+          type: "message.dispatch" as const,
+          commandId: input.commandId,
+          messageId: input.messageId,
+          threadId: input.threadId,
+          modelSelection: input.modelSelection,
+          manualContinuationOfRunId: input.sourceRunId,
+          text: "Continue where you left off.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" as const },
+          createdBy: "agent" as const,
+          creationSource: "server" as const,
+        };
+        return messageIntake.withLock(
+          input.threadId,
+          withSubagentParentLock(
+            input.threadId,
+            threadDispatch.withLock(
+              input.threadId,
+              Effect.gen(function* () {
+                const projection = yield* projectionStore
+                  .getThreadProjection(input.threadId)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                    ),
+                  );
+                const now = yield* DateTime.now;
+                const nowMs = DateTime.toEpochMillis(now);
+                const thread = projection.thread;
+                const latest = latestExecutedRun(projection.runs);
+                const failure = latestRootProviderFailure(latest ?? null, projection.turnItems);
+                if (
+                  thread.archivedAt !== null ||
+                  thread.deletedAt !== null ||
+                  thread.settledOverride === "settled" ||
+                  thread.providerInstanceId !== input.expectedProviderInstanceId ||
+                  (thread.snoozedUntil != null &&
+                    DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) ||
+                  (thread.limitRecovery?.runId === input.sourceRunId &&
+                    thread.limitRecovery.autoResume === false) ||
+                  projection.runtimeRequests.some((request) => request.status === "pending") ||
+                  latest?.id !== input.sourceRunId ||
+                  latest.status !== "failed" ||
+                  failure?.class !== "usage_limit" ||
+                  latest.manualContinuationOfRunId !== undefined
+                ) {
+                  return false;
+                }
+                if (
+                  thread.lineage.relationshipToParent === "subagent" &&
+                  thread.lineage.parentThreadId !== null
+                ) {
+                  const parent = yield* projectionStore
+                    .findThread(thread.lineage.parentThreadId)
+                    .pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                      ),
+                    );
+                  if (
+                    parent === null ||
+                    parent.archivedAt !== null ||
+                    parent.deletedAt !== null ||
+                    parent.settledOverride === "settled"
+                  ) {
+                    return false;
+                  }
+                }
+                if (yield* stopReachedRun(command, input.threadId, input.sourceRunId)) {
+                  return false;
+                }
+                yield* dispatchWithReceiptEffect(command);
+                return true;
+              }),
+            ),
+          ),
+        );
+      },
+    ),
     searchThreadStream: (input) =>
       projectionStore
         .searchThreadStream(input)

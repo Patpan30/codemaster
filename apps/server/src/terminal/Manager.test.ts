@@ -2444,6 +2444,75 @@ it.layer(
   );
 
   it.effect(
+    "materializes managed Claude and Codex homes and unsets ambient Claude auth variables for sign-in terminals",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-terminal-state-" });
+        const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-terminal-home-" });
+        const serverSettings = yield* ServerSettings.ServerSettingsService;
+
+        const claudeEnv = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          serverSettings,
+          path,
+          fileSystem: fs,
+          stateDir,
+          rawProviderInstanceId: "claudeAgent_personal",
+          env: {
+            CLAUDE_CODE_OAUTH_TOKEN: "ambient-oauth",
+            ANTHROPIC_API_KEY: "ambient-key",
+            ANTHROPIC_AUTH_TOKEN: "ambient-token",
+          },
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome));
+
+        expect(claudeEnv.env.CLAUDE_CONFIG_DIR).toContain(
+          path.join(stateDir, "providers", "claude", "accounts"),
+        );
+        expect(claudeEnv.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+        expect(claudeEnv.env.ANTHROPIC_API_KEY).toBeUndefined();
+        expect(claudeEnv.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+        expect(claudeEnv.unset).toEqual(
+          expect.arrayContaining([
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+          ]),
+        );
+
+        const codexEnv = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          serverSettings,
+          path,
+          fileSystem: fs,
+          stateDir,
+          rawProviderInstanceId: "codex_personal",
+          env: undefined,
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome));
+
+        expect(codexEnv.env.CODEX_HOME).toContain(
+          path.join(stateDir, "providers", "codex", "accounts"),
+        );
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("claudeAgent_personal")]: {
+                driver: ProviderDriverKind.make("claudeAgent"),
+                config: { isolationMode: "isolated" },
+              },
+              [ProviderInstanceId.make("codex_personal")]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: { isolationMode: "isolated" },
+              },
+            },
+          }),
+        ),
+      ),
+  );
+
+  it.effect(
     "keeps a running terminal when only the order of unset provider variables changes",
     () =>
       Effect.gen(function* () {

@@ -764,6 +764,7 @@ export const make = Effect.gen(function* () {
             instance.environment,
             hostEnvironment,
           ),
+          instanceEnvironment: instance.environment,
           configured: Object.hasOwn(settings.providerInstances, id),
         };
         return instanceConfig;

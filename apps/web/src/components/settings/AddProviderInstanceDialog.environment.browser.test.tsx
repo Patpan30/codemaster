@@ -1,4 +1,10 @@
-import { EnvironmentId, ProviderDriverKind, type AcpRegistrySearchAgent } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  type AcpRegistrySearchAgent,
+  type ManagedPolicySummary,
+} from "@t3tools/contracts";
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -8,6 +14,8 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
+  supportsManagedIsolation: true,
+  managedPolicy: undefined as ManagedPolicySummary | undefined,
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -37,6 +45,30 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
   useEnvironmentSettings: settingsHooks.read as never,
   usePersistEnvironmentProviderInstanceMutation: settingsHooks.useMutation as never,
 }));
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: (() =>
+        Atom.make({
+          environment: {
+            capabilities: {
+              managedAccountIsolation: actions.supportsManagedIsolation,
+            },
+          },
+        })) as never,
+    },
+  };
+});
+vi.mock(import("../../state/managedPolicy"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useManagedPolicy: () => actions.managedPolicy,
+  };
+});
 vi.mock(import("../../state/session"), async (original) => {
   const hasScope = (environmentId: EnvironmentId, scope: string) =>
     environmentId === "remote-device" && scope === "providers:manage" && actions.canManageProviders;
@@ -127,6 +159,8 @@ const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
   actions.canManageProviders = true;
+  actions.supportsManagedIsolation = true;
+  actions.managedPolicy = undefined;
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -151,9 +185,106 @@ describe("AddProviderInstanceDialog environment routing", () => {
         driver: "codex",
         enabled: true,
         displayName: "Codex",
-        config: { setupMode: "existing" },
+        config: { setupMode: "existing", isolationMode: "shared" },
       },
     });
+  });
+
+  it("opens directly on the account identity step for initialDriver and transitions to Claude sign-in", async () => {
+    setup();
+    settingsHooks.read.mockReturnValue({
+      providerInstances: {
+        claudeAgent: { driver: "claudeAgent", enabled: true, accentColor: "#2563eb" },
+      },
+    });
+    await using _screen = await render(
+      <AddProviderInstanceDialog
+        open
+        environmentId={remoteEnvironmentId}
+        environmentLabel="Remote device"
+        initialDriver={ProviderDriverKind.make("claudeAgent")}
+        onOpenChange={actions.onOpenChange}
+      />,
+    );
+    await type("#add-provider-label", "Personal");
+    await click("Continue to sign-in");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_personal",
+      instance: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        displayName: "Personal",
+        accentColor: "#7c3aed",
+        config: { isolationMode: "shared" },
+      },
+    });
+    expect(signInStep()?.textContent).toContain("remote-device/claudeAgent_personal");
+  });
+
+  it("omits isolationMode when managed policy locks it or when connected to an older server", async () => {
+    setup();
+    actions.supportsManagedIsolation = false;
+    await using olderScreen = await render(
+      <AddProviderInstanceDialog
+        open
+        environmentId={remoteEnvironmentId}
+        environmentLabel="Older server"
+        initialDriver={ProviderDriverKind.make("claudeAgent")}
+        onOpenChange={actions.onOpenChange}
+      />,
+    );
+    await type("#add-provider-label", "Legacy");
+    // Older servers step through manual config instead of skipping directly to sign-in.
+    await click("Next");
+    await click("Add instance");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_legacy",
+      instance: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        displayName: "Legacy",
+        accentColor: "#2563eb",
+      },
+    });
+    await olderScreen.unmount();
+
+    setup();
+    actions.managedPolicy = {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: {
+        providers: {
+          lockedInstanceFields: {
+            [ProviderDriverKind.make("claudeAgent")]: ["config.isolationMode"],
+          },
+        },
+      },
+    };
+    await using lockedScreen = await render(
+      <AddProviderInstanceDialog
+        open
+        environmentId={remoteEnvironmentId}
+        environmentLabel="Locked server"
+        initialDriver={ProviderDriverKind.make("claudeAgent")}
+        onOpenChange={actions.onOpenChange}
+      />,
+    );
+    await type("#add-provider-label", "Managed");
+    await click("Next");
+    await click("Add instance");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_managed",
+      instance: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        displayName: "Managed",
+        accentColor: "#2563eb",
+      },
+    });
+    await lockedScreen.unmount();
   });
 
   it("awaits an atomic create before closing and retains prepared ACP metadata", async () => {

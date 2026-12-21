@@ -19,7 +19,9 @@ import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
+  defaultInstanceIdForDriver,
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
@@ -43,6 +45,7 @@ import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { normalizeProviderAccentColor } from "../../providerInstances";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
@@ -51,6 +54,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { serverEnvironment } from "../../state/server";
 import { disallowedProviderMessage, isManagedDriverAllowed } from "@t3tools/contracts";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type {
@@ -776,6 +780,7 @@ interface ProviderInstanceCardProps {
   readonly onUpdate: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
   readonly onDelete?: (() => void) | undefined;
   readonly headerAction?: ReactNode | undefined;
+  readonly credentialWarning?: string | null | undefined;
   readonly setup?: ReactNode;
   readonly runtime?: ReactNode;
   readonly hiddenModels: ReadonlyArray<string>;
@@ -850,6 +855,7 @@ export function ProviderInstanceCard({
   onUpdate,
   onDelete,
   headerAction,
+  credentialWarning,
   setup,
   runtime,
   hiddenModels,
@@ -870,6 +876,10 @@ export function ProviderInstanceCard({
 }: ProviderInstanceCardProps) {
   const gt = useGT();
   const m = useMessages();
+  const supportsManagedIsolation = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId ?? null),
+    (config) => config?.environment.capabilities.managedAccountIsolation === true,
+  );
   const enabled = projectOverride?.effectiveEnabled ?? resolveProviderInstanceEnabled(instance);
   const effectiveProvider = liveProvider && { ...liveProvider, enabled };
   const compatibility = enabled ? liveProvider?.compatibilityAdvisory : undefined;
@@ -1087,7 +1097,7 @@ export function ProviderInstanceCard({
   );
 
   const titleTailNode = headerAction ? (
-    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">{headerAction}</span>
+    <span className="inline-flex shrink-0 items-center gap-1.5">{headerAction}</span>
   ) : null;
 
   const versionCodeNode = versionLabel ? (
@@ -1406,6 +1416,10 @@ export function ProviderInstanceCard({
     </>
   );
 
+  const isDefaultInstance = instanceId === defaultInstanceIdForDriver(instance.driver);
+  const hiddenRuntimeKeys =
+    isDefaultInstance || !supportsManagedIsolation ? new Set(["isolationMode"]) : undefined;
+
   const runtimeFields = driverOption ? (
     <ProviderSettingsForm
       definition={driverOption}
@@ -1414,6 +1428,7 @@ export function ProviderInstanceCard({
       variant="settings"
       onChange={updateConfig}
       managed={instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }}
+      hiddenKeys={hiddenRuntimeKeys}
       environmentId={environmentId}
     />
   ) : (
@@ -1438,6 +1453,14 @@ export function ProviderInstanceCard({
   return (
     <>
       <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
+        {credentialWarning ? (
+          <div className="px-3 py-2.5 sm:px-4">
+            <Alert variant="warning" role="alert">
+              <AlertTriangleIcon aria-hidden />
+              <AlertDescription>{credentialWarning}</AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
         <SettingsRow title={gt`Status`} status={statusContent} />
         <SettingsRow
           title={gt`Display name`}

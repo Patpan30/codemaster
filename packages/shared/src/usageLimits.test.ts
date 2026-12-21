@@ -20,6 +20,8 @@ import {
   exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
+  remainingAccountQuotaPercent,
+  resolveHealthySiblingAccounts,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
@@ -105,6 +107,184 @@ describe("new thread model fallback", () => {
         providers: [limited, { ...available, ...overrides }],
       }).selection,
     ).toEqual(selection);
+  });
+
+  it("ranks compatible healthy sibling accounts, respects explicit fallback and manual default, and excludes gateways or incompatible models", () => {
+    const primaryClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: { status: "authenticated", email: "work@example.com", workspaceId: "org-work" },
+      continuation: { groupKey: "claude:home:/Users/me/.claude" },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 100 }],
+      },
+    });
+    const duplicateLoginClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_dup"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: { status: "authenticated", email: "work@example.com", workspaceId: "org-work" },
+      continuation: { groupKey: "claude:home:/Users/me/.claude" },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 10 }],
+      },
+    });
+    const openRouterClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_openrouter"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: {
+        status: "authenticated",
+        type: "customEndpoint",
+        endpoint: "https://openrouter.ai",
+      },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 1 }],
+      },
+    });
+    const apiKeyClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_apikey"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: { status: "authenticated", type: "apiKey" },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 1 }],
+      },
+    });
+    const incompatibleModelClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_sonnet_only"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: { status: "authenticated", email: "sonnet@example.com", workspaceId: "org-sonnet" },
+      models: [{ slug: "claude-sonnet-4-5", name: "Sonnet", isCustom: false, capabilities: null }],
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 1 }],
+      },
+    });
+    const isolatedPersonalClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_isolated"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: { status: "authenticated", email: "alt@example.com", workspaceId: "org-alt" },
+      continuation: { groupKey: "claude:home:/Users/me/.claude-isolated" },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 5 }],
+      },
+    });
+    const sharedPersonalClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_personal"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: { status: "authenticated", email: "personal@example.com", workspaceId: "org-personal" },
+      continuation: { groupKey: "claude:home:/Users/me/.claude" },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 25 }],
+      },
+    });
+
+    const siblings = resolveHealthySiblingAccounts({
+      providers: [
+        primaryClaude,
+        duplicateLoginClaude,
+        openRouterClaude,
+        apiKeyClaude,
+        incompatibleModelClaude,
+        isolatedPersonalClaude,
+        sharedPersonalClaude,
+        limited,
+      ],
+      currentSelection: {
+        instanceId: primaryClaude.instanceId,
+        model: "claude-opus-4-6",
+        options: [{ id: "effort", value: "high" }],
+      },
+      now,
+    });
+
+    expect(siblings.map((entry) => entry.provider.instanceId)).toEqual([
+      "claudeAgent_personal",
+      "claudeAgent_isolated",
+    ]);
+    expect(siblings[0]?.remainingPercent).toBe(75);
+    expect(remainingAccountQuotaPercent(primaryClaude, now)).toBe(0);
+
+    // Default mode is manual: does not switch to a sibling without opt-in.
+    const defaultManual = resolveNewThreadModelSelection({
+      defaultSelection: { instanceId: primaryClaude.instanceId, model: "claude-opus-4-6" },
+      fallbackSelection: null,
+      providers: [primaryClaude, sharedPersonalClaude],
+      now,
+    });
+    expect(defaultManual.selection).toEqual({
+      instanceId: primaryClaude.instanceId,
+      model: "claude-opus-4-6",
+    });
+
+    // Opt-in new_threads mode switches to the healthiest compatible sibling when no explicit fallback wins.
+    const optedInSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      accountFailoverMode: "new_threads" as const,
+      providerInstances: {
+        [sharedPersonalClaude.instanceId]: {
+          driver: sharedPersonalClaude.driver,
+          enabled: true,
+        },
+      },
+    };
+    const optedIn = resolveNewThreadModelSelection({
+      defaultSelection: { instanceId: primaryClaude.instanceId, model: "claude-opus-4-6" },
+      fallbackSelection: null,
+      providers: [primaryClaude, duplicateLoginClaude, sharedPersonalClaude],
+      settings: optedInSettings,
+      now,
+    });
+    expect(optedIn.selection).toEqual({
+      instanceId: sharedPersonalClaude.instanceId,
+      model: "claude-opus-4-6",
+    });
+
+    // Explicit healthy fallbackSelection still takes priority over sibling auto-switching.
+    const explicitFallbackWins = resolveNewThreadModelSelection({
+      defaultSelection: { instanceId: primaryClaude.instanceId, model: "claude-opus-4-6" },
+      fallbackSelection: selection,
+      providers: [primaryClaude, sharedPersonalClaude, provider({})],
+      settings: optedInSettings,
+      now,
+    });
+    expect(explicitFallbackWins.selection).toEqual(selection);
+  });
+
+  it("scores remainingAccountQuotaPercent per model pool on Antigravity and Grok Build", () => {
+    const antigravity = provider({
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [
+          { ...window, id: "gemini-5h", usedPercent: 20 },
+          { ...window, id: "3p-5h", usedPercent: 100 },
+        ],
+      },
+    });
+    expect(remainingAccountQuotaPercent(antigravity, now, "gemini-3-pro")).toBe(80);
+    expect(remainingAccountQuotaPercent(antigravity, now, "claude-opus-4-6")).toBe(0);
+    expect(remainingAccountQuotaPercent(antigravity, now, null)).toBe(80);
+
+    const cursor = provider({
+      instanceId: ProviderInstanceId.make("cursor"),
+      driver: ProviderDriverKind.make("cursor"),
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [
+          { ...window, id: "apiPercentUsed", usedPercent: 100 },
+          { ...window, id: "autoPercentUsed", usedPercent: 30 },
+        ],
+      },
+    });
+    expect(remainingAccountQuotaPercent(cursor, now, "claude-opus-4-6")).toBe(0);
+    expect(remainingAccountQuotaPercent(cursor, now, "auto")).toBe(70);
+    expect(remainingAccountQuotaPercent(cursor, now, null)).toBe(70);
   });
   const monthlySpend = {
     id: "monthly_spend",

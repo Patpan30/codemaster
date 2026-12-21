@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
+import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
@@ -16,6 +17,8 @@ import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import {
   type AcpRegistrySearchAgent,
   AuthProvidersManageScope,
+  PROVIDER_ACCOUNT_ISOLATION_MODES,
+  type ProviderAccountIsolationMode,
   ProviderInstanceId,
   ProviderDriverKind,
   type EnvironmentId,
@@ -32,6 +35,7 @@ import {
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -39,6 +43,7 @@ import { Badge } from "../ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { RadioGroup } from "../ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { providerClients } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -50,8 +55,12 @@ import {
   ADD_PROVIDER_WIZARD_STEPS,
   ACP_REGISTRY_WIZARD_STEPS,
   LOCAL_ACP_WIZARD_STEPS,
+  buildInitialProviderInstanceConfig,
+  pickUnusedProviderAccentColor,
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
+  supportsDirectWizardSignIn,
+  supportsManagedAccountIsolation,
   updateProviderIdentityDraft,
   type ProviderIdentityDraft,
   type WizardNavigation,
@@ -61,7 +70,6 @@ import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearch
 import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
-import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 
@@ -150,6 +158,8 @@ interface AddProviderInstanceDialogProps {
   readonly environmentLabel: string;
   readonly onOpenChange: (open: boolean) => void;
   readonly onCreated?: (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => void;
+  /** Pre-selects a driver and opens directly on the account identity step. */
+  readonly initialDriver?: ProviderDriverKind | undefined;
   /** Opens with "Show more" expanded, so the ACP Registry search is in view. */
   readonly showMoreProviders?: boolean;
   /** False leaves out the link to connect a ChatGPT account, as the Welcome page does. */
@@ -162,6 +172,7 @@ export function AddProviderInstanceDialog({
   environmentLabel,
   onOpenChange,
   onCreated,
+  initialDriver,
   showMoreProviders: initialShowMoreProviders = false,
   offerChatGptAccount = true,
 }: AddProviderInstanceDialogProps) {
@@ -171,8 +182,11 @@ export function AddProviderInstanceDialog({
   const secretSources = useSecretSources(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const supportsManagedIsolation = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.managedAccountIsolation === true,
+  );
 
-  const [wizardStep, setWizardStep] = useState(0);
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
@@ -183,13 +197,31 @@ export function AddProviderInstanceDialog({
     isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const initialAllowedDriver =
+    initialDriver !== undefined && isManagedDriverAllowed(managedPolicy, initialDriver)
+      ? initialDriver
+      : undefined;
+  const [wizardStep, setWizardStep] = useState(() => (initialAllowedDriver !== undefined ? 1 : 0));
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
+      initialAllowedDriver ??
       (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
       (acpRegistryAllowed ? ACP_REGISTRY_DRIVER_KIND : DEFAULT_DRIVER_KIND),
   );
   const [identityByDriver, setIdentityByDriver] = useState<Record<string, ProviderIdentityDraft>>(
-    {},
+    () =>
+      initialAllowedDriver === undefined
+        ? {}
+        : {
+            [initialAllowedDriver]: {
+              label: "",
+              accentColor: pickUnusedProviderAccentColor(
+                settings.providerInstances ?? {},
+                initialAllowedDriver,
+              ),
+              instanceIdOverride: null,
+            },
+          },
   );
   const [selectedAcp, setSelectedAcp] = useState<AcpRegistrySearchAgent | null>(null);
   const [localEnvironment, setLocalEnvironment] = useState<
@@ -382,6 +414,13 @@ export function AddProviderInstanceDialog({
 
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
   const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
+  const isolationLocked = Boolean(driverLocks?.configKeys.has("isolationMode"));
+  const canUseManagedIsolation =
+    supportsManagedAccountIsolation(driver) && supportsManagedIsolation && !isolationLocked;
+  const canDirectSignInWithoutConfig =
+    supportsDirectWizardSignIn(driver) &&
+    (!supportsManagedAccountIsolation(driver) || canUseManagedIsolation);
+  const hiddenSettingsKeys = supportsManagedIsolation ? undefined : new Set(["isolationMode"]);
 
   // `signIn` moves on to the new instance's sign-in instead of closing, as Sign in to Codex does.
   const handleSave = async ({ signIn = false } = {}) => {
@@ -390,17 +429,23 @@ export function AddProviderInstanceDialog({
     setHasAttemptedSubmit(true);
     if (instanceIdError !== null || (isAcpRegistry && acpSelectionError !== null)) return;
 
-    const config =
-      driver === "codex"
-        ? { ...configByDriver[driver], setupMode: "existing" }
-        : (configByDriver[driver] ?? {});
+    const config = buildInitialProviderInstanceConfig(driver, configByDriver[driver], {
+      supportsManagedIsolation,
+      isolationLocked,
+    });
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
+    const resolvedLabel =
+      label.trim().length > 0
+        ? label.trim()
+        : initialAllowedDriver !== undefined
+          ? `${driverOption.label} (${instanceId})`
+          : "";
 
     const nextInstance: ProviderInstanceConfig = {
       driver,
       enabled: true,
-      ...(label.trim().length > 0 ? { displayName: label.trim() } : {}),
+      ...(resolvedLabel.length > 0 ? { displayName: resolvedLabel } : {}),
       ...(normalizedAccentColor ? { accentColor: normalizedAccentColor } : {}),
       ...(hasConfig ? { config } : {}),
       ...(isLocalAcp && localEnvironment.length > 0 ? { environment: localEnvironment } : {}),
@@ -461,7 +506,11 @@ export function AddProviderInstanceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup size="wide">
         <WizardHeader
-          title={gt`Add provider`}
+          title={
+            initialAllowedDriver !== undefined
+              ? gt`Add ${{ provider: driverOption.label }} account`
+              : gt`Add provider`
+          }
           description={
             <T>
               Add an account or configure a provider on <Var>{environmentLabel}</Var>.
@@ -511,7 +560,6 @@ export function AddProviderInstanceDialog({
                   onValueChange={selectDriver}
                   aria-labelledby="add-instance-driver-label"
                 />
-                <MultipleAccountsNote environmentId={environmentId} driver={driver} />
                 {offerChatGptAccount &&
                 driver === "codex" &&
                 !driverLocks?.configKeys.has("setupMode") ? (
@@ -746,6 +794,48 @@ export function AddProviderInstanceDialog({
                     />
                   }
                 />
+                {canUseManagedIsolation ? (
+                  <SettingsRow
+                    title={gt`Profile sharing`}
+                    description={gt`Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.`}
+                    control={
+                      <Select
+                        value={
+                          configDraft.isolationMode === "isolated"
+                            ? ("isolated" satisfies ProviderAccountIsolationMode)
+                            : ("shared" satisfies ProviderAccountIsolationMode)
+                        }
+                        onValueChange={(value) => {
+                          if (value === null) return;
+                          setConfigDraft({ ...configDraft, isolationMode: value });
+                        }}
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={gt`Profile sharing`}
+                          className="w-full @min-[32rem]/settings-row:w-56"
+                        >
+                          <SelectValue>
+                            {configDraft.isolationMode === "isolated"
+                              ? gt`Isolated profile`
+                              : gt`Share skills & history`}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup align="end">
+                          {PROVIDER_ACCOUNT_ISOLATION_MODES.filter(
+                            (mode) => mode.value !== "none",
+                          ).map((mode) => (
+                            <SelectItem key={mode.value} value={mode.value}>
+                              {mode.value === "isolated"
+                                ? gt`Isolated profile`
+                                : gt`Share skills & history`}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    }
+                  />
+                ) : null}
               </SettingsGroup>
 
               {!isAcpRegistry && driverSettingsFields.length > 0 ? (
@@ -759,6 +849,7 @@ export function AddProviderInstanceDialog({
                     managed={
                       driverLocks && { keys: driverLocks.configKeys, reason: driverLocks.reason }
                     }
+                    hiddenKeys={hiddenSettingsKeys}
                     environmentId={environmentId}
                   />
                 </SettingsGroup>
@@ -786,7 +877,9 @@ export function AddProviderInstanceDialog({
               >
                 {wizardStep === 0 ? gt`Cancel` : gt`Back`}
               </Button>
-              {wizardStep === 0 && driver === "codex" ? (
+              {wizardStep === 0 &&
+              (driver === "codex" || driver === "claudeAgent") &&
+              canDirectSignInWithoutConfig ? (
                 <>
                   <Button variant="outline" size="sm" onClick={() => navigateToStep(1)}>
                     <T>Configure manually</T>
@@ -796,7 +889,26 @@ export function AddProviderInstanceDialog({
                     disabled={isSaving || !canManageProviders || instanceIdError !== null}
                     onClick={() => void handleSave({ signIn: true })}
                   >
-                    {isSaving ? gt`Adding...` : gt`Sign in to Codex`}
+                    {isSaving
+                      ? gt`Adding...`
+                      : driver === "codex"
+                        ? gt`Sign in to Codex`
+                        : gt`Sign in to Claude`}
+                  </Button>
+                </>
+              ) : wizardStep === 1 &&
+                initialAllowedDriver !== undefined &&
+                canDirectSignInWithoutConfig ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => navigateToStep(2)}>
+                    <T>Configure manually</T>
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={isSaving || !canManageProviders || instanceIdError !== null}
+                    onClick={() => void handleSave({ signIn: true })}
+                  >
+                    {isSaving ? gt`Adding...` : gt`Continue to sign-in`}
                   </Button>
                 </>
               ) : wizardStep < (isAcpRegistry ? 1 : 2) ? (
@@ -808,17 +920,34 @@ export function AddProviderInstanceDialog({
                   <T>Next</T>
                 </Button>
               ) : (
-                <Button
-                  size="sm"
-                  disabled={isSaving || !canManageProviders}
-                  onClick={() => void handleSave()}
-                >
-                  {isSaving
-                    ? gt`Adding...`
-                    : isAcpRegistry && !isLocalAcp
-                      ? gt`Continue to sign-in`
-                      : gt`Add instance`}
-                </Button>
+                <>
+                  {!isAcpRegistry && supportsDirectWizardSignIn(driver) ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isSaving || !canManageProviders}
+                      onClick={() => void handleSave()}
+                    >
+                      {isSaving ? gt`Adding...` : gt`Add instance`}
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    disabled={isSaving || !canManageProviders}
+                    onClick={() =>
+                      void handleSave({
+                        signIn: !isAcpRegistry && supportsDirectWizardSignIn(driver),
+                      })
+                    }
+                  >
+                    {isSaving
+                      ? gt`Adding...`
+                      : (isAcpRegistry && !isLocalAcp) ||
+                          (!isAcpRegistry && supportsDirectWizardSignIn(driver))
+                        ? gt`Continue to sign-in`
+                        : gt`Add instance`}
+                  </Button>
+                </>
               )}
             </WizardFooter>
           </>

@@ -15,7 +15,12 @@ If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_
 
 ## Use multiple accounts
 
-Configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
+Open **Settings → Providers**, select Codex, and click **Add account** to sign into additional Codex CLI subscriptions without creating folders by hand. Choose a profile sharing mode:
+
+- **Share skills, settings & thread history** (default): creates a managed shadow home with its own file-based `auth.json` (forcing file credential storage so an inherited OS keyring setting cannot collide) while sharing sessions, skills, plugins, and config from your primary `CODEX_HOME`.
+- **Isolated profile**: creates a clean managed `CODEX_HOME` with its own sign-in and native session history.
+
+You can also configure custom directories manually with **CODEX_HOME path** and **Shadow home path**:
 
 ```bash
 mkdir -p ~/.codex_personal
@@ -29,11 +34,9 @@ CODEX_HOME=~/.codex_personal codex login
 
 ![Settings → Providers with a Codex instance selected; its CODEX_HOME path and Shadow home path fields are highlighted](./images/provider-instance-card.webp)
 
-- Both instances must share the same **CODEX_HOME path**. Keep the shadow directory fresh—don't copy your full Codex home into it.
-- The shadow account needs file-based credential storage (`auth.json`); see [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage).
-- Use a separate **CODEX_HOME path** (no shadow home) if you want completely isolated sessions.
-
-To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
+- Keep manual shadow directories fresh—don't copy your full Codex home into them, and use file-based credential storage (`auth.json`; see [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage)).
+- Removing a managed account in **Settings → Providers** permanently deletes its managed sign-in folder (and any isolated native history stored there).
+- To switch accounts mid-thread, pick another Codex account from the model picker, use **Switch provider account** in the command palette, or opt into automatic failover under **Settings → Providers → Advanced → Account limit failover** (off / **Manual only** by default).
 
 ## Connect a ChatGPT account
 

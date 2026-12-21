@@ -1,4 +1,77 @@
 import { msg } from "gt-react";
+import { normalizeProviderAccentColor } from "../../providerInstances";
+
+const ACCOUNT_ACCENT_SWATCHES = [
+  "#2563eb",
+  "#7c3aed",
+  "#059669",
+  "#d97706",
+  "#e11d48",
+  "#0891b2",
+  "#4f46e5",
+  "#c026d3",
+] as const;
+
+export function pickUnusedProviderAccentColor(
+  instances: Readonly<
+    Record<
+      string,
+      { readonly driver?: string | undefined; readonly accentColor?: string | undefined }
+    >
+  >,
+  driver: string,
+): string {
+  const used = new Set<string>();
+  for (const instance of Object.values(instances)) {
+    if (instance.driver !== driver) continue;
+    const normalized = normalizeProviderAccentColor(instance.accentColor);
+    if (normalized) used.add(normalized);
+  }
+  for (const swatch of ACCOUNT_ACCENT_SWATCHES) {
+    if (!used.has(swatch)) return swatch;
+  }
+  return ACCOUNT_ACCENT_SWATCHES[used.size % ACCOUNT_ACCENT_SWATCHES.length]!;
+}
+
+export function supportsDirectWizardSignIn(driver: string): boolean {
+  return (
+    driver === "codex" ||
+    driver === "claudeAgent" ||
+    driver === "antigravity" ||
+    driver === "cursor"
+  );
+}
+
+export function supportsManagedAccountIsolation(driver: string): boolean {
+  return driver === "codex" || driver === "claudeAgent";
+}
+
+export function buildInitialProviderInstanceConfig(
+  driver: string,
+  configDraft: Readonly<Record<string, unknown>> | undefined,
+  options?: {
+    readonly supportsManagedIsolation?: boolean | undefined;
+    readonly isolationLocked?: boolean | undefined;
+  },
+): Record<string, unknown> {
+  const draft = { ...configDraft };
+  if (driver === "codex") {
+    draft.setupMode = "existing";
+  }
+  if (supportsManagedAccountIsolation(driver)) {
+    if (options?.isolationLocked === true || options?.supportsManagedIsolation === false) {
+      delete draft.isolationMode;
+      return draft;
+    }
+    const homePath = typeof draft.homePath === "string" ? draft.homePath.trim() : "";
+    const shadowHomePath =
+      typeof draft.shadowHomePath === "string" ? draft.shadowHomePath.trim() : "";
+    if (homePath.length === 0 && shadowHomePath.length === 0 && draft.isolationMode === undefined) {
+      draft.isolationMode = "shared";
+    }
+  }
+  return draft;
+}
 
 export type WizardNavigation =
   | { readonly kind: "navigate"; readonly step: number }

@@ -9,6 +9,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -27,6 +28,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -448,3 +450,391 @@ describe("limitRecoveryCommand arming", () => {
       }),
   );
 });
+
+it.effect(
+  "auto_continue switches a usage-limited thread to a healthy sibling account once and stops after one hop",
+  () =>
+    Effect.gen(function* () {
+      const startMs = Date.parse("2026-08-01T10:00:00.000Z");
+      yield* TestClock.setTime(startMs);
+      const startAt = DateTime.makeUnsafe(startMs);
+      const resetIso = DateTime.formatIso(DateTime.makeUnsafe(startMs + 3_600_000));
+      const workId = ProviderInstanceId.make("claudeAgent");
+      const personalId = ProviderInstanceId.make("claudeAgent_personal");
+      const thirdId = ProviderInstanceId.make("claudeAgent_third");
+      const claudeDriver = ProviderDriverKind.make("claudeAgent");
+      const settings = {
+        accountFailoverMode: "auto_continue" as const,
+        autoResumeLimitedThreads: false,
+        snoozeLimitedThreads: false,
+        providerInstances: {
+          [personalId]: { driver: claudeDriver, enabled: true },
+          [thirdId]: { driver: claudeDriver, enabled: true },
+        },
+      };
+      const stubAdapter = (
+        instanceId: ProviderInstanceId,
+      ): ProviderAdapter.ProviderAdapter["Service"] =>
+        ({
+          instanceId,
+          driver: claudeDriver,
+          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ kind: "preserve_session" } as never),
+        }) as unknown as ProviderAdapter.ProviderAdapter["Service"];
+      const makeSnapshot = (
+        instanceId: ProviderInstanceId,
+        email: string,
+        usedPercent: number,
+      ) => ({
+        instanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready" as const,
+        auth: { status: "authenticated" as const, email, workspaceId: `ws-${instanceId}` },
+        checkedAt: DateTime.formatIso(startAt),
+        models: [],
+        slashCommands: [],
+        skills: [],
+        usageLimits: {
+          checkedAt: DateTime.formatIso(startAt),
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session" as const,
+              label: "Session",
+              usedPercent,
+              resetsAt: resetIso,
+            },
+          ],
+        },
+      });
+      let snapshots = [
+        makeSnapshot(workId, "work@example.com", 100),
+        makeSnapshot(personalId, "personal@example.com", 20),
+      ];
+      const providerRegistryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+        getProviders: Effect.suspend(() => Effect.succeed(snapshots)),
+        streamChanges: Stream.empty,
+      } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
+
+      const databaseLayer = SqlitePersistence.layerMemory;
+      const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+        { name: "usage-limit-failover-worker" },
+        ProviderAdapterRegistry.layerFromAdapters([
+          stubAdapter(workId),
+          stubAdapter(personalId),
+          stubAdapter(thirdId),
+        ]),
+        { databaseLayer, runEffectWorker: false, settings },
+      );
+      const workerDeps = Layer.mergeAll(
+        baseRuntime,
+        Scheduler.layer,
+        ServerSettings.layerTest(settings),
+        providerRegistryLayer,
+      );
+
+      const threadId = ThreadId.make("thread:auto-failover");
+      const firstRunId = RunId.make("run:auto-failover-1");
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const thread = makeThread(threadId, startAt, {
+          providerInstanceId: workId,
+          modelSelection: { instanceId: workId, model: "claude-opus-4-6" },
+        });
+        const firstRun = makeRun(threadId, firstRunId, startAt, {
+          providerInstanceId: workId,
+          modelSelection: { instanceId: workId, model: "claude-opus-4-6" },
+          status: "failed",
+          completedAt: startAt,
+        });
+        yield* sink.write({
+          events: [
+            threadCreatedEvent("event:failover:thread", thread, startAt),
+            runEvent("event:failover:run1", "run.created", firstRun, startAt),
+            turnItemUpdatedEvent(
+              "event:failover:error1",
+              {
+                id: TurnItemId.make("item:failover:error1"),
+                threadId,
+                runId: firstRunId,
+                nodeId: firstRun.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "failed",
+                title: null,
+                startedAt: startAt,
+                completedAt: startAt,
+                updatedAt: startAt,
+                type: "error",
+                failure: {
+                  class: "usage_limit",
+                  message: "Usage limit reached",
+                  code: null,
+                  retryable: null,
+                  resetAt: resetIso,
+                },
+              },
+              startAt,
+            ),
+          ],
+        });
+
+        yield* Layer.build(UsageLimitRecoveryWorker.layer);
+        yield* TestClock.adjust("5 seconds");
+
+        const switched = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(switched.thread.modelSelection.instanceId, personalId);
+        assert.equal(switched.runs.length, 2);
+        const secondRun = switched.runs[1]!;
+        assert.isTrue(
+          String(secondRun.userMessageId).startsWith(
+            UsageLimitRecoveryWorker.LIMIT_FAILOVER_MESSAGE_PREFIX,
+          ),
+        );
+
+        // Even if the second account immediately hits a usage limit and a third account has room,
+        // the 1-hop bound refuses another automatic failover until the user sends a new message.
+        snapshots = [
+          makeSnapshot(workId, "work@example.com", 100),
+          makeSnapshot(personalId, "personal@example.com", 100),
+          makeSnapshot(thirdId, "third@example.com", 10),
+        ];
+        const secondFailedAt = DateTime.makeUnsafe(startMs + 10_000);
+        yield* sink.write({
+          events: [
+            runEvent(
+              "event:failover:run2-failed",
+              "run.updated",
+              { ...secondRun, status: "failed", completedAt: secondFailedAt },
+              secondFailedAt,
+            ),
+            turnItemUpdatedEvent(
+              "event:failover:error2",
+              {
+                id: TurnItemId.make("item:failover:error2"),
+                threadId,
+                runId: secondRun.id,
+                nodeId: secondRun.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: null,
+                startedAt: secondFailedAt,
+                completedAt: secondFailedAt,
+                updatedAt: secondFailedAt,
+                type: "error",
+                failure: {
+                  class: "usage_limit",
+                  message: "Usage limit reached",
+                  code: null,
+                  retryable: null,
+                  resetAt: resetIso,
+                },
+              },
+              secondFailedAt,
+            ),
+          ],
+        });
+        yield* TestClock.adjust("10 seconds");
+
+        const afterSecondLimit = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(afterSecondLimit.runs.length, 2);
+        assert.equal(afterSecondLimit.thread.modelSelection.instanceId, personalId);
+        assert.equal(secondRun.manualContinuationOfRunId, firstRunId);
+      }).pipe(Effect.provide(workerDeps));
+    }),
+);
+
+it.effect(
+  "auto_continue respects snoozed threads, user-disabled recovery, and runs completed before auto_continue was active",
+  () =>
+    Effect.gen(function* () {
+      const startMs = Date.parse("2026-08-01T10:00:00.000Z");
+      yield* TestClock.setTime(startMs);
+      const startAt = DateTime.makeUnsafe(startMs);
+      const earlierAt = DateTime.makeUnsafe(startMs - 60_000);
+      const resetIso = DateTime.formatIso(DateTime.makeUnsafe(startMs + 3_600_000));
+      const snoozeUntil = DateTime.makeUnsafe(startMs + 1_800_000);
+      const workId = ProviderInstanceId.make("claudeAgent");
+      const personalId = ProviderInstanceId.make("claudeAgent_personal");
+      const claudeDriver = ProviderDriverKind.make("claudeAgent");
+      const settings = {
+        accountFailoverMode: "auto_continue" as const,
+        autoResumeLimitedThreads: false,
+        snoozeLimitedThreads: false,
+        providerInstances: {
+          [personalId]: { driver: claudeDriver, enabled: true },
+        },
+      };
+      const stubAdapter = (
+        instanceId: ProviderInstanceId,
+      ): ProviderAdapter.ProviderAdapter["Service"] =>
+        ({
+          instanceId,
+          driver: claudeDriver,
+          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ kind: "preserve_session" } as never),
+        }) as unknown as ProviderAdapter.ProviderAdapter["Service"];
+      const snapshots = [
+        {
+          instanceId: workId,
+          driver: claudeDriver,
+          enabled: true,
+          installed: true,
+          version: "1.0.0",
+          status: "ready" as const,
+          auth: { status: "authenticated" as const, email: "work@example.com", workspaceId: "w1" },
+          checkedAt: DateTime.formatIso(startAt),
+          models: [],
+          slashCommands: [],
+          skills: [],
+          usageLimits: {
+            checkedAt: DateTime.formatIso(startAt),
+            windows: [
+              {
+                id: "five_hour",
+                kind: "session" as const,
+                label: "Session",
+                usedPercent: 100,
+                resetsAt: resetIso,
+              },
+            ],
+          },
+        },
+        {
+          instanceId: personalId,
+          driver: claudeDriver,
+          enabled: true,
+          installed: true,
+          version: "1.0.0",
+          status: "ready" as const,
+          auth: {
+            status: "authenticated" as const,
+            email: "personal@example.com",
+            workspaceId: "w2",
+          },
+          checkedAt: DateTime.formatIso(startAt),
+          models: [],
+          slashCommands: [],
+          skills: [],
+          usageLimits: {
+            checkedAt: DateTime.formatIso(startAt),
+            windows: [
+              {
+                id: "five_hour",
+                kind: "session" as const,
+                label: "Session",
+                usedPercent: 10,
+                resetsAt: resetIso,
+              },
+            ],
+          },
+        },
+      ];
+      const providerRegistryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+        getProviders: Effect.succeed(snapshots),
+        streamChanges: Stream.empty,
+      } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
+      const databaseLayer = SqlitePersistence.layerMemory;
+      const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+        { name: "usage-limit-failover-guards" },
+        ProviderAdapterRegistry.layerFromAdapters([stubAdapter(workId), stubAdapter(personalId)]),
+        { databaseLayer, runEffectWorker: false, settings },
+      );
+      const workerDeps = Layer.mergeAll(
+        baseRuntime,
+        Scheduler.layer,
+        ServerSettings.layerTest(settings),
+        providerRegistryLayer,
+      );
+
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const seedLimited = (
+          id: string,
+          runIdStr: string,
+          completedAt: DateTime.Utc,
+          threadOverrides: Partial<OrchestrationV2AppThread> = {},
+        ) => {
+          const threadId = ThreadId.make(id);
+          const runId = RunId.make(runIdStr);
+          const thread = makeThread(threadId, completedAt, {
+            providerInstanceId: workId,
+            modelSelection: { instanceId: workId, model: "claude-opus-4-6" },
+            ...threadOverrides,
+          });
+          const run = makeRun(threadId, runId, completedAt, {
+            providerInstanceId: workId,
+            modelSelection: { instanceId: workId, model: "claude-opus-4-6" },
+            status: "failed",
+            completedAt,
+          });
+          return sink.write({
+            events: [
+              threadCreatedEvent(`event:${id}:thread`, thread, completedAt),
+              runEvent(`event:${id}:run`, "run.created", run, completedAt),
+              turnItemUpdatedEvent(
+                `event:${id}:err`,
+                {
+                  id: TurnItemId.make(`item:${id}:err`),
+                  threadId,
+                  runId,
+                  nodeId: run.rootNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "failed",
+                  title: null,
+                  startedAt: completedAt,
+                  completedAt,
+                  updatedAt: completedAt,
+                  type: "error",
+                  failure: {
+                    class: "usage_limit",
+                    message: "Usage limit reached",
+                    code: null,
+                    retryable: null,
+                    resetAt: resetIso,
+                  },
+                },
+                completedAt,
+              ),
+            ],
+          });
+        };
+
+        yield* seedLimited("thread:snoozed", "run:snoozed", startAt, { snoozedUntil: snoozeUntil });
+        yield* seedLimited("thread:disabled", "run:disabled", startAt, {
+          limitRecovery: {
+            runId: RunId.make("run:disabled"),
+            resetAt: resetIso,
+            autoResume: false,
+            snooze: false,
+          },
+        });
+        yield* seedLimited("thread:stale", "run:stale", earlierAt);
+
+        yield* Layer.build(UsageLimitRecoveryWorker.layer);
+        yield* TestClock.adjust("5 seconds");
+
+        for (const id of ["thread:snoozed", "thread:disabled", "thread:stale"]) {
+          const projection = yield* orchestrator.getThreadProjection(ThreadId.make(id));
+          assert.equal(projection.runs.length, 1);
+          assert.equal(projection.thread.modelSelection.instanceId, workId);
+        }
+      }).pipe(Effect.provide(workerDeps));
+    }),
+);

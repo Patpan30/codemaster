@@ -6,13 +6,16 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
+  CodexShadowHomePrivateEntrySymlinkError,
+  codexHomeLaunchArgs,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  resolveInstanceCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
@@ -343,6 +346,84 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           "shadow\n",
         );
       }),
+    );
+  });
+
+  describe("resolveInstanceCodexHomeLayout", () => {
+    it.effect(
+      "auto-provisions shared shadow or isolated homes for secondary Codex accounts and forces file credential storage",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* makeTempDir("t3code-codex-instance-");
+          const fakeHome = path.join(root, "home");
+          const stateDir = path.join(root, "state");
+
+          const withHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome));
+
+          const primary = yield* withHome(
+            resolveInstanceCodexHomeLayout({
+              config: decodeCodexSettingsValue({}),
+              stateDir,
+              instanceId: ProviderInstanceId.make("codex"),
+            }),
+          );
+          const shared = yield* withHome(
+            resolveInstanceCodexHomeLayout({
+              config: decodeCodexSettingsValue({ isolationMode: "shared" }),
+              stateDir,
+              instanceId: ProviderInstanceId.make("codex_personal"),
+            }),
+          );
+          const isolated = yield* withHome(
+            resolveInstanceCodexHomeLayout({
+              config: decodeCodexSettingsValue({ isolationMode: "isolated" }),
+              stateDir,
+              instanceId: ProviderInstanceId.make("codex_clean"),
+            }),
+          );
+
+          expect(shared.mode).toBe("authOverlay");
+          expect(shared.continuationKey).toBe(primary.continuationKey);
+          expect(shared.effectiveHomePath).toContain(
+            path.join(stateDir, "providers", "codex", "accounts"),
+          );
+          expect(codexHomeLaunchArgs(path, shared, "")).toContain(
+            'cli_auth_credentials_store=\\"file\\"',
+          );
+
+          const manualShadow = yield* withHome(
+            resolveCodexHomeLayout(
+              decodeCodexSettings({
+                homePath: path.join(fakeHome, ".codex"),
+                shadowHomePath: path.join(root, "manual-shadow"),
+              }),
+            ),
+          );
+          expect(codexHomeLaunchArgs(path, manualShadow, "")).not.toContain(
+            "cli_auth_credentials_store",
+          );
+
+          yield* materializeCodexShadowHome(isolated);
+          expect(isolated.mode).toBe("direct");
+          expect(isolated.effectiveHomePath).toContain(
+            path.join(stateDir, "providers", "codex", "accounts"),
+          );
+          expect(isolated.continuationKey).not.toBe(primary.continuationKey);
+          expect(yield* fileSystem.exists(isolated.effectiveHomePath!)).toBe(true);
+
+          if (symlinksSupported) {
+            yield* writeTextFile(path.join(fakeHome, ".codex", "auth.json"), "{}\n");
+            yield* fileSystem.symlink(
+              path.join(fakeHome, ".codex", "auth.json"),
+              path.join(isolated.effectiveHomePath!, "auth.json"),
+            );
+            const error = yield* materializeCodexShadowHome(isolated).pipe(Effect.flip);
+            expect(error).toBeInstanceOf(CodexShadowHomePrivateEntrySymlinkError);
+          }
+        }),
     );
   });
 });

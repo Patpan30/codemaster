@@ -6,6 +6,7 @@ import {
   ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
+  ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   resolveProviderInstanceEnabled,
@@ -24,8 +25,10 @@ import * as Schema from "effect/Schema";
 import { parse as parseJsonc } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 
+import * as ServerConfig from "../config.ts";
 import { resolveClaudeHomePath } from "../provider/Drivers/ClaudeHome.ts";
-import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
+import { resolveInstanceClaudeHomeLayout } from "../provider/Drivers/ClaudeHomeLayout.ts";
+import { resolveInstanceCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import * as McpServerIcons from "./McpServerIcons.ts";
@@ -225,16 +228,18 @@ interface ConfigFile {
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
-const enabledInstances = (
+const enabledInstanceEntries = (
   providerInstances: ProviderInstanceConfigMap,
   driver: "claudeAgent" | "codex",
 ) =>
-  Object.values(providerInstances).filter(
-    (instance) => instance.driver === driver && resolveProviderInstanceEnabled(instance),
+  Object.entries(providerInstances).filter(
+    ([, instance]) => instance.driver === driver && resolveProviderInstanceEnabled(instance),
   );
 
 const configFiles = Effect.fn("AgentMcpServers.configFiles")(function* (
   providerInstances: ProviderInstanceConfigMap,
+  stateDir: string | undefined,
+  fs: FileSystem.FileSystem,
 ) {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
@@ -249,31 +254,37 @@ const configFiles = Effect.fn("AgentMcpServers.configFiles")(function* (
     return (typeof value === "string" ? value : env[name])?.trim() ?? "";
   };
   const claudeFiles: Array<string> = [];
-  for (const instance of enabledInstances(providerInstances, "claudeAgent")) {
+  for (const [rawId, instance] of enabledInstanceEntries(providerInstances, "claudeAgent")) {
     const config = decodeClaudeSettings(instance.config ?? {});
     if (Option.isNone(config)) continue;
     const configDir = variable(instance, "CLAUDE_CONFIG_DIR");
+    const layout = yield* resolveInstanceClaudeHomeLayout({
+      config: config.value,
+      stateDir,
+      instanceId: ProviderInstanceId.make(rawId),
+      instanceEnvironment: instance.environment,
+      hostEnvironment: env,
+    }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
     // Without CLAUDE_CONFIG_DIR, Claude keeps .claude.json in the home folder, not ~/.claude.
     const folder =
-      config.value.homePath.trim().length > 0 || configDir.length > 0
+      layout.effectiveHomePath ??
+      (config.value.homePath.trim().length > 0 || configDir.length > 0
         ? yield* resolveClaudeHomePath(config.value, { CLAUDE_CONFIG_DIR: configDir })
-        : home;
+        : home);
     claudeFiles.push(path.join(folder, ".claude.json"));
   }
   const codexFiles: Array<string> = [];
-  for (const instance of enabledInstances(providerInstances, "codex")) {
+  for (const [rawId, instance] of enabledInstanceEntries(providerInstances, "codex")) {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isNone(config)) continue;
-    const codexHome = variable(instance, "CODEX_HOME");
-    // Managed Codex keeps its configured shared home and sets CODEX_HOME itself at launch.
-    const settings =
-      config.value.setupMode !== "managed" &&
-      config.value.homePath.trim().length === 0 &&
-      codexHome.length > 0
-        ? { ...config.value, homePath: codexHome }
-        : config.value;
-    // A shadow home links the shared home's config.toml.
-    const layout = yield* resolveCodexHomeLayout(settings);
+    // A shadow home links the shared home's config.toml; an isolated home owns its own.
+    const layout = yield* resolveInstanceCodexHomeLayout({
+      config: config.value,
+      stateDir,
+      instanceId: ProviderInstanceId.make(rawId),
+      instanceEnvironment: instance.environment,
+      hostEnvironment: env,
+    });
     codexFiles.push(path.join(layout.sharedHomePath, "config.toml"));
   }
   const unique = (files: Array<string>) => [...new Set(files)];
@@ -349,6 +360,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const icons = yield* Effect.serviceOption(McpServerIcons.McpServerIcons);
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   const serverSettings = yield* ServerSettingsService.ServerSettingsService;
   const list = Effect.fn("AgentMcpServers.list")(function* () {
     // The instances the registry runs, project-enabled ones included. Unreadable settings name
@@ -357,9 +369,12 @@ const make = Effect.gen(function* () {
       Effect.map(deriveProviderInstanceConfigMap),
       Effect.orElseSucceed((): ProviderInstanceConfigMap => ({})),
     );
-    return yield* listFrom(fs, icons, providerInstances).pipe(
-      Effect.provideService(Path.Path, path),
-    );
+    return yield* listFrom(
+      fs,
+      icons,
+      providerInstances,
+      Option.map(serverConfig, (cfg) => cfg.stateDir).pipe(Option.getOrUndefined),
+    ).pipe(Effect.provideService(Path.Path, path));
   });
   return AgentMcpServers.of({ list: list() });
 });
@@ -370,6 +385,7 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
   fs: FileSystem.FileSystem,
   icons: Option.Option<McpServerIcons.McpServerIcons["Service"]>,
   providerInstances: ProviderInstanceConfigMap,
+  stateDir?: string | undefined,
 ) {
   const home = yield* HostProcess.HomeDirectory;
   const tilde = (file: string) =>
@@ -382,7 +398,7 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
       dropped: Array<string>;
     }
   >();
-  for (const config of yield* configFiles(providerInstances)) {
+  for (const config of yield* configFiles(providerInstances, stateDir, fs)) {
     const text = yield* fs.readFileString(config.path).pipe(Effect.option);
     if (Option.isNone(text)) continue;
     // A file the agent itself couldn't read either names nothing worth offering.

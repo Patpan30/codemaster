@@ -19,6 +19,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  ACCOUNT_FAILOVER_MODES,
+  type AccountFailoverMode,
   defaultInstanceIdForDriver,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
@@ -96,9 +98,11 @@ import {
   EmptyTitle,
 } from "../ui/empty";
 import { ScrollArea } from "../ui/scroll-area";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { supportsDirectWizardSignIn } from "./AddProviderInstanceDialog.logic";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
@@ -387,6 +391,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
       !target.scoped &&
       (searchTargetId === searchableSetting("provider-health-check-interval").id ||
         searchTargetId === searchableSetting("provider-auto-update").id ||
+        searchTargetId === searchableSetting("provider-account-failover").id ||
         searchTargetId === searchableSetting("usage-providers").id) &&
       !selectedEnvironmentCanRenderSettings &&
       searchableEnvironmentId !== undefined
@@ -614,7 +619,9 @@ export function EnvironmentProviderSettings({
     reportFailure: false,
   });
   const [isRefreshingProviders, setIsRefreshingProviders] = useState(false);
-  const [isAddInstanceDialogOpen, setIsAddInstanceDialogOpen] = useState(false);
+  const [addInstanceRequest, setAddInstanceRequest] = useState<{
+    readonly initialDriver?: ProviderDriverKind | undefined;
+  } | null>(null);
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | null>(
     targetInstanceId ?? null,
   );
@@ -898,8 +905,35 @@ export function EnvironmentProviderSettings({
 
   const deleteInstance = useStableCallback(
     async (instanceId: ProviderInstanceId, instance: ProviderInstanceConfig) => {
+      const isolationMode = providerConfigString(instance.config, "isolationMode");
+      const hasCustomHomePath =
+        providerConfigString(instance.config, "homePath") !== null ||
+        providerConfigString(instance.config, "shadowHomePath") !== null;
+      const hasEnvHome = (name: string) =>
+        (instance.environment ?? []).some(
+          (entry) =>
+            entry.name.toUpperCase() === name &&
+            typeof entry.value === "string" &&
+            entry.value.trim().length > 0,
+        );
+      const hasManagedAccountFiles =
+        instance.driver === "antigravity" ||
+        instance.driver === "cursor" ||
+        (instance.driver === "claudeAgent" &&
+          (isolationMode === "shared" || isolationMode === "isolated") &&
+          !hasCustomHomePath &&
+          !hasEnvHome("CLAUDE_CONFIG_DIR")) ||
+        (instance.driver === "codex" &&
+          (providerConfigString(instance.config, "setupMode") === "managed" ||
+            ((isolationMode === "shared" || isolationMode === "isolated") &&
+              !hasCustomHomePath &&
+              !hasEnvHome("CODEX_HOME"))));
+      const consequence = hasManagedAccountFiles
+        ? ` ${gt`Any saved managed sign-in files and isolated native session history for this account will also be permanently deleted.`}`
+        : "";
       const confirmed = await confirmProviderInstanceRemoval(
         gt`Remove the ${{ provider: providerInstanceName(instance) }} provider instance?`,
+        consequence,
       );
       if (!confirmed) return;
       const updateResult = await persistProviderInstance({
@@ -983,6 +1017,9 @@ export function EnvironmentProviderSettings({
 
   const stableUpdateModelPreferences = useStableCallback(updateModelPreferences);
   const stableToggleModelFavorite = useStableCallback(toggleModelFavorite);
+  const openAddAccountForDriver = useStableCallback((driver: ProviderDriverKind) =>
+    setAddInstanceRequest({ initialDriver: driver }),
+  );
   const actions: ProviderInstanceRowActions = {
     acceptUrlAuthentication,
     runProviderUpdate,
@@ -994,6 +1031,7 @@ export function EnvironmentProviderSettings({
     updateModelPreferences: stableUpdateModelPreferences,
     toggleModelFavorite: stableToggleModelFavorite,
     selectInstance: setSelectedInstanceId,
+    addAccountForDriver: canAddProvider && canManageProviders ? openAddAccountForDriver : undefined,
   };
   // resolveModelPreferences falls back to a fresh `[]`; keep it stable for the rows.
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
@@ -1002,6 +1040,25 @@ export function EnvironmentProviderSettings({
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
+    const liveProvider = serverProviders.find(
+      (candidate) => candidate.instanceId === row.instanceId,
+    );
+    const ownCredentialHome =
+      liveProvider?.runtimePaths?.shadowHomePath ?? liveProvider?.runtimePaths?.homePath ?? null;
+    const collidingSibling =
+      mode === "editor" && ownCredentialHome !== null && liveProvider?.enabled
+        ? serverProviders.find(
+            (candidate) =>
+              candidate.instanceId !== row.instanceId &&
+              candidate.driver === row.driver &&
+              candidate.enabled &&
+              (candidate.runtimePaths?.shadowHomePath ?? candidate.runtimePaths?.homePath) ===
+                ownCredentialHome,
+          )
+        : undefined;
+    const credentialWarning = collidingSibling
+      ? gt`This instance shares its sign-in directory with ${{ sibling: collidingSibling.displayName ?? collidingSibling.instanceId }}. Signing in or out on one affects both. Switch Account profile mode to Share skills, settings & thread history or Isolated profile to keep separate subscriptions.`
+      : null;
     return (
       <ProviderInstanceRow
         key={row.instanceId}
@@ -1016,7 +1073,8 @@ export function EnvironmentProviderSettings({
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
-        liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
+        liveProvider={liveProvider}
+        credentialWarning={credentialWarning}
         isUpdateDispatching={updatingProviderInstanceIds.has(row.instanceId)}
         showProjectOverride={showProjectOverride}
         projectOverrideValue={
@@ -1054,7 +1112,7 @@ export function EnvironmentProviderSettings({
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  onClick={() => setIsAddInstanceDialogOpen(true)}
+                  onClick={() => setAddInstanceRequest({})}
                   aria-label={gt`Add provider`}
                 >
                   <PlusIcon />
@@ -1133,7 +1191,7 @@ export function EnvironmentProviderSettings({
                   <button
                     type="button"
                     className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
-                    onClick={() => setIsAddInstanceDialogOpen(true)}
+                    onClick={() => setAddInstanceRequest({})}
                   >
                     <PlusIcon className="size-4 shrink-0" />
                     <T>Add provider</T>
@@ -1182,6 +1240,59 @@ export function EnvironmentProviderSettings({
       ) : null}
 
       <SettingsSection title={gt`Advanced`}>
+        <SettingsRow
+          {...searchableSetting("provider-account-failover")}
+          settingKeys={["accountFailoverMode"]}
+          description={gt`Optional automatic switching when an account hits a usage limit and another compatible signed-in account for the same provider has available quota. Manual only is the default; an explicit fallback model still takes priority.`}
+          resetAction={
+            settings.accountFailoverMode !== DEFAULT_UNIFIED_SETTINGS.accountFailoverMode ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset account limit failover to default`}
+                disabled={readOnly || !canWriteSettings}
+                onClick={() =>
+                  updateSettings({
+                    accountFailoverMode: DEFAULT_UNIFIED_SETTINGS.accountFailoverMode,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.accountFailoverMode}
+              disabled={readOnly || !canWriteSettings}
+              onValueChange={(value) => {
+                if (value === null) return;
+                updateSettings({ accountFailoverMode: value as AccountFailoverMode });
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-label={gt`Account limit failover`}
+                className="w-full @min-[32rem]/settings-row:w-64"
+              >
+                <SelectValue>
+                  {settings.accountFailoverMode === "manual"
+                    ? gt`Manual only`
+                    : settings.accountFailoverMode === "auto_continue"
+                      ? gt`New threads & continue limited runs`
+                      : gt`Switch for new threads`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end">
+                {ACCOUNT_FAILOVER_MODES.map((mode) => (
+                  <SelectItem key={mode.value} value={mode.value}>
+                    {mode.value === "manual"
+                      ? gt`Manual only`
+                      : mode.value === "auto_continue"
+                        ? gt`New threads & continue limited runs`
+                        : gt`Switch for new threads`}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
         <SettingsRow
           {...searchableSetting("provider-auto-update")}
           settingKeys={["autoUpdateProviders"]}
@@ -1270,12 +1381,15 @@ export function EnvironmentProviderSettings({
         <CompactIdleThreadsRow />
       </SettingsSection>
 
-      {isAddInstanceDialogOpen && !readOnly ? (
+      {addInstanceRequest !== null && !readOnly ? (
         <AddProviderInstanceDialog
           open
           environmentId={environmentId}
           environmentLabel={environmentLabel}
-          onOpenChange={setIsAddInstanceDialogOpen}
+          initialDriver={addInstanceRequest.initialDriver}
+          onOpenChange={(open) => {
+            if (!open) setAddInstanceRequest(null);
+          }}
           onCreated={setSelectedInstanceId}
         />
       ) : null}
@@ -1313,6 +1427,7 @@ interface ProviderInstanceRowActions {
   readonly updateModelPreferences: ReturnType<typeof useUpdateEnvironmentModelPreferences>;
   readonly toggleModelFavorite: ReturnType<typeof useToggleEnvironmentModelFavorite>;
   readonly selectInstance: (instanceId: ProviderInstanceId) => void;
+  readonly addAccountForDriver?: ((driver: ProviderDriverKind) => void) | undefined;
 }
 
 const NO_MODELS: ReadonlyArray<string> = [];
@@ -1331,6 +1446,7 @@ function ProviderInstanceRow({
   readOnly,
   canWriteSettings,
   liveProvider,
+  credentialWarning,
   isUpdateDispatching,
   showProjectOverride,
   projectOverrideValue,
@@ -1351,6 +1467,7 @@ function ProviderInstanceRow({
   readonly readOnly: boolean;
   readonly canWriteSettings: boolean;
   readonly liveProvider: ServerProvider | undefined;
+  readonly credentialWarning?: string | null | undefined;
   readonly isUpdateDispatching: boolean;
   readonly showProjectOverride: boolean;
   readonly projectOverrideValue: boolean | undefined;
@@ -1414,6 +1531,7 @@ function ProviderInstanceRow({
       instance={instance}
       driverOption={driverOption}
       liveProvider={liveProvider}
+      credentialWarning={credentialWarning}
       mode={mode}
       selected={selected}
       onSelect={mode === "list" ? () => actions.selectInstance(instanceId) : undefined}
@@ -1507,11 +1625,26 @@ function ProviderInstanceRow({
           : undefined
       }
       headerAction={
-        mode === "editor" && isDefault && isDirty ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset ${{ provider: resetLabel }} provider settings to default`}
-            onClick={() => actions.resetDefaultInstance(driver)}
-          />
+        mode === "editor" ? (
+          <>
+            {actions.addAccountForDriver && supportsDirectWizardSignIn(driver) ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => actions.addAccountForDriver?.(driver)}
+              >
+                <PlusIcon className="size-3.5" aria-hidden />
+                <T>Add account</T>
+              </Button>
+            ) : null}
+            {isDefault && isDirty ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset ${{ provider: resetLabel }} provider settings to default`}
+                onClick={() => actions.resetDefaultInstance(driver)}
+              />
+            ) : null}
+          </>
         ) : null
       }
       hiddenModels={hiddenModels}
