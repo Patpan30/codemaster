@@ -15931,6 +15931,7 @@
   "92dc35c84197a455": "Akzentfarbe",
   "a32bedfa7112003e": "Optionale Markierung, die in der Auswahl angezeigt wird.",
   "8f10b4ace2ff6666": "Profilfreigabe",
+  "13c37f7f77aeffda": "Teile deine Skills, Einstellungen und den Thread-Verlauf mit dem primären Profil oder starte mit einem sauberen isolierten Profil.",
   "d83bdd439b255aec": "Halte die Anmeldung getrennt und teile Skills, Einstellungen sowie den Thread-Verlauf, oder starte mit einem sauberen isolierten Profil.",
   "5df28152090c9e1f": "Isoliertes Profil",
   "b8745ca2ac5141fb": "Skills & Verlauf teilen",
@@ -18522,6 +18523,7 @@
   "100e50358fc96dc1": "Lokaler Befehl",
   "f22bc7b2110bce2c": "Programm",
   "b3cc9547be2143e3": "Programmname oder Pfad in dieser Umgebung.",
+  "27229556a1ed2b07": "Teile Skills, Einstellungen und den Thread-Verlauf mit dem primären Profil oder verwende einen sauberen isolierten Ordner.",
   "179f379d4573d10f": "z. B. dsh",
   "f01602eaa3509e7f": "Argumente",
   "ae7447aa55b1f564": "Ein literales Argument pro Zeile, in Startreihenfolge.",
@@ -22385,6 +22387,7 @@
   "4299e7ceb0667efc": "Multitasking liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "d0eb90f0a42166b7": "Nicht erlauben",
   "c23c1f8ee3808edb": "Erlauben",
+  "a13bf3906b45be0e": "Liest den Sitzungsverlauf, um Token zu zählen.",
   "bdce0ad68690fdc1": "Liest den Sitzungsverlauf und die Anmeldung, um Limits deinem Konto zuzuordnen und bei Anthropic deine Reset-Guthaben abzufragen.",
   "693a46777fff9c2c": "Liest die Nutzungsdatenbank und den Go-Schlüssel, um bei OpenCode deine Go-Limits abzufragen.",
   "642b2fc0473884a4": "Liest den Gesprächsverlauf und die Anmeldung, um bei Google deine Limits abzufragen.",
@@ -22532,7 +22535,7 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " der Tokens · ", ["cost"]],
+  "c7450e8d6a3fcc4a": [["share"], " der Token"],
   "4dc585042a46a498": [
     ["tokens"],
     " ",
@@ -23380,7 +23383,8 @@
   "f505b62311ba6476": "Andere Umgebungen",
   "7677b91d231fd7d5": "Basis-URL ist erforderlich.",
   "145dea0a4d3d2aed": "Geben Sie eine gültige http://- oder https://-Basis-URL ohne Abfrageparameter ein.",
-  "8b930c2cb14f6234": "API-Schlüssel ist erforderlich.",
+  "f26985c1979e3a7e": "Die Basis-URL wurde geändert. Gib den API-Schlüssel erneut ein.",
+  "91795bac269f76ef": "Gib einen API-Schlüssel ein. Wenn dein Endpunkt keine Schlüssel prüft, gib einen beliebigen Wert ein.",
   "ace5c51d8d8ff937": "Fügen Sie mindestens eine Modell-ID hinzu.",
   "fdee18903e22703c": "Geben Sie zuerst eine Basis-URL ein.",
   "ca153b07b8d733c4": "Modelle konnten nicht von diesem Endpunkt abgerufen werden.",

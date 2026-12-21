@@ -15869,6 +15869,7 @@
   "92dc35c84197a455": "Color de acento",
   "a32bedfa7112003e": "Marcador opcional que se muestra en el selector.",
   "8f10b4ace2ff6666": "Uso compartido de perfil",
+  "13c37f7f77aeffda": "Comparte tus habilidades, ajustes e historial de hilos con el perfil principal, o empieza con un perfil aislado limpio.",
   "d83bdd439b255aec": "Mantén el inicio de sesión separado mientras compartes tus habilidades, ajustes e historial de hilos, o empieza con un perfil aislado limpio.",
   "5df28152090c9e1f": "Perfil aislado",
   "b8745ca2ac5141fb": "Compartir habilidades e historial",
@@ -18438,6 +18439,7 @@
   "100e50358fc96dc1": "Comando local",
   "f22bc7b2110bce2c": "Ejecutable",
   "b3cc9547be2143e3": "Nombre o ruta del ejecutable en este entorno.",
+  "27229556a1ed2b07": "Comparte habilidades, ajustes e historial de hilos con el perfil principal, o usa una carpeta aislada limpia.",
   "179f379d4573d10f": "p. ej., dsh",
   "f01602eaa3509e7f": "Argumentos",
   "ae7447aa55b1f564": "Un argumento literal por fila, en orden de ejecución.",
@@ -22294,6 +22296,7 @@
   "4299e7ceb0667efc": "Multitasking lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
   "d0eb90f0a42166b7": "No permitir",
   "c23c1f8ee3808edb": "Permitir",
+  "a13bf3906b45be0e": "Lee su historial de sesiones para contar los tokens.",
   "bdce0ad68690fdc1": "Lee su historial de sesiones y su inicio de sesión para asociar los límites a tu cuenta y consultar a Anthropic tus créditos de reinicio.",
   "693a46777fff9c2c": "Lee su base de datos de uso y su clave de Go para consultar a OpenCode tus límites de Go.",
   "642b2fc0473884a4": "Lee su historial de conversaciones y su inicio de sesión para consultar a Google tus límites.",
@@ -22447,7 +22450,7 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " de los tokens · ", ["cost"]],
+  "c7450e8d6a3fcc4a": [["share"], " de los tokens"],
   "4dc585042a46a498": [
     ["tokens"],
     " ",
@@ -23309,7 +23312,8 @@
   "f505b62311ba6476": "Otros entornos",
   "7677b91d231fd7d5": "La URL base es obligatoria.",
   "145dea0a4d3d2aed": "Introduce una URL base http:// o https:// válida sin parámetros de consulta.",
-  "8b930c2cb14f6234": "La clave de API es obligatoria.",
+  "f26985c1979e3a7e": "La URL base cambió. Vuelve a introducir la clave API.",
+  "91795bac269f76ef": "Introduce una clave API. Si tu endpoint no comprueba claves, introduce cualquier valor.",
   "ace5c51d8d8ff937": "Añade al menos un ID de modelo.",
   "fdee18903e22703c": "Introduce primero una URL base.",
   "ca153b07b8d733c4": "No se pudieron obtener los modelos desde este endpoint.",

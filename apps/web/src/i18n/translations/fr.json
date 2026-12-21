@@ -15946,6 +15946,7 @@
   "92dc35c84197a455": "Couleur d’accent",
   "a32bedfa7112003e": "Repère facultatif affiché dans le sélecteur.",
   "8f10b4ace2ff6666": "Partage de profil",
+  "13c37f7f77aeffda": "Partagez vos compétences, paramètres et l’historique des fils avec le profil principal, ou démarrez avec un profil isolé vierge.",
   "d83bdd439b255aec": "Gardez la connexion séparée tout en partageant vos compétences, paramètres et l'historique des fils, ou démarrez avec un profil isolé vierge.",
   "5df28152090c9e1f": "Profil isolé",
   "b8745ca2ac5141fb": "Partager compétences et historique",
@@ -18529,6 +18530,7 @@
   "100e50358fc96dc1": "Commande locale",
   "f22bc7b2110bce2c": "Exécutable",
   "b3cc9547be2143e3": "Nom ou chemin de l’exécutable dans cet environnement.",
+  "27229556a1ed2b07": "Partagez vos compétences, paramètres et l’historique des fils avec le profil principal, ou utilisez un dossier isolé vierge.",
   "179f379d4573d10f": "ex. dsh",
   "f01602eaa3509e7f": "Arguments",
   "ae7447aa55b1f564": "Un argument littéral par ligne, dans l’ordre de lancement.",
@@ -22412,6 +22414,7 @@
   "4299e7ceb0667efc": "Multitasking lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
+  "a13bf3906b45be0e": "Lit son historique de sessions pour compter les jetons.",
   "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",
   "693a46777fff9c2c": "Lit sa base de données d’utilisation, ainsi que sa clé Go pour demander à OpenCode vos limites Go.",
   "642b2fc0473884a4": "Lit son historique de conversations, ainsi que sa connexion pour demander à Google vos limites.",
@@ -22559,7 +22562,7 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " des tokens · ", ["cost"]],
+  "c7450e8d6a3fcc4a": [["share"], " des jetons"],
   "4dc585042a46a498": [
     ["tokens"],
     " ",
@@ -23417,7 +23420,8 @@
   "f505b62311ba6476": "Autres environnements",
   "7677b91d231fd7d5": "L'URL de base est requise.",
   "145dea0a4d3d2aed": "Saisissez une URL de base http:// ou https:// valide sans paramètres de requête.",
-  "8b930c2cb14f6234": "La clé API est requise.",
+  "f26985c1979e3a7e": "L’URL de base a changé. Saisissez à nouveau la clé API.",
+  "91795bac269f76ef": "Saisissez une clé API. Si votre point de terminaison ne vérifie pas les clés, saisissez une valeur quelconque.",
   "ace5c51d8d8ff937": "Ajoutez au moins un identifiant de modèle.",
   "fdee18903e22703c": "Saisissez d'abord une URL de base.",
   "ca153b07b8d733c4": "Impossible de récupérer les modèles depuis ce point de terminaison.",

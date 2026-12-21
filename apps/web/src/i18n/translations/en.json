@@ -15674,6 +15674,7 @@
   "92dc35c84197a455": "Accent color",
   "a32bedfa7112003e": "Optional marker shown in the picker.",
   "8f10b4ace2ff6666": "Profile sharing",
+  "13c37f7f77aeffda": "Share your skills, settings, and thread history with the primary profile, or start with a clean isolated profile.",
   "d83bdd439b255aec": "Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.",
   "5df28152090c9e1f": "Isolated profile",
   "b8745ca2ac5141fb": "Share skills & history",
@@ -18217,6 +18218,7 @@
   "100e50358fc96dc1": "Local command",
   "f22bc7b2110bce2c": "Executable",
   "b3cc9547be2143e3": "Executable name or path on this environment.",
+  "27229556a1ed2b07": "Share skills, settings, and thread history with the primary profile, or use a clean isolated folder.",
   "179f379d4573d10f": "e.g. dsh",
   "f01602eaa3509e7f": "Arguments",
   "ae7447aa55b1f564": "One literal argument per row, in launch order.",
@@ -22016,6 +22018,7 @@
   "4299e7ceb0667efc": "Multitasking reads these from each agent, system-wide. Pick which agents to allow.",
   "d0eb90f0a42166b7": "Don't allow",
   "c23c1f8ee3808edb": "Allow",
+  "a13bf3906b45be0e": "Reads its session history to count tokens.",
   "bdce0ad68690fdc1": "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.",
   "693a46777fff9c2c": "Reads its usage database, and its Go key to ask OpenCode for your Go limits.",
   "642b2fc0473884a4": "Reads its conversation history, and its sign-in to ask Google for your limits.",
@@ -22163,7 +22166,7 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " of tokens · ", ["cost"]],
+  "c7450e8d6a3fcc4a": [["share"], " of tokens"],
   "4dc585042a46a498": [
     ["tokens"],
     " ",
@@ -23007,7 +23010,8 @@
   "f505b62311ba6476": "Other environments",
   "7677b91d231fd7d5": "Base URL is required.",
   "145dea0a4d3d2aed": "Enter a valid http:// or https:// Base URL without query parameters.",
-  "8b930c2cb14f6234": "API key is required.",
+  "f26985c1979e3a7e": "The Base URL changed. Enter the API key again.",
+  "91795bac269f76ef": "Enter an API key. If your endpoint doesn't check keys, enter any value.",
   "ace5c51d8d8ff937": "Add at least one model ID.",
   "fdee18903e22703c": "Enter a Base URL first.",
   "ca153b07b8d733c4": "Could not fetch models from this endpoint.",

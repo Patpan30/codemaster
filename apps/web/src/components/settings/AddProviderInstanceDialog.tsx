@@ -941,7 +941,11 @@ export function AddProviderInstanceDialog({
                 {canUseManagedIsolation ? (
                   <SettingsRow
                     title={gt`Profile sharing`}
-                    description={gt`Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.`}
+                    description={
+                      isCustomApiFlow
+                        ? gt`Share your skills, settings, and thread history with the primary profile, or start with a clean isolated profile.`
+                        : gt`Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.`
+                    }
                     control={
                       <Select
                         value={

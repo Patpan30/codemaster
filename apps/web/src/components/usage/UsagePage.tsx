@@ -847,31 +847,18 @@ function UsageOverview({
             const providerLoading = loadingProviders.has(entry.provider);
             return (
               <div key={entry.providerInstanceId} className="flex flex-col gap-1">
-                <dl className="flex items-baseline justify-between gap-4">
-                  <dt className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                <dl className="flex items-start justify-between gap-3">
+                  <dt className="flex min-w-0 flex-1 items-start gap-2 text-sm text-foreground">
                     <span
                       aria-hidden
-                      className="size-2 shrink-0 rounded-full"
+                      className="mt-1.5 size-2 shrink-0 rounded-full"
                       style={{
                         backgroundColor: PROVIDER_PRESENTATION[entry.provider].color,
                       }}
                     />
-                    <ProviderMark provider={entry.provider} className="size-4" />
-                    <span className="flex min-w-0 items-baseline gap-1.5">
-                      <span className="truncate">{entry.displayName}</span>
-                      {entry.endpointHost ? (
-                        <span className="truncate font-mono text-2xs text-muted-foreground">
-                          {entry.endpointHost}
-                        </span>
-                      ) : null}
-                      <span
-                        className={cn(
-                          "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
-                          figureClass(providerLoading),
-                        )}
-                      >
-                        {sessionLabel}
-                      </span>
+                    <ProviderMark provider={entry.provider} className="mt-0.5 size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 leading-snug break-words">
+                      {entry.displayName}
                     </span>
                   </dt>
                   <dd
@@ -886,6 +873,18 @@ function UsageOverview({
                     )}`}
                   </dd>
                 </dl>
+                <p
+                  className={cn(
+                    "flex flex-wrap items-baseline gap-x-1.5 text-2xs text-muted-foreground tabular-nums",
+                    figureClass(providerLoading),
+                  )}
+                >
+                  {entry.endpointHost ? (
+                    <span className="font-mono break-all">{entry.endpointHost}</span>
+                  ) : null}
+                  {entry.endpointHost ? <span aria-hidden>·</span> : null}
+                  <span>{sessionLabel}</span>
+                </p>
                 <p
                   className={cn(
                     "text-xs text-muted-foreground tabular-nums",

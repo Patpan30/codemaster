@@ -15905,6 +15905,7 @@
   "92dc35c84197a455": "Cor de destaque",
   "a32bedfa7112003e": "Marcador opcional exibido no seletor.",
   "8f10b4ace2ff6666": "Compartilhamento de perfil",
+  "13c37f7f77aeffda": "Compartilhe suas habilidades, configurações e histórico de threads com o perfil principal, ou comece com um perfil isolado limpo.",
   "d83bdd439b255aec": "Mantenha o login separado enquanto compartilha suas habilidades, configurações e histórico de threads, ou comece com um perfil isolado limpo.",
   "5df28152090c9e1f": "Perfil isolado",
   "b8745ca2ac5141fb": "Compartilhar habilidades e histórico",
@@ -18469,6 +18470,7 @@
   "100e50358fc96dc1": "Comando local",
   "f22bc7b2110bce2c": "Executável",
   "b3cc9547be2143e3": "Nome ou caminho do executável neste ambiente.",
+  "27229556a1ed2b07": "Compartilhe habilidades, configurações e histórico de threads com o perfil principal, ou use uma pasta isolada limpa.",
   "179f379d4573d10f": "ex.: dsh",
   "f01602eaa3509e7f": "Argumentos",
   "ae7447aa55b1f564": "Um argumento literal por linha, na ordem de execução.",
@@ -22317,6 +22319,7 @@
   "4299e7ceb0667efc": "O Multitasking lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
   "d0eb90f0a42166b7": "Não permitir",
   "c23c1f8ee3808edb": "Permitir",
+  "a13bf3906b45be0e": "Lê o histórico de sessões para contar tokens.",
   "bdce0ad68690fdc1": "Lê o histórico de sessões e o login para associar os limites à sua conta e consultar na Anthropic seus créditos de redefinição.",
   "693a46777fff9c2c": "Lê o banco de dados de uso e a chave do Go para consultar na OpenCode seus limites do Go.",
   "642b2fc0473884a4": "Lê o histórico de conversas e o login para consultar no Google seus limites.",
@@ -22464,7 +22467,7 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " dos tokens · ", ["cost"]],
+  "c7450e8d6a3fcc4a": [["share"], " dos tokens"],
   "4dc585042a46a498": [
     ["tokens"],
     " ",
@@ -23318,7 +23321,8 @@
   "f505b62311ba6476": "Outros ambientes",
   "7677b91d231fd7d5": "A URL base é obrigatória.",
   "145dea0a4d3d2aed": "Digite uma URL base http:// ou https:// válida sem parâmetros de consulta.",
-  "8b930c2cb14f6234": "A chave de API é obrigatória.",
+  "f26985c1979e3a7e": "A URL base foi alterada. Informe a chave de API novamente.",
+  "91795bac269f76ef": "Informe uma chave de API. Se o endpoint não verificar chaves, informe qualquer valor.",
   "ace5c51d8d8ff937": "Adicione pelo menos um ID de modelo.",
   "fdee18903e22703c": "Digite uma URL base primeiro.",
   "ca153b07b8d733c4": "Não foi possível buscar modelos deste endpoint.",

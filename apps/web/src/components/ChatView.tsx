@@ -14,6 +14,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  isCustomApiAuth,
   resolveHealthySiblingAccounts,
   resolveNewThreadModelSelection,
 } from "@t3tools/shared/usageLimits";
@@ -3100,6 +3101,7 @@ export default function ChatView(props: ChatViewProps) {
           usedTokens: activeContextWindow.usedTokens,
           updatedAt: activeContextWindow.updatedAt,
           promptCacheTtlMs: activeThreadLiveTokenUsage?.promptCacheTtlMs,
+          isCustomApi: isCustomApiAuth(activeProviderStatus?.auth),
         })
       : null;
   const resumeCompactionAvailable = useDeadlinePassed(resumeCompactionDeadlineMs);

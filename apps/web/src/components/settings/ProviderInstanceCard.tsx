@@ -1411,16 +1411,14 @@ export function ProviderInstanceCard({
           {titleIconNode}
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
-              <span dir="auto" className="truncate text-sm font-medium text-foreground">
+              <span
+                dir="auto"
+                className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+              >
                 {displayName}
               </span>
-              {isCustomApi ? (
-                <Badge variant="secondary" size="sm" className="shrink-0">
-                  <T>Custom API</T>
-                </Badge>
-              ) : null}
-              {versionLabel ? (
-                <code className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">
+              {!isCustomApi && versionLabel ? (
+                <code className="max-w-20 shrink truncate text-xs text-muted-foreground">
                   {versionLabel}
                 </code>
               ) : null}
@@ -1439,7 +1437,11 @@ export function ProviderInstanceCard({
                   {updateProgress ? (
                     gt`Updating · ${{ progress: updateProgress }}`
                   ) : isCustomApi && enabled && !needsAttention ? (
-                    (customApiHost ?? gt`Custom API`)
+                    customApiHost ? (
+                      `${gt`Custom API`} · ${customApiHost}`
+                    ) : (
+                      gt`Custom API`
+                    )
                   ) : (
                     <>
                       {summary.headline}
@@ -1485,9 +1487,9 @@ export function ProviderInstanceCard({
   }
 
   const editorHeaderAction = (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex min-w-0 shrink flex-wrap items-center justify-end gap-1.5">
       {isCustomApi ? (
-        <Badge variant="secondary" size="sm" className="shrink-0">
+        <Badge variant="secondary" size="sm">
           <T>Custom API</T>
         </Badge>
       ) : null}
@@ -1656,7 +1658,7 @@ export function ProviderInstanceCard({
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}
-            description={<UsageAccessReads driver={instance.driver} />}
+            description={<UsageAccessReads driver={instance.driver} isCustomApi={isCustomApi} />}
             control={
               <Switch
                 checked={instance.usageAccess === "allowed"}

@@ -17256,6 +17256,7 @@
   "92dc35c84197a455": "Kolor akcentu",
   "a32bedfa7112003e": "Opcjonalny znacznik wyświetlany w selektorze.",
   "8f10b4ace2ff6666": "Udostępnianie profilu",
+  "13c37f7f77aeffda": "Współdziel swoje umiejętności, ustawienia i historię wątków z profilem głównym lub zacznij z czystym, izolowanym profilem.",
   "d83bdd439b255aec": "Zachowaj osobne logowanie, współdzieląc umiejętności, ustawienia i historię wątków, lub zacznij z czystym, izolowanym profilem.",
   "5df28152090c9e1f": "Profil izolowany",
   "b8745ca2ac5141fb": "Współdziel umiejętności i historię",
@@ -19906,6 +19907,7 @@
   "100e50358fc96dc1": "Lokalne polecenie",
   "f22bc7b2110bce2c": "Plik wykonywalny",
   "b3cc9547be2143e3": "Nazwa lub ścieżka pliku wykonywalnego na tym środowisku.",
+  "27229556a1ed2b07": "Współdziel umiejętności, ustawienia i historię wątków z profilem głównym lub użyj czystego, izolowanego folderu.",
   "179f379d4573d10f": "np. dsh",
   "f01602eaa3509e7f": "Argumenty",
   "ae7447aa55b1f564": "Jeden dosłowny argument na wiersz, w kolejności uruchamiania.",
@@ -23982,6 +23984,7 @@
   "4299e7ceb0667efc": "Multitasking odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "d0eb90f0a42166b7": "Nie zezwalaj",
   "c23c1f8ee3808edb": "Zezwól",
+  "a13bf3906b45be0e": "Odczytuje historię sesji, aby zliczać tokeny.",
   "bdce0ad68690fdc1": "Odczytuje historię sesji oraz dane logowania, aby przypisać limity do Twojego konta i zapytać Anthropic o Twoje kredyty resetu.",
   "693a46777fff9c2c": "Odczytuje bazę danych użycia oraz klucz Go, aby zapytać OpenCode o Twoje limity Go.",
   "642b2fc0473884a4": "Odczytuje historię konwersacji oraz dane logowania, aby zapytać Google o Twoje limity.",
@@ -24124,7 +24127,7 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " tokenów · ", ["cost"]],
+  "c7450e8d6a3fcc4a": [["share"], " tokenów"],
   "4dc585042a46a498": [
     ["tokens"],
     " ",
@@ -24993,7 +24996,8 @@
   "f505b62311ba6476": "Pozostałe środowiska",
   "7677b91d231fd7d5": "Bazowy adres URL jest wymagany.",
   "145dea0a4d3d2aed": "Wpisz prawidłowy bazowy adres URL http:// lub https:// bez parametrów zapytania.",
-  "8b930c2cb14f6234": "Klucz API jest wymagany.",
+  "f26985c1979e3a7e": "Bazowy adres URL uległ zmianie. Wpisz klucz API ponownie.",
+  "91795bac269f76ef": "Wpisz klucz API. Jeśli punkt końcowy nie sprawdza kluczy, wpisz dowolną wartość.",
   "ace5c51d8d8ff937": "Dodaj co najmniej jeden identyfikator modelu.",
   "fdee18903e22703c": "Najpierw wpisz bazowy adres URL.",
   "ca153b07b8d733c4": "Nie udało się pobrać modeli z tego punktu końcowego.",
