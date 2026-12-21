@@ -17,6 +17,7 @@ import {
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import {
+  getStartedThreadModelChangeBlockReason,
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
   hasThreadStartCheckpoint,
@@ -1262,5 +1263,55 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
+  });
+});
+
+describe("getStartedThreadModelChangeBlockReason", () => {
+  it("blocks switching a started thread between OAuth and custom API even when handoff is supported", () => {
+    const oauthId = ProviderInstanceId.make("claudeAgent");
+    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
+    const providers = [
+      {
+        instanceId: oauthId,
+        auth: { status: "authenticated" as const, type: "claudeai" },
+      },
+      {
+        instanceId: customApiId,
+        auth: {
+          status: "authenticated" as const,
+          type: "customEndpoint",
+          endpoint: "https://openrouter.ai",
+        },
+      },
+    ];
+
+    const oauthToCustom = getStartedThreadModelChangeBlockReason({
+      hasStartedSession: true,
+      supportsProviderSwitchingViaHandoff: true,
+      currentModelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
+      nextModelSelection: { instanceId: customApiId, model: "qwen/qwen3-coder" },
+      providers,
+    });
+    expect(oauthToCustom).not.toBeNull();
+    expect(oauthToCustom?.description).toContain("custom API");
+
+    const customToOauth = getStartedThreadModelChangeBlockReason({
+      hasStartedSession: true,
+      supportsProviderSwitchingViaHandoff: true,
+      currentModelSelection: { instanceId: customApiId, model: "qwen/qwen3-coder" },
+      nextModelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
+      providers,
+    });
+    expect(customToOauth).not.toBeNull();
+
+    expect(
+      getStartedThreadModelChangeBlockReason({
+        hasStartedSession: false,
+        supportsProviderSwitchingViaHandoff: true,
+        currentModelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
+        nextModelSelection: { instanceId: customApiId, model: "qwen/qwen3-coder" },
+        providers,
+      }),
+    ).toBeNull();
   });
 });

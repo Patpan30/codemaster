@@ -155,6 +155,14 @@ function selectUsageModel(key: string | null): void {
   appAtomRegistry.set(selectedUsageModelKeyAtom, key);
 }
 
+function usageModelKey(
+  model: Pick<MergedUsage["models"][number], "provider" | "model" | "providerInstanceId">,
+): string {
+  return model.providerInstanceId
+    ? `${model.provider}:${model.providerInstanceId}:${model.model}`
+    : `${model.provider}:${model.model}`;
+}
+
 function UsageModelDialogHost({
   models,
   onSetPrice,
@@ -169,7 +177,7 @@ function UsageModelDialogHost({
   const model =
     selectedKey === null
       ? undefined
-      : models.find((candidate) => `${candidate.provider}:${candidate.model}` === selectedKey);
+      : models.find((candidate) => usageModelKey(candidate) === selectedKey);
   if (model === undefined) return null;
   return (
     <UsageModelDialog
@@ -823,6 +831,71 @@ function UsageOverview({
               </div>
             );
           })}
+
+          {merged.customApiProviders
+            .filter((entry) => !hiddenProviders.has(entry.provider))
+            .map((entry) => {
+              const formattedSessions = formatCount(entry.sessions, locale);
+              const sessionLabel = gt`${plural(
+                { count: entry.sessions },
+                {
+                  one: part`${{ formatted: formattedSessions }} session`,
+                  other: part`${{ formatted: formattedSessions }} sessions`,
+                },
+              )}`;
+              const providerLoading = loadingProviders.has(entry.provider);
+              return (
+                <div key={entry.providerInstanceId} className="flex flex-col gap-1">
+                  <dl className="flex items-baseline justify-between gap-4">
+                    <dt className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                      <span
+                        aria-hidden
+                        className="size-2 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: PROVIDER_PRESENTATION[entry.provider].color,
+                        }}
+                      />
+                      <ProviderMark provider={entry.provider} className="size-4" />
+                      <span className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="truncate">{entry.displayName}</span>
+                        {entry.endpointHost ? (
+                          <span className="truncate font-mono text-2xs text-muted-foreground">
+                            {entry.endpointHost}
+                          </span>
+                        ) : null}
+                        <span
+                          className={cn(
+                            "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
+                            figureClass(providerLoading),
+                          )}
+                        >
+                          {sessionLabel}
+                        </span>
+                      </span>
+                    </dt>
+                    <dd
+                      className={cn(
+                        "shrink-0 text-sm font-medium text-foreground tabular-nums",
+                        figureClass(providerLoading),
+                      )}
+                    >
+                      {gt`${{ tokens: formatTokens(entry.totalTokens, locale) }} ${plural(
+                        { n: Math.round(entry.totalTokens) },
+                        { one: "token", other: "tokens" },
+                      )}`}
+                    </dd>
+                  </dl>
+                  <p
+                    className={cn(
+                      "text-xs text-muted-foreground tabular-nums",
+                      figureClass(providerLoading),
+                    )}
+                  >
+                    {gt`${{ input: formatTokens(entry.tokens.uncachedInputTokens, locale) }} in · ${{ cached: formatTokens(entry.tokens.cachedInputTokens, locale) }} cached · ${{ cacheWrite: formatTokens(entry.tokens.cacheCreationTokens, locale) }} cache write · ${{ output: formatTokens(entry.tokens.outputTokens, locale) }} out`}
+                  </p>
+                </div>
+              );
+            })}
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">
@@ -969,7 +1042,8 @@ function UsageOverview({
                 </tr>
               ) : (
                 breakdownModels.map((model, index) => {
-                  const key = `${model.provider}:${model.model}`;
+                  const key = usageModelKey(model);
+                  const isCustomApiModel = model.excludeFromCost === true;
                   const value = metric === "tokens" ? model.totalTokens : model.costUsd;
                   const hasBar = value > 0 && breakdownPeak > 0;
                   const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
@@ -990,7 +1064,14 @@ function UsageOverview({
                           )}
                         >
                           <ProviderMark provider={model.provider} className="size-3.5" />
-                          {model.model}
+                          <span>{model.model}</span>
+                          {isCustomApiModel && model.providerDisplayName ? (
+                            <span className="text-xs text-muted-foreground">
+                              {model.customApiEndpointHost
+                                ? `${model.providerDisplayName} · ${model.customApiEndpointHost}`
+                                : model.providerDisplayName}
+                            </span>
+                          ) : null}
                         </button>
                         {hasBar ? (
                           <div aria-hidden className={cn("mt-1.5 h-0.5 max-w-48", rowFigures)}>
@@ -1005,7 +1086,11 @@ function UsageOverview({
                         ) : null}
                       </td>
                       <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
-                        {isModelCostUnknown(model) ? (
+                        {isCustomApiModel ? (
+                          <span className="text-muted-foreground">
+                            <T>Tokens only</T>
+                          </span>
+                        ) : isModelCostUnknown(model) ? (
                           <span className="text-muted-foreground">
                             <T>Unpriced</T>
                           </span>

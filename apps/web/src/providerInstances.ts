@@ -12,6 +12,7 @@ import {
   type ServerSettings,
   type ServerProviderState,
 } from "@t3tools/contracts";
+import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
@@ -237,6 +238,7 @@ export function getDefaultProviderInstanceModel(
   return (
     entry.models.find((model) => model.isDefault && !model.isCustom)?.slug ??
     entry.models.find((model) => !model.isCustom)?.slug ??
+    entry.models.find((model) => model.isDefault)?.slug ??
     entry.models[0]?.slug ??
     DEFAULT_MODEL_BY_PROVIDER[entry.driverKind]
   );
@@ -313,6 +315,7 @@ export function resolveCycleAccountTarget(input: {
   const siblings = input.entries.filter(
     (entry) =>
       entry.driverKind === current.driverKind &&
+      areAuthTypesSwitchCompatible(current.snapshot.auth, entry.snapshot.auth) &&
       isProviderInstancePickerReady(entry) &&
       (input.lockedProvider === null || entry.driverKind === input.lockedProvider) &&
       (input.lockedContinuationGroupKey === undefined ||

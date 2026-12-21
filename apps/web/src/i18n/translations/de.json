@@ -6684,6 +6684,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Neuen Chat starten, um das Konto zu wechseln",
+  "ec2e101c811b7dc9": "Threads können nicht zwischen einem benutzerdefinierten API-Anbieter und einem OAuth-Konto wechseln.",
   "145baffff9aafcf6": "Starte einen neuen Chat, um den Anbieter zu wechseln",
   "7b703205a4518826": "In diesem Thread kann der Anbieter nach dem Start nicht gewechselt werden.",
   "7b4c5b2f6a7cacd3": "Der Thread hat sich geändert. Wähle eine Nachricht, um erneut zurückzuspulen.",
@@ -15898,10 +15900,12 @@
   "f52bb55b43d2db0c": "Identität",
   "13b83d289879b6f2": "Konfiguration",
   "9a31e29d56f5ffe8": "Anmelden",
+  "a81b218e863a7b76": "Benutzerdefinierte API",
   "0e8544b32529eff2": "Instanz-ID ist erforderlich.",
   "2769938afa6ea521": "Die Instanz-ID darf höchstens 64 Zeichen lang sein.",
   "26be4b5c77d7d068": "Die Instanz-ID muss mit einem Buchstaben beginnen und darf nur Buchstaben, Ziffern, '-' oder '_' enthalten.",
   "1353c99d1abbf66b": ["Eine Instanz namens '", ["id"], "' existiert bereits."],
+  "2e585ce8552387bb": "Anzeigename ist erforderlich.",
   "b32fc56bbecf4451": [["provider"], "-Workspace"],
   "a9985abc10c7d5b5": "Programmdatei ist erforderlich.",
   "6d514bae93eaa6c6": "Wähle einen ACP oder konfiguriere einen manuell.",
@@ -15922,6 +15926,7 @@
   "9d8cb9dccddedf93": ["Quellcode für ", ["name"], " (", ["id"], ") öffnen"],
   "bc0c8d53701032db": "Quellcode",
   "b4f559305d53abfa": "Bezeichnung",
+  "8a42e48fe41f6d04": "z. B. OpenRouter",
   "f127c8501fcc93c3": "z. B. Arbeit",
   "92dc35c84197a455": "Akzentfarbe",
   "a32bedfa7112003e": "Optionale Markierung, die in der Auswahl angezeigt wird.",
@@ -15946,10 +15951,12 @@
   "87885e38700e366f": "Oder aus der ACP Registry wählen",
   "2b69552f9e747c4e": "Registry durchsuchen",
   "9588289bb956e0d6": "Doku",
+  "3848b68234c38bca": "Wird in der Modellauswahl und der Anbieterliste angezeigt.",
   "100e99f08fd3ab4b": "Wird in der Anbieterliste angezeigt.",
   "e628a0c1626b11b1": "Instanz-ID",
   "dc87902396b8ade4": "Buchstaben, Ziffern, '-' oder '_'.",
   "251dfec07b7c3612": "Dieser Treiber erfordert keine Konfiguration. Du kannst die Instanz jetzt hinzufügen.",
+  "bc376a8f59ae3452": "Benutzerdefinierte API",
   "08fe32f007e788f1": "Manuell konfigurieren",
   "bc6f486ec0d07be1": "Bearer-Token (optional)",
   "31effb8eda96d61c": "Verwaltungsschlüssel",
@@ -18366,6 +18373,8 @@
   "d756b352c0ab8b98": "Inkompatibel",
   "cefb1c0307768675": "Nicht unterstützt",
   "bd07ccc79ad985fc": "Eingeschränkt unterstützt",
+  "29ad835db1c5398b": ["Benutzerdefinierte API · ", ["host"]],
+  "65549e7ced7c3dde": "Benutzerdefinierte API",
   "99bf362c59c64097": [["status"], ", Details anzeigen"],
   "2e8d6bb7d3ab294e": [["provider"], " auswählen"],
   "18e3d04a9ccf0009": ["Wird aktualisiert · ", ["progress"]],
@@ -18543,6 +18552,7 @@
   "f3d22b20bb1626fd": "Der Update-Befehl des Anbieters konnte nicht gestartet werden.",
   "bf8dc75bfb03ff52": "Anbieterinstanz konnte nicht aktualisiert werden",
   "5d881b1da35dc7e6": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere Multitasking dort.",
+  "5130b358e05689a3": "Der verwaltete Profilordner und der gespeicherte API-Schlüssel werden ebenfalls dauerhaft gelöscht.",
   "f4eb47274d0f596e": "Alle gespeicherten verwalteten Anmeldedateien und der isolierte native Sitzungsverlauf für dieses Konto werden ebenfalls dauerhaft gelöscht.",
   "169deb753849aaea": ["Die Anbieterinstanz ", ["provider"], " entfernen?"],
   "c7cbf68c5346e288": "Anbieterinstanz konnte nicht gelöscht werden",
@@ -19108,6 +19118,55 @@
   "a6163bffd6001d73": "1Password-Anbieter hinzufügen",
   "bb3d45845cb2f870": "Persönlich",
   "bfea440b9c1f4c9d": "Änderungen speichern",
+  "f7886bfcdaa06c71": [
+    "Anthropic-Messages-API-Endpunkt (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). Ein abschließendes",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " wird automatisch normalisiert."
+  ],
+  "8438376cd7672888": [
+    "OpenAI-Responses-API-Endpunkt (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). Ein abschließendes",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " wird automatisch normalisiert."
+  ],
+  "238919a1f4b44873": "Vom Endpunkt verfügbar (zum Hinzufügen oder Entfernen anklicken)",
+  "d76f635ed9a84ba4": "Modell hinzufügen",
+  "973a8fda8936c1d5": "Noch keine Modelle ausgewählt.",
+  "da3f094d112e08b6": [
+    "Prüft",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "vom Server aus, auf dem der Agent läuft."
+  ],
   "8fce5b783b71ed3f": [
     "Anbietervariablen auf ",
     {
@@ -21391,6 +21450,13 @@
   "7044ba9a74911be1": "Projektübersicht",
   "cb8537abe04821da": "name symbol emoji bild checkout entfernen löschen",
   "6a8eb002d70c2a5f": "Standardmodell",
+  "854782914058a308": "Wird für neue Threads und Verbindungsprüfungen verwendet.",
+  "d79f7f6b7880dac3": "Hintergrundmodell",
+  "1c0d19b1b418b366": "Wird anstelle von Haiku für integrierte Explore-Subagenten und Zusammenfassungen verwendet. Standardmäßig das Standardmodell.",
+  "d0fe45e4df152e6d": ["Wie Standard (", ["model"], ")"],
+  "4b600395ccdec9fc": "Verbindung",
+  "d6c57201cc3bb0b6": "Wird getestet...",
+  "044b2cc9f591b198": "Verbindung testen",
   "467875da50db85b7": "neuer thread projekt anbieter reasoning aufwand",
   "7faaa0f1c83fec5b": "ausweich agent anbieter nutzung aufgebraucht neue threads",
   "6d8e3d01a4c7a48f": "neuer thread standard laufzeitmodus beaufsichtigt genehmigungen änderungen automatisch annehmen vollzugriff",
@@ -22400,6 +22466,7 @@
   "f22f04439026c7a9": "Tokens",
   "ccc3d1ee721610e0": "Pro 1 Mio. Tokens",
   "d2ab31a194e6bdba": "Cache-Treffer",
+  "962f96a02b1421e8": "Nur Tokens",
   "b8edb943bfbbf168": [["share"], " der Kosten"],
   "3a736de489f995bd": "Kosten nach Typ",
   "9be2f7b6831b596e": "Tokens nach Typ",
@@ -22466,6 +22533,28 @@
     ]
   ],
   "537e46319d96bb6d": [["share"], " der Tokens · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "Token",
+        "other": "Tokens"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " Eing. · ",
+    ["cached"],
+    " Cache · ",
+    ["cacheWrite"],
+    " Cache-Schr. · ",
+    ["output"],
+    " Ausg."
+  ],
   "68fe54fc4a6d82fb": "Verarbeitete Tokens pro Stunde",
   "f1c45cccbcfd7a51": "Kosten pro Stunde",
   "0c581a229e4b9f18": "Verarbeitete Tokens pro Tag",
@@ -22525,6 +22614,7 @@
   "fc41173bcd7495a4": "Anteil",
   "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "Keine Aktivität in diesem Zeitraum.",
+  "002e9f5b4b7e732f": "Nur Tokens",
   "0a492183a4c7bb3d": "Ohne Preis",
   "7853bd9e23f25bb6": "Gesamt",
   "873ae13250e5bc5c": "Alle Umgebungen",
@@ -23288,6 +23378,24 @@
   "a0264063c718257f": "Anheften",
   "3f48a92617b7e6ce": "Angeheftet",
   "f505b62311ba6476": "Andere Umgebungen",
+  "7677b91d231fd7d5": "Basis-URL ist erforderlich.",
+  "145dea0a4d3d2aed": "Geben Sie eine gültige http://- oder https://-Basis-URL ohne Abfrageparameter ein.",
+  "8b930c2cb14f6234": "API-Schlüssel ist erforderlich.",
+  "ace5c51d8d8ff937": "Fügen Sie mindestens eine Modell-ID hinzu.",
+  "fdee18903e22703c": "Geben Sie zuerst eine Basis-URL ein.",
+  "ca153b07b8d733c4": "Modelle konnten nicht von diesem Endpunkt abgerufen werden.",
+  "cdcca2e25876a418": "Dieser Endpunkt hat keine Modellliste zurückgegeben.",
+  "aa03bb2667a43532": "Verbindungstest fehlgeschlagen.",
+  "0da3e450002baf99": "Dieser Endpunkt hat keine Modelle zurückgegeben. Fügen Sie Modell-IDs unten manuell hinzu.",
+  "e49918b37679f2a3": "Basis-URL",
+  "9e416fd6379f60ba": ["Normalisiert: ", ["url"]],
+  "a117c8344a58f7c1": "Wird sicher auf dem Server gespeichert und niemals an Clients zurückgesendet.",
+  "28bec552910cb0ea": "Rufen Sie Modelle vom Endpunkt ab oder geben Sie Modell-IDs manuell ein. Nur diese Modelle erscheinen in den Auswahlmenüs.",
+  "af3840bbedf3f1b8": "Wird abgerufen...",
+  "6f5b987e562ee37f": "Modelle abrufen",
+  "356283f5ac032271": "Ausgewählte Modelle",
+  "8c6b6554b00ce27d": "Standard",
+  "927ad58400635723": ["Modell ", ["model"], " entfernen"],
   "36fe056f9e13d36f": [["label"], " loslösen"],
   "b71568956ab7ff02": [["label"], " anheften"],
   "4b3c32488aeb6888": ["Die Sitzung dieses Geräts auf ", ["host"], " ist abgelaufen"],
