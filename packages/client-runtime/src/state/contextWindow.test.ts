@@ -212,7 +212,7 @@ describe("compactBeforeSendTokens", () => {
             ...provider,
             auth: {
               status: "authenticated" as const,
-              type: "customEndpoint",
+              type: "customApi",
               endpoint: "https://gateway.example.com",
             },
           }

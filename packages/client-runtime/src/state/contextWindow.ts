@@ -390,7 +390,8 @@ export function compactBeforeSendTokens(input: {
     liveUsage,
     providerThread,
   );
-  const isCustomApi = provider.auth?.type?.trim().toLowerCase() === "customendpoint";
+  const authType = provider.auth?.type?.trim().toLowerCase();
+  const isCustomApi = authType === "customapi" || authType === "customendpoint";
   return contextWindow !== null &&
     shouldOfferResumeCompaction({
       provider: provider.driver,

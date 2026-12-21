@@ -910,7 +910,7 @@ it.effect("auto_continue never fails over an OAuth thread onto a custom API prov
         status: "ready" as const,
         auth: {
           status: "authenticated" as const,
-          type: "customEndpoint",
+          type: "customApi",
           label: "Custom API",
           endpoint: "https://openrouter.ai",
         },

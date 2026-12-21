@@ -39,7 +39,7 @@ export function isCustomApiClaudeAccount(
   instance: ProviderInstanceConfig | undefined,
   provider?: Pick<ServerProvider, "auth">,
 ): boolean {
-  return isCustomApiConfig(instance?.config) || provider?.auth.type === "customEndpoint";
+  return isCustomApiConfig(instance?.config) || provider?.auth.type === "customApi";
 }
 
 export function customApiClaudeEndpointHost(

@@ -244,6 +244,7 @@ import {
 import {
   buildClaudeCustomApiLaunch,
   prepareClaudeCustomApiLaunch,
+  scrubCustomApiKey,
 } from "../../provider/CustomApiLaunch.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -5570,13 +5571,25 @@ function claudeRewrittenVersion(
     : undefined;
 }
 
+function customApiRateLimitMessage(
+  detail: string | undefined,
+  customApiKey?: ClaudeSettings["customApiKey"],
+): string {
+  const base = "The custom API rate-limited this request (HTTP 429). Try again shortly.";
+  const scrubbed = detail ? scrubCustomApiKey(detail, customApiKey ?? "").trim() : "";
+  return scrubbed.length > 0 ? `${base}\n${scrubbed}` : base;
+}
+
 function providerFailureFromResult(
   message: SDKResultMessage,
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  customApi?: { readonly key: ClaudeSettings["customApiKey"] },
 ): OrchestrationV2ProviderFailure | null {
+  const isCustomApi = customApi !== undefined;
   const gatewayResetAt =
+    !isCustomApi &&
     failureHint === undefined &&
     message.subtype === "success" &&
     message.is_error &&
@@ -5599,7 +5612,8 @@ function providerFailureFromResult(
     });
   }
   const failureClass =
-    (message.subtype === "success" && message.api_error_status === 429) || usageLimited
+    !isCustomApi &&
+    ((message.subtype === "success" && message.api_error_status === 429) || usageLimited)
       ? "usage_limit"
       : "provider_error";
   const listedError = resultUserFacingError(message);
@@ -5611,14 +5625,18 @@ function providerFailureFromResult(
           makeProviderFailure({ message: message.result }).message.slice(0, 500),
         )
       : undefined;
+  const is429 = message.subtype === "success" && message.api_error_status === 429;
   const structuredError = isOverloadedResult(message)
     ? "Claude API is overloaded (529). Try again shortly."
-    : message.subtype === "success" && message.api_error_status === 429
-      ? "Claude API rate limit reached. Try again later."
+    : is429
+      ? isCustomApi
+        ? customApiRateLimitMessage(listedError ?? apiErrorMessage ?? message.result, customApi.key)
+        : "Claude API rate limit reached. Try again later."
       : terminalResultError(message.terminal_reason, failureHint ?? apiErrorMessage);
   if (message.subtype !== "success") {
+    const rawMessage = listedError ?? structuredError ?? message.errors.join("\n");
     return makeProviderFailure({
-      message: listedError ?? structuredError ?? message.errors.join("\n"),
+      message: isCustomApi ? scrubCustomApiKey(rawMessage, customApi.key) : rawMessage,
       code: message.subtype,
       class: failureClass,
     });
@@ -5629,7 +5647,7 @@ function providerFailureFromResult(
   const apiErrorStatus = message.api_error_status ?? null;
   // API-key sessions get no rate_limit_info, so a gateway's 429 carries its reset only as text.
   const resetAt =
-    apiErrorStatus === 429 && message.result.startsWith("API Error:")
+    !isCustomApi && apiErrorStatus === 429 && message.result.startsWith("API Error:")
       ? gatewayCooldownResetAt(
           // CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.
           message.result.startsWith(
@@ -5647,8 +5665,12 @@ function providerFailureFromResult(
           receivedAt,
         )
       : undefined;
+  const rawMessage =
+    isCustomApi && is429
+      ? structuredError!
+      : (listedError ?? structuredError ?? failureHint ?? message.result);
   return makeProviderFailure({
-    message: listedError ?? structuredError ?? failureHint ?? message.result,
+    message: isCustomApi ? scrubCustomApiKey(rawMessage, customApi.key) : rawMessage,
     code:
       apiErrorStatus === null
         ? (message.terminal_reason ?? "sdk_result_error")
@@ -5659,17 +5681,25 @@ function providerFailureFromResult(
   });
 }
 
-function providerFailureFromApiRetry(message: SDKAPIRetryMessage): OrchestrationV2ProviderFailure {
+function providerFailureFromApiRetry(
+  message: SDKAPIRetryMessage,
+  isCustomApi = false,
+): OrchestrationV2ProviderFailure {
   const errorName = message.error.replaceAll("_", " ");
   return makeProviderFailure({
-    message: `Claude API ${errorName}.`,
+    message:
+      isCustomApi && message.error_status === 429
+        ? customApiRateLimitMessage(undefined)
+        : `Claude API ${errorName}.`,
     code:
       message.error_status === null
         ? message.error
         : `api_error_${Math.trunc(message.error_status)}`,
     class:
       message.error_status === 429
-        ? "usage_limit"
+        ? isCustomApi
+          ? "provider_error"
+          : "usage_limit"
         : message.error_status === null
           ? "transport_error"
           : "provider_error",
@@ -12520,6 +12550,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
           }
           if (message.type === "rate_limit_event") {
+            if (adapterOptions.settings.customApiEnabled === true) return;
             const rateLimitInfo = message.rate_limit_info;
             if (!rateLimitInfo) return;
             const names = adapterOptions.scopedLimitNames
@@ -13267,7 +13298,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               maxAttempts: Math.max(1, Math.trunc(message.max_retries)),
               retryDelayMs: Math.max(0, Math.trunc(message.retry_delay_ms)),
             };
-            const failure = providerFailureFromApiRetry(message);
+            const failure = providerFailureFromApiRetry(
+              message,
+              adapterOptions.settings.customApiEnabled === true,
+            );
             const itemOrdinal =
               previous?.itemOrdinal ??
               (yield* resolveItemOrdinal(context, `terminal-failure:${context.providerTurnId}`));
@@ -14092,7 +14126,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (!isClaudeProviderContinuationTurn(context.input)) {
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
+            const isCustomApi = adapterOptions.settings.customApiEnabled === true;
             const usageLimited =
+              !isCustomApi &&
               context.authenticationFailureMessage === undefined &&
               (context.rejectedRateLimitTypes.size > 0 ||
                 context.latestAssistantRateLimit !== null) &&
@@ -14147,6 +14183,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    isCustomApi ? { key: adapterOptions.settings.customApiKey } : undefined,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;

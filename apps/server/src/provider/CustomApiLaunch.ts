@@ -62,6 +62,17 @@ export function hasResolvedCustomApiKey(value: ClaudeSettings["customApiKey"]): 
   return readPlainSecret(value).length > 0;
 }
 
+export function scrubCustomApiKey(text: string, key: ClaudeSettings["customApiKey"]): string {
+  const secret = readPlainSecret(key);
+  if (secret.length === 0) return text;
+  let scrubbed = text.replaceAll(secret, "[redacted]");
+  const encoded = encodeURIComponent(secret);
+  if (encoded !== secret) {
+    scrubbed = scrubbed.replaceAll(encoded, "[redacted]");
+  }
+  return scrubbed;
+}
+
 export function customApiProviderModels(
   customModels: ClaudeSettings["customModels"] | CodexSettings["customModels"],
   defaultModel: string,

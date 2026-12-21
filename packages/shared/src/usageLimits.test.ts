@@ -137,8 +137,23 @@ describe("new thread model fallback", () => {
       driver: ProviderDriverKind.make("claudeAgent"),
       auth: {
         status: "authenticated",
-        type: "customEndpoint",
+        type: "customApi",
+        label: "Custom API",
         endpoint: "https://openrouter.ai",
+      },
+      usageLimits: {
+        checkedAt: limited.checkedAt,
+        windows: [{ ...window, usedPercent: 1 }],
+      },
+    });
+    const manualRouterClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent_manual_router"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: {
+        status: "authenticated",
+        type: "customEndpoint",
+        label: "Custom API endpoint",
+        endpoint: "https://manual-proxy.example.com",
       },
       usageLimits: {
         checkedAt: limited.checkedAt,
@@ -210,9 +225,13 @@ describe("new thread model fallback", () => {
     ]);
 
     expect(isCustomApiAuth(openRouterClaude.auth)).toBe(true);
+    expect(isCustomApiAuth(manualRouterClaude.auth)).toBe(false);
     expect(isCustomApiAuth(primaryClaude.auth)).toBe(false);
     expect(areAuthTypesSwitchCompatible(primaryClaude.auth, openRouterClaude.auth)).toBe(false);
     expect(areAuthTypesSwitchCompatible(openRouterClaude.auth, primaryClaude.auth)).toBe(false);
+    // Manual router accounts (customEndpoint) stay switch-compatible with OAuth.
+    expect(areAuthTypesSwitchCompatible(primaryClaude.auth, manualRouterClaude.auth)).toBe(true);
+    expect(areAuthTypesSwitchCompatible(manualRouterClaude.auth, primaryClaude.auth)).toBe(true);
     expect(areAuthTypesSwitchCompatible(primaryClaude.auth, sharedPersonalClaude.auth)).toBe(true);
 
     // Reverse direction: a custom API account never fails over to an OAuth account.

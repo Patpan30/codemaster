@@ -918,7 +918,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         ...(hasKey ? {} : { message: CUSTOM_API_MISSING_KEY_MESSAGE }),
         auth: {
           status: hasKey ? "authenticated" : "unauthenticated",
-          type: "customEndpoint",
+          type: "customApi",
           label: "Custom API",
           ...(endpoint ? { endpoint } : {}),
         },

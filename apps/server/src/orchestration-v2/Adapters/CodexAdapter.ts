@@ -163,6 +163,7 @@ import {
   buildCodexCustomApiLaunch,
   CUSTOM_API_MISSING_KEY_MESSAGE,
   hasResolvedCustomApiKey,
+  scrubCustomApiKey,
 } from "../../provider/CustomApiLaunch.ts";
 import {
   boundProviderEventForLogging,
@@ -1451,8 +1452,9 @@ function codexUsageLimitError(
 function codexTerminalFailureClass(
   errorInfo: CodexErrorInfo | null | undefined,
   code: string | null,
+  isCustomApi = false,
 ) {
-  if (codexUsageLimitError(code, errorInfo)) return "usage_limit";
+  if (codexUsageLimitError(code, errorInfo)) return isCustomApi ? "provider_error" : "usage_limit";
   if (typeof errorInfo === "object" && errorInfo !== null) {
     const transport =
       "responseStreamDisconnected" in errorInfo
@@ -1508,6 +1510,22 @@ function failureResetAt(
     activeCodexUsageLimit(snapshot, text?.failedAt)?.resetAt ??
     (text === undefined ? null : codexMessageResetAt(failure.message, text.failedAt, text.zone))
   );
+}
+
+function sanitizeCodexCustomApiFailure(
+  failure: OrchestrationV2ProviderFailure,
+  customApiKey: CodexSettings["customApiKey"],
+  isRateLimited: boolean,
+): OrchestrationV2ProviderFailure {
+  const scrubbed = scrubCustomApiKey(failure.message, customApiKey).trim();
+  const base = "The custom API rate-limited this request (HTTP 429). Try again shortly.";
+  return {
+    ...failure,
+    class: failure.class === "usage_limit" ? "provider_error" : failure.class,
+    message: isRateLimited ? (scrubbed.length > 0 ? `${base}\n${scrubbed}` : base) : scrubbed,
+    retryable: isRateLimited ? true : failure.retryable,
+    resetAt: null,
+  };
 }
 
 interface ActiveCodexTurnContext extends CodexSteerState {
@@ -6014,7 +6032,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             const update = codexRateLimitsToUpdate(payload.rateLimits, previous);
             // A running app-server can still report the previous login's allowance.
-            if (update && adapterOptions.onUsageLimits && isUsageLoginCurrent()) {
+            if (
+              update &&
+              adapterOptions.onUsageLimits &&
+              isUsageLoginCurrent() &&
+              adapterOptions.settings.customApiEnabled !== true
+            ) {
               const checkedAt = DateTime.formatIso(yield* DateTime.now);
               yield* adapterOptions.onUsageLimits({ ...update, checkedAt });
             }
@@ -6303,25 +6326,38 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             if (context === undefined) {
               return;
             }
+            const isCustomApi = adapterOptions.settings.customApiEnabled === true;
             const notificationCode = codexErrorInfoCode(payload.error.codexErrorInfo);
+            const isRateLimited = codexUsageLimitError(
+              notificationCode,
+              payload.error.codexErrorInfo,
+            );
             if (!payload.willRetry) {
+              const rawFailure = withCodexManagedFailure(
+                makeProviderFailure({
+                  message: payload.error.additionalDetails?.trim() || payload.error.message,
+                  code: notificationCode,
+                  class: codexTerminalFailureClass(
+                    payload.error.codexErrorInfo,
+                    notificationCode,
+                    isCustomApi,
+                  ),
+                }),
+                payload.error,
+              );
               context.latestProviderFailure = {
                 nativeMessage: payload.error.message,
                 nativeCode: notificationCode,
                 ...(payload.error.codexErrorInfo === undefined
                   ? {}
                   : { errorInfo: payload.error.codexErrorInfo }),
-                failure: withCodexManagedFailure(
-                  makeProviderFailure({
-                    message: payload.error.additionalDetails?.trim() || payload.error.message,
-                    code: notificationCode,
-                    class: codexTerminalFailureClass(
-                      payload.error.codexErrorInfo,
-                      notificationCode,
-                    ),
-                  }),
-                  payload.error,
-                ),
+                failure: isCustomApi
+                  ? sanitizeCodexCustomApiFailure(
+                      rawFailure,
+                      adapterOptions.settings.customApiKey,
+                      isRateLimited,
+                    )
+                  : rawFailure,
               };
               return;
             }
@@ -6345,7 +6381,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             };
             const code = codexErrorInfoCode(payload.error.codexErrorInfo);
             const additionalDetails = payload.error.additionalDetails?.trim();
-            const failure = withCodexManagedFailure(
+            const rawRetryFailure = withCodexManagedFailure(
               makeProviderFailure({
                 message:
                   additionalDetails === undefined || additionalDetails.length === 0
@@ -6353,7 +6389,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     : additionalDetails,
                 code,
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
-                  ? "usage_limit"
+                  ? isCustomApi
+                    ? "provider_error"
+                    : "usage_limit"
                   : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
                     ? "transport_error"
                     : "provider_error",
@@ -6361,6 +6399,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }),
               payload.error,
             );
+            const failure = isCustomApi
+              ? sanitizeCodexCustomApiFailure(
+                  rawRetryFailure,
+                  adapterOptions.settings.customApiKey,
+                  isRateLimited,
+                )
+              : rawRetryFailure;
             const itemOrdinal =
               previous?.itemOrdinal ??
               (yield* resolveItemOrdinal(context, codexFailureItemKey(context)));
@@ -7659,9 +7704,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 input.failureErrorInfo === undefined
                   ? undefined
                   : codexErrorInfoCode(input.failureErrorInfo);
+              const isCustomApi = adapterOptions.settings.customApiEnabled === true;
               const failureClass = codexTerminalFailureClass(
                 input.failureErrorInfo,
                 failureCode ?? null,
+                isCustomApi,
               );
               // Retry exhaustion without a status cannot replace the notification's evidence.
               const completionHasClass =
@@ -7714,6 +7761,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const httpStatus =
                 codexErrorHttpStatus(input.failureErrorInfo) ??
                 (matchesNotification ? codexErrorHttpStatus(previousFailure.errorInfo) : null);
+              if (isCustomApi) {
+                const isRateLimited =
+                  httpStatus === 429 ||
+                  codexUsageLimitError(failureCode ?? null, input.failureErrorInfo);
+                failure = sanitizeCodexCustomApiFailure(
+                  failure,
+                  adapterOptions.settings.customApiKey,
+                  isRateLimited,
+                );
+              }
               return {
                 type: "turn.terminal",
                 driver: CODEX_PROVIDER,
@@ -7726,9 +7783,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
                 ...(failureItemId === undefined ? {} : { failureItemId }),
                 status: terminalStatus,
-                ...(httpStatus === 429 ? { rateLimited: true } : {}),
+                ...(!isCustomApi && httpStatus === 429 ? { rateLimited: true } : {}),
                 failure:
-                  failure.class === "usage_limit"
+                  !isCustomApi && failure.class === "usage_limit"
                     ? {
                         ...failure,
                         resetAt: failureResetAt(failure, yield* Ref.get(rateLimitSnapshot), {
@@ -7768,7 +7825,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           event: CodexRootTerminalEvent,
         ) {
           let current = event;
-          if (event.status === "failed" && context.latestProviderFailure?.needsQuotaCheck) {
+          const isCustomApi = adapterOptions.settings.customApiEnabled === true;
+          if (
+            !isCustomApi &&
+            event.status === "failed" &&
+            context.latestProviderFailure?.needsQuotaCheck
+          ) {
             // A stalled 429 alone is inconclusive. Use the latest allowance after the account read.
             const limit = activeCodexUsageLimit(
               yield* Ref.get(rateLimitSnapshot),
@@ -7785,7 +7847,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     retryable: false,
                   }),
             };
-          } else if (event.status === "failed" && event.failure.class === "usage_limit") {
+          } else if (
+            !isCustomApi &&
+            event.status === "failed" &&
+            event.failure.class === "usage_limit"
+          ) {
             current = {
               ...event,
               failure: {
@@ -7797,7 +7863,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             };
           }
           yield* emitProviderEvent(current);
-          if (current.status === "failed" && current.failure.class === "usage_limit") {
+          if (
+            !isCustomApi &&
+            current.status === "failed" &&
+            current.failure.class === "usage_limit"
+          ) {
             const item = makeProviderFailureTurnItem({
               ...(current.failureItemId === undefined ? {} : { id: current.failureItemId }),
               driver: CODEX_PROVIDER,
@@ -7821,13 +7891,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           event: CodexRootTerminalEvent,
         ) {
           let awaitsReset = false;
-          if (event.status === "failed" && context.latestProviderFailure?.needsQuotaCheck) {
+          const isCustomApi = adapterOptions.settings.customApiEnabled === true;
+          if (
+            !isCustomApi &&
+            event.status === "failed" &&
+            context.latestProviderFailure?.needsQuotaCheck
+          ) {
             const limit = activeCodexUsageLimit(
               yield* Ref.get(rateLimitSnapshot),
               yield* DateTime.now,
             );
             awaitsReset = limit?.resetAt == null;
-          } else if (event.status === "failed" && event.failure.class === "usage_limit") {
+          } else if (
+            !isCustomApi &&
+            event.status === "failed" &&
+            event.failure.class === "usage_limit"
+          ) {
             // The account read only reports the ordinary allowance, never a sharing cap's reset.
             awaitsReset =
               event.failure.resetAt == null &&
@@ -8509,7 +8588,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           function* (context: ActiveCodexTurnContext, state: ActiveCodexProviderRetry) {
             // Both retry notices and replacement turns keep the original deadline.
             yield* Effect.sleep(retryRemainingMs(state, yield* DateTime.now));
+            const isCustomApi = adapterOptions.settings.customApiEnabled === true;
             const generic429 =
+              !isCustomApi &&
               state.failure.class === "transport_error" &&
               state.failure.code === state.nativeCode &&
               codexErrorHttpStatus(state.errorInfo) === 429;

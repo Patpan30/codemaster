@@ -272,6 +272,7 @@ const NON_SUBSCRIPTION_AUTH_TYPES = new Set([
   "apikey",
   "api_key",
   "gemini-api-key",
+  "customapi",
   "customendpoint",
   "bedrock",
   "vertex",
@@ -284,7 +285,7 @@ export function isCustomApiAuth(
 ): boolean {
   if (!auth) return false;
   const normalizedType = auth.type?.trim().toLowerCase();
-  return normalizedType === "customendpoint";
+  return normalizedType === "customapi";
 }
 
 /**

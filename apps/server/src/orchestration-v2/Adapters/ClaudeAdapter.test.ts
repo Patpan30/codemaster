@@ -5742,6 +5742,47 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "classifies a custom API HTTP 429 as retryable provider_error instead of usage_limit and scrubs the key",
+    () =>
+      Effect.gen(function* () {
+        const fakeKey = "custom-gw-token-777";
+        const h = yield* makeClaudeHarness({
+          settings: {
+            ...DEFAULT_CLAUDE_SETTINGS,
+            customApiEnabled: true,
+            customApiBaseUrl: "https://gateway.example.com",
+            customApiKey: fakeKey,
+            customApiDefaultModel: "qwen/qwen3-coder",
+            customModels: ["qwen/qwen3-coder"],
+          },
+          environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+        });
+        yield* h.startTurn("Continue.");
+        yield* h.claude.emit(
+          F.result({
+            result: `API Error: 429 Rate limited for key ${fakeKey}`,
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: "api_error",
+          }),
+        );
+        const terminal = yield* h.awaitTerminal(1);
+        assert.equal(terminal.status, "failed");
+        if (terminal.status !== "failed") return;
+        assert.equal(terminal.failure.class, "provider_error");
+        assert.equal(terminal.failure.code, "api_error_429");
+        assert.equal(terminal.failure.retryable, true);
+        assert.isUndefined(terminal.failure.resetAt);
+        assert.include(
+          terminal.failure.message,
+          "The custom API rate-limited this request (HTTP 429). Try again shortly.",
+        );
+        assert.include(terminal.failure.message, "[redacted]");
+        assert.notInclude(terminal.failure.message, fakeKey);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
       const configDir = "/synthetic/Claude config";

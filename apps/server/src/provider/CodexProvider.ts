@@ -1367,7 +1367,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         ...(hasKey ? {} : { message: CUSTOM_API_MISSING_KEY_MESSAGE }),
         auth: {
           status: hasKey ? "authenticated" : "unauthenticated",
-          type: "customEndpoint",
+          type: "customApi",
           label: "Custom API",
           ...(endpoint ? { endpoint } : {}),
         },

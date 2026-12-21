@@ -263,7 +263,9 @@ export const ClaudeDriver: ProviderDriver<
           },
           {
             scopedLimitNames,
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            ...(isCustomApi
+              ? {}
+              : { onUsageLimits: (update) => snapshot.applyUsageLimits(update) }),
             onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
             modelCatalog,
             routeModelCatalog: modelRoutes.route,

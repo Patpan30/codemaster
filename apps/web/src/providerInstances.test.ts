@@ -397,7 +397,7 @@ describe("resolveCycleAccountTarget", () => {
         displayName: "OpenRouter",
         auth: {
           status: "authenticated",
-          type: "customEndpoint",
+          type: "customApi",
           label: "Custom API",
           endpoint: "https://openrouter.ai",
         },
@@ -441,7 +441,7 @@ describe("resolveCycleAccountTarget", () => {
         instanceId: customApiId,
         auth: {
           status: "authenticated",
-          type: "customEndpoint",
+          type: "customApi",
           endpoint: "https://openrouter.ai",
         },
       }),

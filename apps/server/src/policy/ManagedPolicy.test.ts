@@ -439,9 +439,60 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         providers: {
           allowedDrivers: ["claudeAgent", "codex"],
           lockedInstanceFields: {
-            claudeAgent: ["config.binaryPath", "environment.CLAUDE_CODE_USE_BEDROCK"],
+            claudeAgent: [
+              "config.binaryPath",
+              "config.customApiEnabled",
+              "environment.CLAUDE_CODE_USE_BEDROCK",
+            ],
           },
         },
+      });
+      // A pinned driver refuses a write that turns customApiEnabled on.
+      const customApiWrite = policy.providers.vetWrite(DEFAULT_SERVER_SETTINGS, {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [ProviderInstanceId.make("claudeAgent_custom")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: {
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com",
+            },
+          },
+        },
+      });
+      assert.deepEqual(customApiWrite, {
+        _tag: "Locked",
+        path: "providerInstances.claudeAgent_custom.config.customApiEnabled",
+      });
+      const codexPinned = yield* ManagedPolicy.fromDocument("/test/policy.json", {
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: {
+          providers: {
+            instances: {
+              [ProviderDriverKind.make("codex")]: {
+                locked: true,
+                launchArgs: "--strict-config",
+              },
+            },
+          },
+        },
+      });
+      const codexCustomApiWrite = codexPinned.providers.vetWrite(DEFAULT_SERVER_SETTINGS, {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [ProviderInstanceId.make("codex_custom")]: {
+            driver: ProviderDriverKind.make("codex"),
+            config: {
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com",
+            },
+          },
+        },
+      });
+      assert.deepEqual(codexCustomApiWrite, {
+        _tag: "Locked",
+        path: "providerInstances.codex_custom.config.customApiEnabled",
       });
       assert.equal(
         disallowedDriverReason(policy.summary, ProviderDriverKind.make("cursor")),

@@ -337,7 +337,9 @@ export const CodexDriver: ProviderDriver<
             config,
           },
           {
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            ...(isCustomApi
+              ? {}
+              : { onUsageLimits: (update) => snapshot.applyUsageLimits(update) }),
             usageLogin: () => login,
             models: Effect.suspend(() => snapshot.getSnapshot).pipe(
               Effect.map((value) => value.models),

@@ -291,7 +291,10 @@ export function AddProviderInstanceDialog({
       existingIds,
     );
   const driverSettingsFields = deriveProviderSettingsFields(driverOption, undefined, m);
-  const isCustomApiFlow = isCustomApiMode && supportsCustomApiSetup(driver);
+  const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
+  const customApiLocked = Boolean(driverLocks?.configKeys.has("customApiEnabled"));
+  const canUseCustomApi = supportsCustomApiSetup(driver) && !customApiLocked;
+  const isCustomApiFlow = isCustomApiMode && canUseCustomApi;
   const customApiDriver = supportsCustomApiSetup(driver) ? driver : "claudeAgent";
   const customApiDraft = customApiDraftByDriver[customApiDriver] ?? emptyCustomApiFormDraft();
   const customApiTestState =
@@ -352,7 +355,7 @@ export function AddProviderInstanceDialog({
     setHasAttemptedSubmit(false);
   };
   const enterCustomApiFlow = () => {
-    if (!supportsCustomApiSetup(driver)) return;
+    if (!canUseCustomApi) return;
     setIsCustomApiMode(true);
     setHasAttemptedSubmit(false);
     setIdentityByDriver((existing) => {
@@ -482,7 +485,6 @@ export function AddProviderInstanceDialog({
   };
 
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
-  const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
   const isolationLocked = Boolean(driverLocks?.configKeys.has("isolationMode"));
   const canUseManagedIsolation =
     supportsManagedAccountIsolation(driver) && supportsManagedIsolation && !isolationLocked;
@@ -1041,9 +1043,11 @@ export function AddProviderInstanceDialog({
               (driver === "codex" || driver === "claudeAgent") &&
               canDirectSignInWithoutConfig ? (
                 <>
-                  <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
-                    <T>Custom API</T>
-                  </Button>
+                  {canUseCustomApi ? (
+                    <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
+                      <T>Custom API</T>
+                    </Button>
+                  ) : null}
                   <Button
                     variant="outline"
                     size="sm"
@@ -1066,7 +1070,7 @@ export function AddProviderInstanceDialog({
                         : gt`Sign in to Claude`}
                   </Button>
                 </>
-              ) : wizardStep === 0 && supportsCustomApiSetup(driver) ? (
+              ) : wizardStep === 0 && canUseCustomApi ? (
                 <>
                   <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
                     <T>Custom API</T>
@@ -1087,7 +1091,7 @@ export function AddProviderInstanceDialog({
                 initialAllowedDriver !== undefined &&
                 canDirectSignInWithoutConfig ? (
                 <>
-                  {supportsCustomApiSetup(driver) ? (
+                  {canUseCustomApi ? (
                     <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
                       <T>Custom API</T>
                     </Button>

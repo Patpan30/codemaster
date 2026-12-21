@@ -33,6 +33,7 @@ export function providerAuthLabel(
   auth: Pick<ServerProvider["auth"], "label" | "type">,
   resolve: MessageResolver = mSource,
 ): string | undefined {
+  if (auth.type === "customApi") return resolve(msg("Custom API"));
   if (auth.type === "customEndpoint") return resolve(msg("Custom API endpoint"));
   return auth.label ?? auth.type;
 }

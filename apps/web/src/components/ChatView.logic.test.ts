@@ -1279,7 +1279,7 @@ describe("getStartedThreadModelChangeBlockReason", () => {
         instanceId: customApiId,
         auth: {
           status: "authenticated" as const,
-          type: "customEndpoint",
+          type: "customApi",
           endpoint: "https://openrouter.ai",
         },
       },

@@ -429,6 +429,7 @@ const make = Effect.gen(function* () {
       !auth.endpoint &&
       auth.type !== "apiKey" &&
       auth.type !== "customEndpoint" &&
+      auth.type !== "customApi" &&
       auth.type !== "bedrock" &&
       auth.type !== "vertex" &&
       (auth.status === "unknown" || auth.email || auth.workspaceId || auth.profileId)
