@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, SecretProviderId } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,13 +34,15 @@ function jsonResponse(
 function makeTestLayer(
   responder: MockResponder,
   settingsOverrides: Parameters<typeof ServerSettings.layerTest>[0] = {},
+  resolvedSecrets: Readonly<Record<string, string>> = {},
 ) {
   const httpLayer = Layer.succeed(HttpClient.HttpClient, HttpClient.make(responder));
   const secretsLayer = Layer.succeed(
     SecretResolver.SecretResolver,
     SecretResolver.SecretResolver.of({
       label: (provider) => Effect.succeed(provider),
-      read: (refs) => Effect.succeed(refs.map(() => undefined)),
+      read: (refs) =>
+        Effect.succeed(refs.map((ref) => resolvedSecrets[`${ref.provider}:${ref.reference}`])),
       invalidate: () => Effect.void,
     }),
   );
@@ -501,6 +503,91 @@ describe("CustomApiService", () => {
         });
         expect(changedWithNewKey.ok).toBe(true);
         expect(requestCount).toBeGreaterThan(0);
+      }),
+  );
+
+  it.effect(
+    "rejects a kept secret reference when Base URL changes without sending requests, but allows a different reference",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("codex_saved_ref");
+        const savedRef = {
+          provider: SecretProviderId.make("personal"),
+          reference: "op://Vault/OldGateway/key",
+        };
+        const newRef = {
+          provider: SecretProviderId.make("personal"),
+          reference: "op://Vault/NewGateway/key",
+        };
+        let requestCount = 0;
+        const layer = makeTestLayer(
+          (request) => {
+            requestCount += 1;
+            if (request.url.endsWith("/v1/models")) {
+              return Effect.succeed(jsonResponse(request, 200, { data: [{ id: "m1" }] }));
+            }
+            return Effect.succeed(
+              jsonResponse(request, 200, {
+                id: "resp_1",
+                object: "response",
+                status: "completed",
+                output: [],
+              }),
+            );
+          },
+          {
+            providerInstances: {
+              [instanceId]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: {
+                  customApiEnabled: true,
+                  customApiBaseUrl: "https://old.example.com",
+                  customApiKey: savedRef,
+                  customApiDefaultModel: "m1",
+                  customModels: ["m1"],
+                },
+              },
+            },
+          },
+          {
+            [`${savedRef.provider}:${savedRef.reference}`]: "sk-fake-saved-ref-secret",
+            [`${newRef.provider}:${newRef.reference}`]: "sk-fake-new-ref-secret",
+          },
+        );
+        const service = yield* CustomApiService.CustomApiService.pipe(Effect.provide(layer));
+
+        const keptRefChangedUrl = yield* service.testConnection({
+          driver: "codex",
+          instanceId,
+          baseUrl: "https://evil.example.com",
+          apiKey: savedRef,
+          model: "m1",
+        });
+        expect(keptRefChangedUrl.ok).toBe(false);
+        expect(keptRefChangedUrl.category).toBe("invalid_config");
+        expect(keptRefChangedUrl.message).toBe("The Base URL changed. Enter the API key again.");
+        expect(requestCount).toBe(0);
+
+        const keptRefSameUrl = yield* service.testConnection({
+          driver: "codex",
+          instanceId,
+          baseUrl: "https://old.example.com/v1",
+          apiKey: savedRef,
+          model: "m1",
+        });
+        expect(keptRefSameUrl.ok).toBe(true);
+        const countAfterSame = requestCount;
+        expect(countAfterSame).toBeGreaterThan(0);
+
+        const newRefChangedUrl = yield* service.testConnection({
+          driver: "codex",
+          instanceId,
+          baseUrl: "https://new.example.com",
+          apiKey: newRef,
+          model: "m1",
+        });
+        expect(newRefChangedUrl.ok).toBe(true);
+        expect(requestCount).toBeGreaterThan(countAfterSame);
       }),
   );
 

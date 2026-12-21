@@ -147,7 +147,13 @@ export function validateCustomApiDraft(
   if (draft.baseUrl.trim().length === 0) return "missing_base_url";
   const normalizedBaseUrl = normalizeCustomApiBaseUrl(draft.baseUrl);
   if (normalizedBaseUrl === null) return "invalid_base_url";
-  if (savedDraft != null && draft.apiKeyConfigured) {
+  const keptSecretReference =
+    savedDraft != null &&
+    isSecretRef(draft.apiKey) &&
+    isSecretRef(savedDraft.apiKey) &&
+    draft.apiKey.provider === savedDraft.apiKey.provider &&
+    draft.apiKey.reference === savedDraft.apiKey.reference;
+  if (savedDraft != null && (draft.apiKeyConfigured || keptSecretReference)) {
     const savedBaseUrl = normalizeCustomApiBaseUrl(savedDraft.baseUrl) ?? savedDraft.baseUrl.trim();
     if (savedBaseUrl.length > 0 && savedBaseUrl !== normalizedBaseUrl) {
       return "base_url_changed";

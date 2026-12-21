@@ -360,7 +360,9 @@ const requiredScopesForRpcCall = (
   if (
     (method === WS_METHODS.deviceSimlockIdentity ||
       method === WS_METHODS.deviceEasAccount ||
-      method === WS_METHODS.serverListTextGeneratorModels) &&
+      method === WS_METHODS.serverListTextGeneratorModels ||
+      method === WS_METHODS.providerCustomApiListModels ||
+      method === WS_METHODS.providerCustomApiTestConnection) &&
     containsSecretReference(payload)
   ) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];

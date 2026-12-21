@@ -1260,6 +1260,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           );
         }
       }
+
+      // Custom API URL normalization: /v1-only changes keep the saved key, host changes clear it.
+      const customClaude = ProviderInstanceId.make("claudeAgent_custom_norm");
+      const customPatch = (baseUrl: string, key: SettingsSecretValue) => ({
+        providerInstances: {
+          [customClaude]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: {
+              customApiEnabled: true,
+              customApiBaseUrl: baseUrl,
+              customApiKey: key,
+            },
+          },
+        },
+      });
+      const customKeyOf = (settings: ServerSettings) =>
+        (settings.providerInstances[customClaude]?.config as { customApiKey?: unknown } | undefined)
+          ?.customApiKey;
+
+      yield* service.updateSettings(customPatch("https://router.test", "sk-fake-custom-saved-key"));
+      assert.equal(
+        customKeyOf(
+          yield* service.updateSettings(customPatch("https://router.test/v1/", SECRET_REDACTED)),
+        ),
+        "sk-fake-custom-saved-key",
+      );
+      assert.equal(
+        customKeyOf(
+          yield* service.updateSettings(customPatch("https://other.test/v1", SECRET_REDACTED)),
+        ),
+        "",
+      );
+
+      yield* service.updateSettings(customPatch("https://router.test/v1", reference));
+      assert.deepEqual(
+        customKeyOf(yield* service.updateSettings(customPatch("https://router.test", reference))),
+        reference,
+      );
+      assert.equal(
+        customKeyOf(yield* service.updateSettings(customPatch("https://other.test", reference))),
+        "",
+      );
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 

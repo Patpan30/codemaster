@@ -377,10 +377,15 @@ const make = Effect.gen(function* () {
     | { readonly _tag: "error"; readonly message: string },
     ProviderCustomApiError
   > {
-    const shouldReadStored =
-      input.apiKey === undefined || input.apiKey === "" || input.apiKey === SECRET_REDACTED;
+    const isInputReference = isSecretReference(input.apiKey);
+    const shouldCheckSaved =
+      input.instanceId !== undefined &&
+      (input.apiKey === undefined ||
+        input.apiKey === "" ||
+        input.apiKey === SECRET_REDACTED ||
+        isInputReference);
     let candidate: SettingsSecretValue = input.apiKey ?? "";
-    if (shouldReadStored && input.instanceId !== undefined) {
+    if (shouldCheckSaved) {
       const settings = yield* settingsService.getSettings.pipe(
         Effect.tapError((cause) => Effect.logWarning("custom-api.settings-read-failed", { cause })),
         Effect.mapError(
@@ -403,12 +408,18 @@ const make = Effect.gen(function* () {
           typeof config.customApiBaseUrl === "string"
             ? normalizeCustomApiBaseUrl(config.customApiBaseUrl)
             : null;
-        if (savedBase !== null && savedBase !== input.normalizedBaseUrl) {
+        const savedKey = config.customApiKey;
+        const keptReference =
+          isInputReference &&
+          isSecretReference(savedKey) &&
+          input.apiKey.provider === savedKey.provider &&
+          input.apiKey.reference === savedKey.reference;
+        const keptKey = !isInputReference || keptReference;
+        if (keptKey && savedBase !== null && savedBase !== input.normalizedBaseUrl) {
           return { _tag: "error", message: BASE_URL_CHANGED_MESSAGE };
         }
         // Only send the stored key back to the same base URL it was saved for.
-        if (savedBase === input.normalizedBaseUrl) {
-          const savedKey = config.customApiKey;
+        if (!isInputReference && savedBase === input.normalizedBaseUrl) {
           if (typeof savedKey === "string" || isSecretReference(savedKey)) {
             candidate = savedKey;
           }

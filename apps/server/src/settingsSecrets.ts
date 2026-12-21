@@ -13,6 +13,7 @@ import {
   UsageLimitSourceConfig,
   type UsageLimitSourceId,
   isSecretReference,
+  normalizeCustomApiBaseUrl,
   secretSettingsFields,
 } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
@@ -295,11 +296,17 @@ const destination = (url: unknown) => {
   return parsed.href;
 };
 
+const customApiDestination = (url: unknown) =>
+  typeof url === "string" ? (normalizeCustomApiBaseUrl(url) ?? destination(url)) : url;
+
 /** Per provider driver, the config field holding a secret and the one naming where it is sent. */
-const providerSecretDestinations = new Map<string, readonly [secret: string, url: string]>([
+const providerSecretDestinations = new Map<
+  string,
+  readonly [secret: string, url: string, normalize?: (url: unknown) => unknown]
+>([
   [openCodeClient.driverKind, ["serverPassword", "serverUrl"]],
-  ["claudeAgent", ["customApiKey", "customApiBaseUrl"]],
-  ["codex", ["customApiKey", "customApiBaseUrl"]],
+  ["claudeAgent", ["customApiKey", "customApiBaseUrl", customApiDestination]],
+  ["codex", ["customApiKey", "customApiBaseUrl", customApiDestination]],
 ]);
 
 /**
@@ -321,12 +328,12 @@ export function withoutRedirectedSecrets(
     previous: object | null | undefined,
     secret: string,
     url: string,
+    normalize: (value: unknown) => unknown = destination,
   ): T => {
     if (previous === null || previous === undefined) return entry;
     const fields = entry as Readonly<Record<string, unknown>>;
     const saved = previous as Readonly<Record<string, unknown>>;
-    return destination(saved[url]) !== destination(fields[url]) &&
-      kept(fields[secret], saved[secret])
+    return normalize(saved[url]) !== normalize(fields[url]) && kept(fields[secret], saved[secret])
       ? { ...entry, [secret]: "" }
       : entry;
   };

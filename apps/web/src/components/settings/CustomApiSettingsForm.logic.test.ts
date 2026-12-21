@@ -109,5 +109,30 @@ describe("CustomApiSettingsForm.logic", () => {
         saved,
       ),
     ).toBeNull();
+
+    const savedRef = { provider: "personal", reference: "op://Vault/Old/key" };
+    const otherRef = { provider: "personal", reference: "op://Vault/New/key" };
+    const savedWithRef = readCustomApiFormDraft({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://old.example.com",
+      customApiKey: savedRef,
+      customModels: ["m1"],
+      customApiDefaultModel: "m1",
+    });
+    expect(
+      validateCustomApiDraft({ ...savedWithRef, baseUrl: "https://new.example.com" }, savedWithRef),
+    ).toBe("base_url_changed");
+    expect(
+      validateCustomApiDraft(
+        { ...savedWithRef, baseUrl: "https://old.example.com/v1/" },
+        savedWithRef,
+      ),
+    ).toBeNull();
+    expect(
+      validateCustomApiDraft(
+        { ...savedWithRef, baseUrl: "https://new.example.com", apiKey: otherRef as never },
+        savedWithRef,
+      ),
+    ).toBeNull();
   });
 });
