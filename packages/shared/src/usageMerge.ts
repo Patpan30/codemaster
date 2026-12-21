@@ -911,3 +911,72 @@ export function mergeUsage(
     contractMismatches,
   };
 }
+
+const CUSTOM_API_SERIES_FALLBACK_COLORS = [
+  "#2563eb",
+  "#7c3aed",
+  "#059669",
+  "#d97706",
+  "#e11d48",
+  "#0891b2",
+  "#4f46e5",
+  "#c026d3",
+  "#ca8a04",
+  "#db2777",
+] as const;
+
+function normalizeSeriesColorKey(color: string): string {
+  return color.trim().toLowerCase();
+}
+
+export function resolveCustomApiSeriesColors(input: {
+  readonly customApiProviders: readonly Pick<CustomApiProviderTotals, "providerInstanceId">[];
+  readonly usedColors?: Iterable<string> | undefined;
+  readonly accentColors?: ReadonlyMap<ProviderInstanceId, string> | undefined;
+}): ReadonlyMap<ProviderInstanceId, string> {
+  const taken = new Set<string>();
+  if (input.usedColors !== undefined) {
+    for (const color of input.usedColors) {
+      const normalized = normalizeSeriesColorKey(color);
+      if (normalized.length > 0) taken.add(normalized);
+    }
+  }
+  const resolved = new Map<ProviderInstanceId, string>();
+  const remaining: ProviderInstanceId[] = [];
+  for (const entry of input.customApiProviders) {
+    const accent = input.accentColors?.get(entry.providerInstanceId)?.trim();
+    const accentKey = accent ? normalizeSeriesColorKey(accent) : undefined;
+    if (accent && accentKey && !taken.has(accentKey)) {
+      taken.add(accentKey);
+      resolved.set(entry.providerInstanceId, accent);
+    } else {
+      remaining.push(entry.providerInstanceId);
+    }
+  }
+  let fallbackIndex = 0;
+  for (const instanceId of remaining) {
+    let chosen: string | undefined;
+    for (let offset = 0; offset < CUSTOM_API_SERIES_FALLBACK_COLORS.length; offset += 1) {
+      const candidate =
+        CUSTOM_API_SERIES_FALLBACK_COLORS[
+          (fallbackIndex + offset) % CUSTOM_API_SERIES_FALLBACK_COLORS.length
+        ]!;
+      const candidateKey = normalizeSeriesColorKey(candidate);
+      if (!taken.has(candidateKey)) {
+        chosen = candidate;
+        taken.add(candidateKey);
+        fallbackIndex = (fallbackIndex + offset + 1) % CUSTOM_API_SERIES_FALLBACK_COLORS.length;
+        break;
+      }
+    }
+    if (chosen === undefined) {
+      chosen =
+        CUSTOM_API_SERIES_FALLBACK_COLORS[
+          fallbackIndex % CUSTOM_API_SERIES_FALLBACK_COLORS.length
+        ]!;
+      fallbackIndex = (fallbackIndex + 1) % CUSTOM_API_SERIES_FALLBACK_COLORS.length;
+    }
+    resolved.set(instanceId, chosen);
+  }
+  return resolved;
+}

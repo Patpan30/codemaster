@@ -11,7 +11,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { mergeUsage, type EnvironmentUsage } from "./usageMerge.ts";
+import { mergeUsage, resolveCustomApiSeriesColors, type EnvironmentUsage } from "./usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 
@@ -526,5 +526,47 @@ describe("mergeUsage", () => {
       provider: "claude",
       totalTokens: 1160,
     });
+  });
+});
+
+describe("resolveCustomApiSeriesColors", () => {
+  const gatewayA = ProviderInstanceId.make("claude_gateway_a");
+  const gatewayB = ProviderInstanceId.make("claude_gateway_b");
+  const gatewayC = ProviderInstanceId.make("claude_gateway_c");
+
+  it("uses each custom API instance's accent color when distinct from active series", () => {
+    const colors = resolveCustomApiSeriesColors({
+      customApiProviders: [{ providerInstanceId: gatewayA }, { providerInstanceId: gatewayB }],
+      usedColors: ["#d97757"],
+      accentColors: new Map([
+        [gatewayA, "#10b981"],
+        [gatewayB, "#6366f1"],
+      ]),
+    });
+
+    expect(colors.get(gatewayA)).toBe("#10b981");
+    expect(colors.get(gatewayB)).toBe("#6366f1");
+  });
+
+  it("keeps series colors distinct when custom APIs share a driver, omit accent colors, or collide", () => {
+    const colors = resolveCustomApiSeriesColors({
+      customApiProviders: [
+        { providerInstanceId: gatewayA },
+        { providerInstanceId: gatewayB },
+        { providerInstanceId: gatewayC },
+      ],
+      usedColors: ["#d97757"],
+      accentColors: new Map([
+        [gatewayA, "#d97757"],
+        [gatewayB, "#2563eb"],
+      ]),
+    });
+
+    expect(colors.get(gatewayB)).toBe("#2563eb");
+    expect(colors.get(gatewayA)).not.toBe("#d97757");
+    expect(colors.get(gatewayC)).not.toBe("#d97757");
+    expect(new Set([colors.get(gatewayA), colors.get(gatewayB), colors.get(gatewayC)]).size).toBe(
+      3,
+    );
   });
 });

@@ -1,6 +1,11 @@
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import { View } from "react-native";
 
-import type { DailyTotals } from "@t3tools/shared/usageMerge";
+import {
+  resolveCustomApiSeriesColors,
+  type CustomApiProviderTotals,
+  type DailyTotals,
+} from "@t3tools/shared/usageMerge";
 
 import { buildChartDays, type UsageChartMetric } from "./usageChartData";
 import { useProviderColors } from "./usageProviders";
@@ -8,13 +13,28 @@ import { useProviderColors } from "./usageProviders";
 export interface UsageDailyChartProps {
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
+  readonly customApiProviders?: readonly CustomApiProviderTotals[];
+  readonly customApiColors?: ReadonlyMap<ProviderInstanceId, string>;
   readonly metric: UsageChartMetric;
   readonly height: number;
 }
 
-export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChartProps) {
+export function UsageDailyChart({
+  days,
+  daily,
+  customApiProviders,
+  customApiColors,
+  metric,
+  height,
+}: UsageDailyChartProps) {
   const colors = useProviderColors();
-  const chartDays = buildChartDays(days, daily, metric);
+  const chartDays = buildChartDays(days, daily, metric, customApiProviders);
+  const resolvedCustomColors =
+    customApiColors ??
+    resolveCustomApiSeriesColors({
+      customApiProviders: customApiProviders ?? [],
+      usedColors: Object.values(colors),
+    });
   const max = chartDays.reduce((peak, day) => Math.max(peak, day.total), 0);
 
   return (
@@ -28,10 +48,13 @@ export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChart
         >
           {day.values.map((entry) => (
             <View
-              key={entry.provider}
+              key={entry.key}
               style={{
                 height: max === 0 ? 0 : (entry.value / max) * height,
-                backgroundColor: colors[entry.provider],
+                backgroundColor:
+                  (entry.providerInstanceId
+                    ? resolvedCustomColors.get(entry.providerInstanceId)
+                    : undefined) ?? colors[entry.provider],
               }}
             />
           ))}

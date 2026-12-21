@@ -3,10 +3,11 @@ import type { ProviderInstanceId, UsageProviderKind } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import type {
-  CustomApiProviderTotals,
-  DailyTotals,
-  HourlyTotals,
+import {
+  resolveCustomApiSeriesColors,
+  type CustomApiProviderTotals,
+  type DailyTotals,
+  type HourlyTotals,
 } from "@t3tools/shared/usageMerge";
 import {
   formatDayShort,
@@ -31,6 +32,7 @@ export type UsageChartMetric = "tokens" | "cost";
 interface UsageProviderChartProps {
   readonly providers: readonly UsageProviderKind[];
   readonly customApiProviders?: readonly CustomApiProviderTotals[];
+  readonly customApiColors?: ReadonlyMap<ProviderInstanceId, string>;
   readonly loadingProviders?: ReadonlySet<UsageProviderKind>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
@@ -80,6 +82,7 @@ function buildChartSeries(
   customApiProviders: readonly CustomApiProviderTotals[],
   metric: UsageChartMetric,
   loadingProviders: ReadonlySet<UsageProviderKind>,
+  customApiColors?: ReadonlyMap<ProviderInstanceId, string>,
 ): readonly ChartSeries[] {
   const providerSeries: ChartSeries[] = providers.map((provider) => ({
     key: `provider:${provider}`,
@@ -90,13 +93,21 @@ function buildChartSeries(
     loading: loadingProviders.has(provider),
   }));
   if (metric !== "tokens") return providerSeries;
+  const resolvedCustomColors =
+    customApiColors ??
+    resolveCustomApiSeriesColors({
+      customApiProviders,
+      usedColors: providers.map((provider) => PROVIDER_PRESENTATION[provider].color),
+    });
   const customSeries: ChartSeries[] = customApiProviders.map((entry) => ({
     key: `customApi:${entry.providerInstanceId}`,
     kind: "customApi",
     provider: entry.provider,
     providerInstanceId: entry.providerInstanceId,
     label: entry.displayName,
-    color: PROVIDER_PRESENTATION[entry.provider].color,
+    color:
+      resolvedCustomColors.get(entry.providerInstanceId) ??
+      PROVIDER_PRESENTATION[entry.provider].color,
     loading: loadingProviders.has(entry.provider),
   }));
   return [...providerSeries, ...customSeries];
@@ -317,6 +328,13 @@ function UsageChartTooltip({
         return (
           <div key={item.key} className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-1.5 text-muted-foreground">
+              {item.kind === "customApi" ? (
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+              ) : null}
               <ProviderInstanceIcon
                 driverKind={driverKind}
                 displayName={item.label}
@@ -472,6 +490,7 @@ function UsageChartPlot({
 export function UsageProviderChart({
   providers,
   customApiProviders = NO_CUSTOM_API_PROVIDERS,
+  customApiColors,
   loadingProviders = NONE_LOADING,
   days,
   daily,
@@ -491,7 +510,13 @@ export function UsageProviderChart({
   const byPeriod = new Map(
     totals.map((entry) => ["hourStart" in entry ? entry.hourStart : entry.day, entry]),
   );
-  const series = buildChartSeries(providers, customApiProviders, metric, loadingProviders);
+  const series = buildChartSeries(
+    providers,
+    customApiProviders,
+    metric,
+    loadingProviders,
+    customApiColors,
+  );
   const { columns, scale, paths, stepX } = buildChart(periods, byPeriod, metric, series);
 
   const toY = (value: number) => valueToY(value, scale.max);

@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import { usageProgress } from "@t3tools/client-runtime/state/usage-progress";
-import { type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type UsageProviderKind,
+} from "@t3tools/contracts";
 import {
   enumerateDays,
   enumerateHourStarts,
@@ -18,6 +23,7 @@ import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
 import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
 import {
   isModelCostUnknown,
+  resolveCustomApiSeriesColors,
   splitOutputTokens,
   type DailyTotals,
   type MergedUsage,
@@ -145,6 +151,25 @@ export function UsageScreen() {
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
+  const presentationsWithProviders = useAtomValue(
+    environmentPresentations.presentationsWithProvidersAtom,
+  );
+  const providerColors = useProviderColors();
+  const customApiAccentColors = new Map<ProviderInstanceId, string>();
+  for (const [id, presentation] of presentationsWithProviders) {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) continue;
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const accentColor = normalizeProviderAccentColor(provider.accentColor);
+      if (accentColor && !customApiAccentColors.has(provider.instanceId)) {
+        customApiAccentColors.set(provider.instanceId, accentColor);
+      }
+    }
+  }
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: merged.customApiProviders,
+    usedColors: merged.providers.map((entry) => providerColors[entry.provider]),
+    accentColors: customApiAccentColors,
+  });
   const progress = showingLimits
     ? { label: null, dimmed: false }
     : usageProgress(
@@ -367,6 +392,7 @@ export function UsageScreen() {
         dim(
           <ChartCard
             merged={merged}
+            customApiColors={customApiColors}
             days={chartDays}
             daily={chartTotals}
             metric={metric}
@@ -546,6 +572,7 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
 
 function ChartCard(props: {
   readonly merged: MergedUsage;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
   readonly metric: UsageChartMetric;
@@ -565,7 +592,12 @@ function ChartCard(props: {
       ? formatHourShort(props.days[index] ?? "", props.timeZone)
       : formatDayShort(day, locale);
 
-  const chartDays = buildChartDays(props.days, props.daily, props.metric);
+  const chartDays = buildChartDays(
+    props.days,
+    props.daily,
+    props.metric,
+    props.merged.customApiProviders,
+  );
   const scrubbed =
     scrubIndex !== null && scrubIndex >= 0 && scrubIndex < chartDays.length
       ? chartDays[scrubIndex]!
@@ -595,7 +627,7 @@ function ChartCard(props: {
                   ? scrubbed.values
                       .map(
                         (entry) =>
-                          `${PROVIDER_LABEL[entry.provider]} ${
+                          `${entry.label ?? PROVIDER_LABEL[entry.provider]} ${
                             props.metric === "cost"
                               ? formatUsd(entry.value, locale)
                               : formatTokens(entry.value, locale)
@@ -625,6 +657,8 @@ function ChartCard(props: {
         <UsageDailyChart
           days={props.days}
           daily={props.daily}
+          customApiProviders={props.merged.customApiProviders}
+          customApiColors={props.customApiColors}
           metric={props.metric}
           height={CHART_HEIGHT}
           onSelectIndex={setScrubIndex}
@@ -648,13 +682,19 @@ function ChartCard(props: {
         <UsageRows entries={props.merged.providers} metric={props.metric} />
       ) : null}
       {props.merged.customApiProviders.length > 0 ? (
-        <CustomApiUsageRows entries={props.merged.customApiProviders} />
+        <CustomApiUsageRows
+          entries={props.merged.customApiProviders}
+          customApiColors={props.customApiColors}
+        />
       ) : null}
     </View>
   );
 }
 
-function CustomApiUsageRows(props: { readonly entries: MergedUsage["customApiProviders"] }) {
+function CustomApiUsageRows(props: {
+  readonly entries: MergedUsage["customApiProviders"];
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const colors = useProviderColors();
@@ -677,7 +717,11 @@ function CustomApiUsageRows(props: { readonly entries: MergedUsage["customApiPro
                 {entry.displayName}
               </Text>
               <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <ColorKey color={colors[entry.provider]} />
+                <ColorKey
+                  color={
+                    props.customApiColors.get(entry.providerInstanceId) ?? colors[entry.provider]
+                  }
+                />
                 <Text fontSize={12} color={theme.secondary} numberOfLines={2} layout={{ flex: 1 }}>
                   {[entry.endpointHost, sessionLabel(entry.sessions, locale, m)]
                     .filter(Boolean)

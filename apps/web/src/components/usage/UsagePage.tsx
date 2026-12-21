@@ -7,9 +7,11 @@ import { Atom } from "effect/reactivity";
 import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
+  type ProviderInstanceId,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -26,6 +28,7 @@ import {
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,
+  resolveCustomApiSeriesColors,
   type DailyTotals,
   type HourlyTotals,
   type MergedUsage,
@@ -392,6 +395,16 @@ export function UsagePage() {
         (selectedEnvironmentIds === null || selectedEnvironmentIds.has(id)) &&
         (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
+  const customApiAccentColors = new Map<ProviderInstanceId, string>();
+  for (const [id, presentation] of presentationsWithProviders) {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) continue;
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const accentColor = normalizeProviderAccentColor(provider.accentColor);
+      if (accentColor && !customApiAccentColors.has(provider.instanceId)) {
+        customApiAccentColors.set(provider.instanceId, accentColor);
+      }
+    }
+  }
 
   const windowLabel =
     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
@@ -594,6 +607,7 @@ export function UsagePage() {
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
                 showChatGptSharing={showChatGptSharing}
+                customApiAccentColors={customApiAccentColors}
                 onSelectModel={selectUsageModel}
               />
             )}
@@ -605,6 +619,7 @@ export function UsagePage() {
           models={merged.models}
           environments={shown?.environments ?? selectedEnvironments}
           metric={metric === "tokens" ? "tokens" : "cost"}
+          customApiAccentColors={customApiAccentColors}
           chartWindow={{
             days,
             hours,
@@ -642,6 +657,7 @@ function UsageOverview({
   hiddenProviders,
   refreshingUsage,
   showChatGptSharing,
+  customApiAccentColors,
   onSelectModel,
 }: {
   readonly merged: MergedUsage;
@@ -655,6 +671,7 @@ function UsageOverview({
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
+  readonly customApiAccentColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly onSelectModel: (key: string) => void;
 }) {
   const gt = useGT();
@@ -703,6 +720,11 @@ function UsageOverview({
   const visibleCustomApiProviders = merged.customApiProviders.filter(
     (entry) => !hiddenProviders.has(entry.provider),
   );
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: visibleCustomApiProviders,
+    usedColors: activeProviders.map((provider) => PROVIDER_PRESENTATION[provider].color),
+    accentColors: customApiAccentColors,
+  });
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -853,7 +875,9 @@ function UsageOverview({
                       aria-hidden
                       className="mt-1.5 size-2 shrink-0 rounded-full"
                       style={{
-                        backgroundColor: PROVIDER_PRESENTATION[entry.provider].color,
+                        backgroundColor:
+                          customApiColors.get(entry.providerInstanceId) ??
+                          PROVIDER_PRESENTATION[entry.provider].color,
                       }}
                     />
                     <ProviderMark provider={entry.provider} className="mt-0.5 size-4 shrink-0" />
@@ -911,6 +935,7 @@ function UsageOverview({
           <UsageProviderChart
             providers={activeProviders}
             customApiProviders={visibleCustomApiProviders}
+            customApiColors={customApiColors}
             loadingProviders={chartLoadingProviders}
             days={days}
             daily={merged.daily}
@@ -1092,7 +1117,10 @@ function UsageOverview({
                               className="h-full rounded-full"
                               style={{
                                 width: `max(0.5rem, ${(value / breakdownPeak) * 100}%)`,
-                                backgroundColor: PROVIDER_PRESENTATION[model.provider].color,
+                                backgroundColor:
+                                  (isCustomApiModel && model.providerInstanceId
+                                    ? customApiColors.get(model.providerInstanceId)
+                                    : undefined) ?? PROVIDER_PRESENTATION[model.provider].color,
                               }}
                             />
                           </div>

@@ -1,8 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  USAGE_CONTRACT_VERSION,
+  type ProviderInstanceId,
+  type UsageProviderKind,
+} from "@t3tools/contracts";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import {
   updatingProvidersLabel,
@@ -12,6 +19,7 @@ import {
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,
+  resolveCustomApiSeriesColors,
   splitOutputTokens,
   type DailyTotals,
   type MergedUsage,
@@ -53,6 +61,7 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { environmentPresentations } from "../../state/presentation";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
@@ -205,6 +214,25 @@ function UsageScreen(props: {
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
+  const presentationsWithProviders = useAtomValue(
+    environmentPresentations.presentationsWithProvidersAtom,
+  );
+  const providerColors = useProviderColors();
+  const customApiAccentColors = new Map<ProviderInstanceId, string>();
+  for (const [id, presentation] of presentationsWithProviders) {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) continue;
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const accentColor = normalizeProviderAccentColor(provider.accentColor);
+      if (accentColor && !customApiAccentColors.has(provider.instanceId)) {
+        customApiAccentColors.set(provider.instanceId, accentColor);
+      }
+    }
+  }
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: merged.customApiProviders,
+    usedColors: merged.providers.map((entry) => providerColors[entry.provider]),
+    accentColors: customApiAccentColors,
+  });
   const showingLimits = view === "limits";
   const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
   const progress = usageProgress(
@@ -242,6 +270,7 @@ function UsageScreen(props: {
 
   const chart = {
     merged,
+    customApiColors,
     days: chartDays,
     daily: chartTotals,
     metric,
@@ -423,7 +452,10 @@ function UsageScreen(props: {
                             <View className="w-72 gap-4 rounded-[24px] border-continuous bg-grouped-card p-4">
                               <UsageSummary merged={merged} metric={metric} />
                               <UsageRows entries={merged.providers} metric={metric} />
-                              <CustomApiUsageRows entries={merged.customApiProviders} />
+                              <CustomApiUsageRows
+                                entries={merged.customApiProviders}
+                                customApiColors={customApiColors}
+                              />
                             </View>
                             <View className="min-w-0 flex-1">
                               <ChartCard
@@ -517,6 +549,7 @@ function UsageUpdating({
 
 function ChartCard(props: {
   readonly merged: MergedUsage;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
   readonly metric: UsageChartMetric;
@@ -536,7 +569,14 @@ function ChartCard(props: {
   const [fillHeight, setFillHeight] = useState(0);
   const height = props.fill ? Math.max(fillHeight, props.height) : props.height;
   const chart = hasActivity ? (
-    <UsageDailyChart days={props.days} daily={props.daily} metric={metric} height={height} />
+    <UsageDailyChart
+      days={props.days}
+      daily={props.daily}
+      customApiProviders={merged.customApiProviders}
+      customApiColors={props.customApiColors}
+      metric={metric}
+      height={height}
+    />
   ) : (
     <View style={{ height }} className="items-center justify-center">
       <Text className="text-base text-foreground-muted">
@@ -583,7 +623,10 @@ function ChartCard(props: {
       {props.title ? null : (
         <>
           <UsageRows entries={merged.providers} metric={metric} />
-          <CustomApiUsageRows entries={merged.customApiProviders} />
+          <CustomApiUsageRows
+            entries={merged.customApiProviders}
+            customApiColors={props.customApiColors}
+          />
         </>
       )}
     </View>
@@ -746,7 +789,13 @@ function UsageRows({
   );
 }
 
-function CustomApiUsageRows({ entries }: { readonly entries: MergedUsage["customApiProviders"] }) {
+function CustomApiUsageRows({
+  entries,
+  customApiColors,
+}: {
+  readonly entries: MergedUsage["customApiProviders"];
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
+}) {
   const colors = useProviderColors();
   const gt = useGT();
   const m = useMessages();
@@ -783,7 +832,10 @@ function CustomApiUsageRows({ entries }: { readonly entries: MergedUsage["custom
               <View className="flex-row items-center gap-1.5">
                 <View
                   className="size-2 rounded-full"
-                  style={{ backgroundColor: colors[entry.provider] }}
+                  style={{
+                    backgroundColor:
+                      customApiColors.get(entry.providerInstanceId) ?? colors[entry.provider],
+                  }}
                 />
                 <Text className="shrink text-sm tabular-nums text-foreground-muted">{detail}</Text>
               </View>
