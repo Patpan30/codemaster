@@ -168,6 +168,26 @@ export const claudeLocalSettingsDirectory = Effect.fn("claudeLocalSettingsDirect
   }
 });
 
+export const claudeSettingsFilesByPrecedence = Effect.fn("claudeSettingsFilesByPrecedence")(
+  function* (input: { readonly homePath: string; readonly cwd: string | null }) {
+    const path = yield* Path.Path;
+    const localDirectory =
+      input.cwd === null ? null : yield* claudeLocalSettingsDirectory(input.cwd);
+    return [
+      ...(input.cwd === null || localDirectory === null
+        ? []
+        : [
+            path.join(localDirectory, ".claude", "settings.local.json"),
+            ...(localDirectory === input.cwd
+              ? []
+              : [path.join(input.cwd, ".claude", "settings.local.json")]),
+            path.join(input.cwd, ".claude", "settings.json"),
+          ]),
+      path.join(input.homePath, "settings.json"),
+    ];
+  },
+);
+
 export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationGroupKey")(
   function* (
     config: Pick<ClaudeSettings, "homePath">,

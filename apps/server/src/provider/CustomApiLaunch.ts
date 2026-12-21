@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { claudeSettingsFilesByPrecedence, resolveClaudeHomePath } from "./Drivers/ClaudeHome.ts";
 
 const CODEX_CUSTOM_API_PROVIDER_ID = "t3_custom_api";
 export const CODEX_CUSTOM_API_ENV_KEY = "T3_CODEX_CUSTOM_API_KEY";
@@ -165,7 +166,7 @@ export function buildCodexCustomApiLaunch(input: {
     .join(" ");
 
   const trimmedLaunchArgs = input.launchArgs.trim();
-  const launchArgs = trimmedLaunchArgs.length > 0 ? `${overrides} ${trimmedLaunchArgs}` : overrides;
+  const launchArgs = trimmedLaunchArgs.length > 0 ? `${trimmedLaunchArgs} ${overrides}` : overrides;
 
   return { baseUrl, launchArgs, env };
 }
@@ -178,9 +179,40 @@ const ClaudeSettingsConflictShape = fromLenientJson(
 );
 const decodeConflictSettings = Schema.decodeUnknownEffect(ClaudeSettingsConflictShape);
 
+export interface ClaudeConflictSettingsSource {
+  readonly apiKeyHelper?: unknown;
+  readonly env?: Readonly<Record<string, unknown>> | undefined;
+}
+
 export interface ClaudeSettingsAuthConflict {
   readonly filePath: string;
   readonly keys: ReadonlyArray<string>;
+}
+
+function collectClaudeAuthConflicts(source: ClaudeConflictSettingsSource): ReadonlyArray<string> {
+  const keys: string[] = [];
+  if (typeof source.apiKeyHelper === "string" && source.apiKeyHelper.trim().length > 0) {
+    keys.push("apiKeyHelper");
+  }
+  const env = source.env;
+  if (env && typeof env === "object") {
+    if (Object.hasOwn(env, "ANTHROPIC_AUTH_TOKEN") && env.ANTHROPIC_AUTH_TOKEN !== undefined) {
+      keys.push("env.ANTHROPIC_AUTH_TOKEN");
+    }
+    if (
+      Object.hasOwn(env, "CLAUDE_CODE_OAUTH_TOKEN") &&
+      env.CLAUDE_CODE_OAUTH_TOKEN !== undefined
+    ) {
+      keys.push("env.CLAUDE_CODE_OAUTH_TOKEN");
+    }
+  }
+  return keys;
+}
+
+export function formatClaudeCustomApiSettingsConflictMessage(
+  conflict: ClaudeSettingsAuthConflict,
+): string {
+  return `Claude settings source '${conflict.filePath}' sets ${conflict.keys.join(", ")}, which overrides this custom API provider's credentials. Remove those entries to run this custom API provider.`;
 }
 
 export const detectClaudeCustomApiSettingsConflicts = Effect.fn(
@@ -188,20 +220,20 @@ export const detectClaudeCustomApiSettingsConflicts = Effect.fn(
 )(function* (input: {
   readonly configDir: string;
   readonly cwd: string | null;
-  readonly expectedBaseUrl: string;
+  readonly launchArgSettings?: ClaudeConflictSettingsSource | undefined;
 }): Effect.fn.Return<ClaudeSettingsAuthConflict | null, never, FileSystem.FileSystem | Path.Path> {
+  if (input.launchArgSettings !== undefined) {
+    const launchKeys = collectClaudeAuthConflicts(input.launchArgSettings);
+    if (launchKeys.length > 0) {
+      return { filePath: "--settings launch argument", keys: launchKeys };
+    }
+  }
+
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const candidateFiles = [
-    path.join(input.configDir, "settings.json"),
-    ...(input.cwd
-      ? [
-          path.join(input.cwd, ".claude", "settings.json"),
-          path.join(input.cwd, ".claude", "settings.local.json"),
-        ]
-      : []),
-  ];
-  const expectedNormalized = normalizeCustomApiBaseUrl(input.expectedBaseUrl);
+  const candidateFiles = yield* claudeSettingsFilesByPrecedence({
+    homePath: input.configDir,
+    cwd: input.cwd,
+  });
 
   for (const filePath of candidateFiles) {
     const raw = yield* fileSystem
@@ -210,31 +242,50 @@ export const detectClaudeCustomApiSettingsConflicts = Effect.fn(
     if (raw === undefined) continue;
     const parsed = yield* decodeConflictSettings(raw).pipe(Effect.orElseSucceed(() => undefined));
     if (!parsed) continue;
-    const keys: string[] = [];
-    if (typeof parsed.apiKeyHelper === "string" && parsed.apiKeyHelper.trim().length > 0) {
-      keys.push("apiKeyHelper");
-    }
-    const env = parsed.env;
-    if (env) {
-      if (
-        typeof env.ANTHROPIC_AUTH_TOKEN === "string" &&
-        env.ANTHROPIC_AUTH_TOKEN.trim().length > 0
-      ) {
-        keys.push("env.ANTHROPIC_AUTH_TOKEN");
-      }
-      if (typeof env.ANTHROPIC_API_KEY === "string" && env.ANTHROPIC_API_KEY.trim().length > 0) {
-        keys.push("env.ANTHROPIC_API_KEY");
-      }
-      if (typeof env.ANTHROPIC_BASE_URL === "string" && env.ANTHROPIC_BASE_URL.trim().length > 0) {
-        const candidateBase = normalizeCustomApiBaseUrl(env.ANTHROPIC_BASE_URL);
-        if (candidateBase !== expectedNormalized) {
-          keys.push("env.ANTHROPIC_BASE_URL");
-        }
-      }
-    }
+    const keys = collectClaudeAuthConflicts(parsed);
     if (keys.length > 0) {
       return { filePath, keys };
     }
   }
   return null;
+});
+
+export type PreparedClaudeCustomApiLaunch =
+  | { readonly _tag: "ok"; readonly launch: ClaudeCustomApiLaunch }
+  | { readonly _tag: "missing_key"; readonly message: string }
+  | {
+      readonly _tag: "settings_conflict";
+      readonly conflict: ClaudeSettingsAuthConflict;
+      readonly message: string;
+    };
+
+export const prepareClaudeCustomApiLaunch = Effect.fn(
+  "CustomApiLaunch.prepareClaudeCustomApiLaunch",
+)(function* (input: {
+  readonly settings: ClaudeSettings;
+  readonly baseEnvironment: NodeJS.ProcessEnv;
+  readonly cwd: string | null;
+  readonly launchArgSettings?: ClaudeConflictSettingsSource | undefined;
+  readonly windows?: boolean | undefined;
+}): Effect.fn.Return<PreparedClaudeCustomApiLaunch, never, FileSystem.FileSystem | Path.Path> {
+  if (!hasResolvedCustomApiKey(input.settings.customApiKey)) {
+    return { _tag: "missing_key", message: CUSTOM_API_MISSING_KEY_MESSAGE };
+  }
+  const launch = buildClaudeCustomApiLaunch(input.settings, input.baseEnvironment, {
+    windows: input.windows === true,
+  });
+  const configDir = yield* resolveClaudeHomePath(input.settings, launch.env);
+  const conflict = yield* detectClaudeCustomApiSettingsConflicts({
+    configDir,
+    cwd: input.cwd,
+    launchArgSettings: input.launchArgSettings,
+  });
+  if (conflict !== null) {
+    return {
+      _tag: "settings_conflict",
+      conflict,
+      message: formatClaudeCustomApiSettingsConflictMessage(conflict),
+    };
+  }
+  return { _tag: "ok", launch };
 });

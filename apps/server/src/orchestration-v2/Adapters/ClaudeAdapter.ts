@@ -231,7 +231,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
-  claudeLocalSettingsDirectory,
+  claudeSettingsFilesByPrecedence,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -243,9 +243,7 @@ import {
 } from "../../provider/Drivers/ClaudeHomeLayout.ts";
 import {
   buildClaudeCustomApiLaunch,
-  CUSTOM_API_MISSING_KEY_MESSAGE,
-  detectClaudeCustomApiSettingsConflicts,
-  hasResolvedCustomApiKey,
+  prepareClaudeCustomApiLaunch,
 } from "../../provider/CustomApiLaunch.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -2749,6 +2747,7 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  readonly customApiFlagEnv?: Readonly<Record<string, string>>;
   /**
    * The adapter found Claude in Chrome and no explicit choice, so the process starts with
    * CLAUDE_CODE_ENABLE_CFC=1. Claude Code still lets user and managed settings turn it off.
@@ -2817,9 +2816,10 @@ export function makeClaudeQueryOptions(input: {
   // pins the alias to itself. Custom API providers also map non-secret base URL and model aliases
   // via flag settings so user settings.json env cannot override them.
   const customApiFlagEnv =
-    input.settings?.customApiEnabled === true
+    input.customApiFlagEnv ??
+    (input.settings?.customApiEnabled === true
       ? buildClaudeCustomApiLaunch(input.settings, {}).flagSettingsEnv
-      : undefined;
+      : undefined);
   const aliasOverrideEnv =
     compiledSelection.pinnedAlias === undefined
       ? undefined
@@ -6627,23 +6627,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const settingsFilesByPrecedence = Effect.fn("ClaudeAdapter.settingsFilesByPrecedence")(function* (
     cwd: string | null,
   ) {
-    const localDirectory =
-      cwd === null
-        ? null
-        : yield* claudeLocalSettingsDirectory(cwd).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-          );
-    return [
-      ...(cwd === null || localDirectory === null
-        ? []
-        : [
-            path.join(localDirectory, ".claude", "settings.local.json"),
-            ...(localDirectory === cwd ? [] : [path.join(cwd, ".claude", "settings.local.json")]),
-            path.join(cwd, ".claude", "settings.json"),
-          ]),
-      path.join(homePath, "settings.json"),
-    ];
+    return yield* claudeSettingsFilesByPrecedence({ homePath, cwd }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
   });
   // Read a fresh snapshot per turn; settings can change while the SDK process stays alive.
   // Precedence: --settings > root local > cwd local > project > user > process environment.
@@ -15530,6 +15517,32 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const baseQueryEnvironment = {
+            ...adapterOptions.environment,
+            ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+          };
+          const preparedCustomApi =
+            adapterOptions.settings.customApiEnabled === true
+              ? yield* prepareClaudeCustomApiLaunch({
+                  settings: adapterOptions.settings,
+                  baseEnvironment: baseQueryEnvironment,
+                  cwd: turnInput.runtimePolicy.cwd,
+                  launchArgSettings,
+                  windows: hostPlatform === "win32",
+                }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                )
+              : null;
+          if (preparedCustomApi !== null && preparedCustomApi._tag !== "ok") {
+            return yield* new ClaudeAgentSdkQueryRunnerError({
+              method:
+                preparedCustomApi._tag === "missing_key"
+                  ? "customApiMissingKey"
+                  : "customApiSettingsConflict",
+              cause: new Error(preparedCustomApi.message),
+            });
+          }
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -15548,11 +15561,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
+            ...(preparedCustomApi !== null
+              ? { customApiFlagEnv: preparedCustomApi.launch.flagSettingsEnv }
+              : {}),
             environment: claudeQueryEnvironment(
-              {
-                ...adapterOptions.environment,
-                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
-              },
+              preparedCustomApi !== null ? preparedCustomApi.launch.env : baseQueryEnvironment,
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
@@ -15601,34 +15614,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const resolvedTurnCwd = yield* fileSystem
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
             .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
-          if (adapterOptions.settings.customApiEnabled === true) {
-            if (!hasResolvedCustomApiKey(adapterOptions.settings.customApiKey)) {
-              return yield* new ClaudeAgentSdkQueryRunnerError({
-                method: "customApiMissingKey",
-                cause: new Error(CUSTOM_API_MISSING_KEY_MESSAGE),
-              });
-            }
-            const configDir = yield* resolveClaudeHomePath(
-              adapterOptions.settings,
-              adapterOptions.environment,
-            ).pipe(Effect.provideService(Path.Path, path));
-            const conflict = yield* detectClaudeCustomApiSettingsConflicts({
-              configDir,
-              cwd: turnInput.runtimePolicy.cwd,
-              expectedBaseUrl: adapterOptions.settings.customApiBaseUrl,
-            }).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            );
-            if (conflict !== null) {
-              return yield* new ClaudeAgentSdkQueryRunnerError({
-                method: "customApiSettingsConflict",
-                cause: new Error(
-                  `Claude settings file '${conflict.filePath}' sets ${conflict.keys.join(", ")}, which overrides this custom API provider's credentials. Remove those entries from that file to run this custom API provider.`,
-                ),
-              });
-            }
-          }
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
           // Read right before opening so an update during startup counts too.

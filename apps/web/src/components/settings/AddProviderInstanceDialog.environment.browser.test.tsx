@@ -486,4 +486,33 @@ describe("AddProviderInstanceDialog environment routing", () => {
     });
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("resets Custom API mode when returning Back to step 0 so Sign in runs the non-custom flow", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    const claudeOption = [...document.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Claude"),
+    );
+    expect(claudeOption).toBeDefined();
+    await act(async () => (claudeOption as HTMLElement).click());
+    await click("Custom API");
+
+    // Return to step 0 and click Sign in to Claude.
+    await click("Back");
+    await click("Sign in to Claude");
+
+    expect(customApiMocks.testConnection).not.toHaveBeenCalled();
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_2",
+      instance: {
+        driver: "claudeAgent",
+        enabled: true,
+        accentColor: "#2563eb",
+        config: {
+          isolationMode: "shared",
+        },
+      },
+    });
+  });
 });

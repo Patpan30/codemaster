@@ -10,9 +10,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   type CodexSettings,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+  ProviderInstanceId,
   type ServerProvider,
   TextGenerationError,
 } from "@t3tools/contracts";
+import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
@@ -25,6 +27,12 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
+import {
+  buildCodexCustomApiLaunch,
+  CODEX_CUSTOM_API_ENV_KEY,
+  CUSTOM_API_MISSING_KEY_MESSAGE,
+  hasResolvedCustomApiKey,
+} from "../provider/CustomApiLaunch.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -291,8 +299,35 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             ),
           )
         : undefined;
-      const effectiveConfig = resolved?.config ?? codexConfig;
-      const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
+      const baseConfig = resolved?.config ?? codexConfig;
+      const baseEnvironment = resolved?.environment ?? resolvedEnvironment;
+      let effectiveConfig = baseConfig;
+      let effectiveEnvironment = baseEnvironment;
+      if (baseConfig.customApiEnabled === true) {
+        if (!hasResolvedCustomApiKey(baseConfig.customApiKey)) {
+          return yield* new TextGenerationError({
+            operation,
+            detail: CUSTOM_API_MISSING_KEY_MESSAGE,
+          });
+        }
+        const alreadyPrepared =
+          typeof baseEnvironment[CODEX_CUSTOM_API_ENV_KEY] === "string" &&
+          baseEnvironment[CODEX_CUSTOM_API_ENV_KEY].trim().length > 0 &&
+          tokenizeCliArgs(baseConfig.launchArgs).some((token) =>
+            token.includes('model_provider="t3_custom_api"'),
+          );
+        if (!alreadyPrepared) {
+          const customLaunch = buildCodexCustomApiLaunch({
+            instanceId: ProviderInstanceId.make("codex"),
+            config: baseConfig,
+            baseEnvironment,
+            launchArgs: baseConfig.launchArgs,
+            windows: (yield* HostProcess.Platform) === "win32",
+          });
+          effectiveConfig = { ...baseConfig, launchArgs: customLaunch.launchArgs };
+          effectiveEnvironment = customLaunch.env;
+        }
+      }
       const snapshot = yield* getSnapshot;
       const models = snapshot.models;
       const requestedModel = modelSelection.model;
@@ -308,10 +343,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
       const model =
         matchedModel ??
-        listed.find((candidate) => candidate.isDefault)?.slug ??
-        listed.find((candidate) => !candidate.isLegacy)?.slug ??
-        listed[0]?.slug ??
-        requestedModel;
+        (effectiveConfig.customApiEnabled === true
+          ? effectiveConfig.customApiDefaultModel.trim() ||
+            models.find((candidate) => candidate.isDefault)?.slug ||
+            models[0]?.slug ||
+            requestedModel
+          : (listed.find((candidate) => candidate.isDefault)?.slug ??
+            listed.find((candidate) => !candidate.isLegacy)?.slug ??
+            listed[0]?.slug ??
+            requestedModel));
       // The selection's options were chosen for the requested model and may not fit a fallback.
       const fellBack = matchedModel === undefined && model !== requestedModel;
       const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
@@ -321,7 +361,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
       const serviceTier =
-        resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
+        effectiveConfig.customApiEnabled === true || resolved || fellBack
+          ? undefined
+          : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
       const env = {
         ...codexAppServerEnvironment(effectiveEnvironment),

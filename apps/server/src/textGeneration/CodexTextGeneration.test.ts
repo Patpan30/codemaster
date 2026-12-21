@@ -155,6 +155,7 @@ function setTempDirectory(directory: string): () => void {
 function withFakeCodexEnv<A, E, R>(
   input: FakeCodexInput & {
     launchArgs?: string;
+    codexConfig?: Partial<Parameters<typeof decodeCodexSettings>[0]>;
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     cliVersion?: string | null;
@@ -166,8 +167,9 @@ function withFakeCodexEnv<A, E, R>(
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-text-" });
     const codexPath = yield* makeFakeCodexBinary(tempDir, input);
     const config = decodeCodexSettings({
+      ...input.codexConfig,
       binaryPath: codexPath,
-      launchArgs: input.launchArgs,
+      ...(input.launchArgs !== undefined ? { launchArgs: input.launchArgs } : {}),
     });
     const textGeneration = yield* makeCodexTextGeneration(
       config,
@@ -442,5 +444,64 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           }),
       );
     }),
+  );
+
+  it.effect(
+    "applies custom API -c overrides without leaking the key and refuses empty custom API keys",
+    () =>
+      Effect.gen(function* () {
+        const fakeKey = "sk-fake-codex-textgen-99";
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ title: "Custom Codex title" }),
+            requireArg: '-c model_provider="t3_custom_api"',
+            forbidArg: fakeKey,
+            codexConfig: {
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com",
+              customApiKey: fakeKey,
+              customApiDefaultModel: "gpt-custom",
+              customModels: ["gpt-custom"],
+            },
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const result = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Describe this change",
+                modelSelection: createModelSelection(
+                  ProviderInstanceId.make("codex_custom"),
+                  "gpt-custom",
+                ),
+              });
+              expect(result.title).toBe("Custom Codex title");
+            }),
+        );
+
+        const missingKeyError = yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ title: "Should not run" }),
+            codexConfig: {
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com",
+              customApiKey: "",
+              customApiDefaultModel: "gpt-custom",
+              customModels: ["gpt-custom"],
+            },
+          },
+          (textGeneration) =>
+            textGeneration
+              .generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Describe this change",
+                modelSelection: createModelSelection(
+                  ProviderInstanceId.make("codex_custom"),
+                  "gpt-custom",
+                ),
+              })
+              .pipe(Effect.flip),
+        );
+        expect(missingKeyError.detail).toContain("Custom API key is missing");
+      }),
   );
 });

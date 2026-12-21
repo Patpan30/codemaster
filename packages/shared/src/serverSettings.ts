@@ -75,7 +75,35 @@ export function fallbackTextGenerationModelSelection(
   const selectionsFor = (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => {
     const instance = providerInstances[instanceId];
     if (instance && instance.driver !== driver) return [];
-    const config = instance?.config as { customModels?: unknown } | undefined;
+    const config = instance?.config as
+      | {
+          customApiEnabled?: unknown;
+          customApiDefaultModel?: unknown;
+          customApiBackgroundModel?: unknown;
+          customModels?: unknown;
+        }
+      | undefined;
+    if (config?.customApiEnabled === true) {
+      const customModels = readCustomModelEntries(config.customModels).map((entry) => entry.slug);
+      const defaultModel =
+        typeof config.customApiDefaultModel === "string" &&
+        config.customApiDefaultModel.trim().length > 0
+          ? config.customApiDefaultModel.trim()
+          : (customModels[0] ?? "");
+      const backgroundModel =
+        driver === "claudeAgent" &&
+        typeof config.customApiBackgroundModel === "string" &&
+        config.customApiBackgroundModel.trim().length > 0
+          ? config.customApiBackgroundModel.trim()
+          : "";
+      const preferredModel = backgroundModel || defaultModel;
+      const candidates: ModelSelection[] = [];
+      if (preferredModel) candidates.push({ instanceId, model: preferredModel });
+      if (defaultModel && defaultModel !== preferredModel) {
+        candidates.push({ instanceId, model: defaultModel });
+      }
+      return candidates;
+    }
     const driverDefault = { instanceId, model: defaultTextGenerationModel(driver) };
     return threadDefault?.instanceId === instanceId &&
       readCustomModelEntries(config?.customModels).some(

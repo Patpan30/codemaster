@@ -211,7 +211,7 @@ export const CodexDriver: ProviderDriver<
     enabled,
     config,
   }) {
-    if (config.setupMode === "managed")
+    if (config.setupMode === "managed" && config.customApiEnabled !== true)
       return yield* makeManagedCodexProvider({
         instanceId,
         displayName,

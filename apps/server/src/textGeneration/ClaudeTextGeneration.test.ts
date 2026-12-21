@@ -206,6 +206,92 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
       ),
   );
 
+  it.effect(
+    "applies custom API flag settings without leaking the key and rejects conflicting settings.json auth",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-custom-api-" });
+        const cleanHome = path.join(root, "clean-home");
+        const conflictHome = path.join(root, "conflict-home");
+        yield* fs.makeDirectory(cleanHome, { recursive: true });
+        yield* fs.makeDirectory(conflictHome, { recursive: true });
+        const settingsLog = path.join(root, "flag-settings.json");
+        const fakeKey = "sk-fake-textgen-secret-42";
+
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({ structured_output: { title: "Gateway title" } }),
+            argsMustNotContain: fakeKey,
+            settingsLog,
+            claudeConfig: {
+              homePath: cleanHome,
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com/v1",
+              customApiKey: fakeKey,
+              customApiDefaultModel: "qwen/qwen3-coder",
+              customApiBackgroundModel: "qwen/qwen3-fast",
+              customModels: ["qwen/qwen3-coder", "qwen/qwen3-fast"],
+            },
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const generated = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Write a short title",
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claudeAgent_custom"),
+                  model: "qwen/qwen3-fast",
+                },
+              });
+              expect(generated.title).toBe("Gateway title");
+            }),
+        );
+
+        const passedSettings = JSON.parse(yield* fs.readFileString(settingsLog)) as {
+          env?: Record<string, string>;
+        };
+        expect(passedSettings.env).toEqual({
+          ANTHROPIC_BASE_URL: "https://gateway.example.com",
+          ANTHROPIC_API_KEY: "",
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: "qwen/qwen3-fast",
+          ANTHROPIC_DEFAULT_SONNET_MODEL: "qwen/qwen3-coder",
+          ANTHROPIC_DEFAULT_OPUS_MODEL: "qwen/qwen3-coder",
+        });
+
+        yield* fs.writeFileString(
+          path.join(conflictHome, "settings.json"),
+          JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: "" } }),
+        );
+        const failure = yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({ structured_output: { title: "Should not run" } }),
+            claudeConfig: {
+              homePath: conflictHome,
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com",
+              customApiKey: fakeKey,
+              customApiDefaultModel: "qwen/qwen3-coder",
+              customModels: ["qwen/qwen3-coder"],
+            },
+          },
+          (textGeneration) =>
+            textGeneration
+              .generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Write a short title",
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claudeAgent_custom"),
+                  model: "qwen/qwen3-coder",
+                },
+              })
+              .pipe(Effect.flip),
+        );
+        expect(failure.detail).toContain("env.ANTHROPIC_AUTH_TOKEN");
+      }),
+  );
+
   // With --json-schema enforcing the shape, also asking for a JSON object makes Haiku put
   // a JSON string inside the "transcription" field.
   it.effect("does not ask for a JSON object in voice cleanup when the schema enforces it", () =>

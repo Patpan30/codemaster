@@ -83,6 +83,57 @@ describe("fallbackTextGenerationModelSelection", () => {
       fallbackTextGenerationModelSelection({}, (instanceId) => instanceId === "cursor"),
     ).toEqual({ instanceId: "cursor", model: "composer-2.5" });
   });
+  it("uses configured custom API models instead of driver defaults", () => {
+    const claudeWithBg = ProviderInstanceId.make("claudeAgent_bg");
+    const claudeDefaultOnly = ProviderInstanceId.make("claudeAgent_default");
+    const codexCustom = ProviderInstanceId.make("codex_custom");
+    const providerInstances = {
+      [claudeWithBg]: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        config: {
+          customApiEnabled: true,
+          customApiDefaultModel: "qwen/qwen3-coder",
+          customApiBackgroundModel: "qwen/qwen3-fast",
+          customModels: ["qwen/qwen3-coder", "qwen/qwen3-fast"],
+        },
+      },
+      [claudeDefaultOnly]: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        config: {
+          customApiEnabled: true,
+          customApiDefaultModel: "deepseek/r1",
+          customApiBackgroundModel: "",
+          customModels: ["deepseek/r1"],
+        },
+      },
+      [codexCustom]: {
+        driver: ProviderDriverKind.make("codex"),
+        config: {
+          customApiEnabled: true,
+          customApiDefaultModel: "gpt-custom",
+          customModels: ["gpt-custom"],
+        },
+      },
+    };
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === claudeWithBg,
+      ),
+    ).toEqual({ instanceId: claudeWithBg, model: "qwen/qwen3-fast" });
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === claudeDefaultOnly,
+      ),
+    ).toEqual({ instanceId: claudeDefaultOnly, model: "deepseek/r1" });
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === codexCustom,
+      ),
+    ).toEqual({ instanceId: codexCustom, model: "gpt-custom" });
+  });
 });
 
 describe("serverSettings helpers", () => {

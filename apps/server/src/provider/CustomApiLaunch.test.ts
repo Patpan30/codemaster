@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ClaudeSettings, CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -105,6 +106,34 @@ describe("CustomApiLaunch", () => {
     expect(launch.env.T3CODE_CODEX_LAUNCH_ARGS).toBeUndefined();
   });
 
+  it("places Codex custom API -c model_provider overrides after user launch args so custom API wins", () => {
+    const config = decodeCodex({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com/proxy",
+      customApiKey: "sk-fake-codex-key",
+      customApiDefaultModel: "gpt-5-custom",
+      customModels: ["gpt-5-custom"],
+    });
+
+    const launch = buildCodexCustomApiLaunch({
+      instanceId: ProviderInstanceId.make("codex_gateway"),
+      displayName: "My Gateway",
+      config,
+      baseEnvironment: {},
+      launchArgs: `-c 'model_provider="other_provider"' --strict-config`,
+    });
+
+    const tokens = tokenizeCliArgs(launch.launchArgs);
+    const userProviderIndex = tokens.findIndex((token) =>
+      token.includes('model_provider="other_provider"'),
+    );
+    const customProviderIndex = tokens.findIndex((token) =>
+      token.includes('model_provider="t3_custom_api"'),
+    );
+    expect(userProviderIndex).toBeGreaterThanOrEqual(0);
+    expect(customProviderIndex).toBeGreaterThan(userProviderIndex);
+  });
+
   it.layer(NodeServices.layer)("settings.json precedence conflict detection", (it) => {
     it.effect("detects apiKeyHelper and auth env conflicts in Claude settings files", () =>
       Effect.gen(function* () {
@@ -129,7 +158,6 @@ describe("CustomApiLaunch", () => {
         const conflict = yield* detectClaudeCustomApiSettingsConflicts({
           configDir,
           cwd,
-          expectedBaseUrl: "https://gateway.example.com",
         });
 
         expect(conflict).not.toBeNull();
@@ -139,29 +167,117 @@ describe("CustomApiLaunch", () => {
       }),
     );
 
-    it.effect("returns null when settings files contain no conflicting auth overrides", () =>
+    it.effect(
+      "flags empty ANTHROPIC_AUTH_TOKEN in main-checkout root settings.local.json for a worktree/subdir",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-root-local-" });
+          const configDir = path.join(root, "config");
+          const repoRoot = path.join(root, "main-repo");
+          const subdir = path.join(repoRoot, "packages", "sub");
+          yield* fs.makeDirectory(configDir, { recursive: true });
+          yield* fs.makeDirectory(path.join(repoRoot, ".git"), { recursive: true });
+          yield* fs.makeDirectory(path.join(repoRoot, ".claude"), { recursive: true });
+          yield* fs.makeDirectory(subdir, { recursive: true });
+
+          yield* fs.writeFileString(
+            path.join(repoRoot, ".claude", "settings.local.json"),
+            JSON.stringify({
+              env: {
+                ANTHROPIC_AUTH_TOKEN: "",
+              },
+            }),
+          );
+
+          const conflict = yield* detectClaudeCustomApiSettingsConflicts({
+            configDir,
+            cwd: subdir,
+          });
+
+          expect(conflict).not.toBeNull();
+          expect(conflict?.filePath).toBe(path.join(repoRoot, ".claude", "settings.local.json"));
+          expect(conflict?.keys).toEqual(["env.ANTHROPIC_AUTH_TOKEN"]);
+        }),
+    );
+
+    it.effect("flags CLAUDE_CODE_OAUTH_TOKEN in settings files and --settings launch args", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-clean-" });
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-oauth-conflict-" });
         const configDir = path.join(root, "config");
         const cwd = path.join(root, "repo");
         yield* fs.makeDirectory(configDir, { recursive: true });
-        yield* fs.makeDirectory(path.join(cwd, ".claude"), { recursive: true });
+        yield* fs.makeDirectory(cwd, { recursive: true });
+
+        const launchConflict = yield* detectClaudeCustomApiSettingsConflicts({
+          configDir,
+          cwd,
+          launchArgSettings: {
+            env: {
+              ANTHROPIC_AUTH_TOKEN: "",
+            },
+          },
+        });
+        expect(launchConflict).toEqual({
+          filePath: "--settings launch argument",
+          keys: ["env.ANTHROPIC_AUTH_TOKEN"],
+        });
 
         yield* fs.writeFileString(
           path.join(configDir, "settings.json"),
-          JSON.stringify({ alwaysThinkingEnabled: true, env: { OTHER: "1" } }),
+          JSON.stringify({
+            env: {
+              CLAUDE_CODE_OAUTH_TOKEN: "fake-oauth-token",
+            },
+          }),
         );
 
-        const conflict = yield* detectClaudeCustomApiSettingsConflicts({
+        const oauthConflict = yield* detectClaudeCustomApiSettingsConflicts({
           configDir,
           cwd,
-          expectedBaseUrl: "https://gateway.example.com",
         });
-
-        expect(conflict).toBeNull();
+        expect(oauthConflict).toEqual({
+          filePath: path.join(configDir, "settings.json"),
+          keys: ["env.CLAUDE_CODE_OAUTH_TOKEN"],
+        });
       }),
+    );
+
+    it.effect(
+      "does not flag ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY, or model alias overrides because flag settings win",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-clean-" });
+          const configDir = path.join(root, "config");
+          const cwd = path.join(root, "repo");
+          yield* fs.makeDirectory(configDir, { recursive: true });
+          yield* fs.makeDirectory(path.join(cwd, ".claude"), { recursive: true });
+
+          yield* fs.writeFileString(
+            path.join(configDir, "settings.json"),
+            JSON.stringify({
+              alwaysThinkingEnabled: true,
+              env: {
+                ANTHROPIC_BASE_URL: "https://other.example.com",
+                ANTHROPIC_API_KEY: "other-key",
+                ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-4-5",
+                OTHER: "1",
+              },
+            }),
+          );
+
+          const conflict = yield* detectClaudeCustomApiSettingsConflicts({
+            configDir,
+            cwd,
+          });
+
+          expect(conflict).toBeNull();
+        }),
     );
   });
 });
