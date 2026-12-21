@@ -344,6 +344,7 @@ export function UsageScreen() {
     } else if (
       hiddenProviders.size > 0 &&
       merged.providers.length === 0 &&
+      merged.customApiProviders.length === 0 &&
       sourceMessages.length === 0 &&
       progress.label === null
     ) {
@@ -645,6 +646,55 @@ function ChartCard(props: {
       {props.merged.providers.length > 0 ? (
         <UsageRows entries={props.merged.providers} metric={props.metric} />
       ) : null}
+      {props.merged.customApiProviders.length > 0 ? (
+        <CustomApiUsageRows entries={props.merged.customApiProviders} />
+      ) : null}
+    </View>
+  );
+}
+
+function CustomApiUsageRows(props: { readonly entries: MergedUsage["customApiProviders"] }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const colors = useProviderColors();
+  const locale = useFormattingLocale();
+  return (
+    <View layout={{ gap: 12 }}>
+      {props.entries.map((entry) => {
+        const tokens = formatTokens(entry.totalTokens, locale);
+        return (
+          <View
+            key={entry.providerInstanceId}
+            layout={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+          >
+            <ProviderIcon
+              driver={entry.provider === "claude" ? "claudeAgent" : entry.provider}
+              size={20}
+            />
+            <View layout={{ flex: 1, gap: 2 }}>
+              <Text fontSize={15} color={theme.foreground} numberOfLines={2}>
+                {entry.displayName}
+              </Text>
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <ColorKey color={colors[entry.provider]} />
+                <Text fontSize={12} color={theme.secondary} numberOfLines={2} layout={{ flex: 1 }}>
+                  {[entry.endpointHost, sessionLabel(entry.sessions, locale, m)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </View>
+            </View>
+            <View layout={{ alignItems: "flex-end", gap: 2 }}>
+              <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
+                {tokens}
+              </Text>
+              <Text fontSize={12} color={theme.secondary}>
+                {m(msg("Tokens only"))}
+              </Text>
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -668,18 +718,31 @@ function UsageRows(props: {
       {ordered.map((entry) => {
         const { provider } = entry;
         const model = "model" in entry;
+        const customApiModel = model && entry.excludeFromCost === true;
         const unpriced = model && isModelCostUnknown(entry);
-        const amount = unpriced
-          ? m(msg({ context: "model with no known price" })`Unpriced`)
-          : formatUsd(entry.costUsd, locale);
+        const amount = customApiModel
+          ? m(msg("Tokens only"))
+          : unpriced
+            ? m(msg({ context: "model with no known price" })`Unpriced`)
+            : formatUsd(entry.costUsd, locale);
         const tokens = formatTokens(entry.totalTokens, locale);
         const share =
           cost && unpriced
             ? null
             : formatPercent(cost ? entry.costShare : entry.tokenShare, undefined, locale);
+        const modelDetail =
+          model && customApiModel && entry.providerDisplayName
+            ? [entry.providerDisplayName, entry.customApiEndpointHost].filter(Boolean).join(" · ")
+            : PROVIDER_LABEL[provider];
         return (
           <View
-            key={model ? `${provider}:${entry.model}` : provider}
+            key={
+              model
+                ? entry.providerInstanceId
+                  ? `${provider}:${entry.providerInstanceId}:${entry.model}`
+                  : `${provider}:${entry.model}`
+                : provider
+            }
             layout={{ flexDirection: "row", alignItems: "center", gap: 10 }}
           >
             <ProviderIcon driver={provider === "claude" ? "claudeAgent" : provider} size={20} />
@@ -692,7 +755,7 @@ function UsageRows(props: {
                 <Text fontSize={12} color={theme.secondary} numberOfLines={2} layout={{ flex: 1 }}>
                   {[
                     share && (cost ? m(msg`${{ share }} of cost`) : m(msg`${{ share }} of tokens`)),
-                    model ? PROVIDER_LABEL[provider] : sessionLabel(entry.sessions, locale, m),
+                    model ? modelDetail : sessionLabel(entry.sessions, locale, m),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -701,10 +764,10 @@ function UsageRows(props: {
             </View>
             <View layout={{ alignItems: "flex-end", gap: 2 }}>
               <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
-                {cost ? amount : tokens}
+                {cost && !customApiModel ? amount : tokens}
               </Text>
               <Text fontSize={12} color={theme.secondary}>
-                {cost
+                {cost && !customApiModel
                   ? m(
                       msg`${plural({ count: Math.round(entry.totalTokens) }, { one: part`${{ tokens }} token`, other: part`${{ tokens }} tokens` })}`,
                     )

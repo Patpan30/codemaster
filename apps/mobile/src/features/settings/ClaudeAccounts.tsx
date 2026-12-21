@@ -24,7 +24,9 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   claudeConfigDir,
+  customApiClaudeEndpointHost,
   DEFAULT_CLAUDE_INSTANCE_ID,
+  isCustomApiClaudeAccount,
   planClaudeAccountSave,
   type ClaudeAccountDraft,
 } from "./claude-accounts";
@@ -78,17 +80,21 @@ export function ClaudeAccount({
   const [editing, setEditing] = useState(false);
   const { run, pending, error } = useProviderInstanceMutation(environment);
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
+  const isCustomApi = isCustomApiClaudeAccount(instance, provider);
+  const customApiHost = isCustomApi ? customApiClaudeEndpointHost(instance, provider) : null;
   const configDir = claudeConfigDir(instance);
   const name = provider.displayName ?? "Claude";
   const status = !provider.enabled
     ? gt`Turned off`
-    : provider.auth.status === "authenticated"
-      ? gt`Signed in`
-      : provider.auth.status === "unauthenticated"
-        ? gt`Not signed in`
-        : !provider.installed
-          ? gt`Not installed`
-          : null;
+    : isCustomApi
+      ? gt`Custom API`
+      : provider.auth.status === "authenticated"
+        ? gt`Signed in`
+        : provider.auth.status === "unauthenticated"
+          ? gt`Not signed in`
+          : !provider.installed
+            ? gt`Not installed`
+            : null;
   const removable =
     provider.instanceId !== DEFAULT_CLAUDE_INSTANCE_ID &&
     !isManagedSettingPath(
@@ -96,7 +102,7 @@ export function ClaudeAccount({
       `providerInstances.${provider.instanceId}`,
     );
   const actions: MenuAction[] = [
-    { id: "edit", title: gt`Edit`, image: "pencil" },
+    ...(isCustomApi ? [] : [{ id: "edit", title: gt`Edit`, image: "pencil" } satisfies MenuAction]),
     ...(removable
       ? [
           {
@@ -133,12 +139,19 @@ export function ClaudeAccount({
             {name}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
-            {[name === "Claude" ? null : "Claude", status, configDir || gt`Default config folder`]
+            {(isCustomApi
+              ? [name === "Claude" ? null : "Claude", status, customApiHost]
+              : [
+                  name === "Claude" ? null : "Claude",
+                  status,
+                  configDir || gt`Default config folder`,
+                ]
+            )
               .filter(Boolean)
               .join(" · ")}
           </Text>
         </View>
-        {editing ? null : (
+        {editing || actions.length === 0 ? null : (
           <Menu
             accessible
             accessibilityRole="button"
@@ -147,7 +160,7 @@ export function ClaudeAccount({
             actions={actions}
             onPressAction={({ nativeEvent }) => {
               if (pending) return;
-              if (nativeEvent.event === "edit") setEditing(true);
+              if (nativeEvent.event === "edit" && !isCustomApi) setEditing(true);
               else if (nativeEvent.event === "remove") remove();
             }}
           >
@@ -159,7 +172,7 @@ export function ClaudeAccount({
           </Menu>
         )}
       </View>
-      {editing ? (
+      {editing && !isCustomApi ? (
         <ClaudeAccountForm
           environment={environment}
           instanceId={provider.instanceId}

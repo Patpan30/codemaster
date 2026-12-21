@@ -403,6 +403,7 @@ function UsageScreen(props: {
                     </View>
                   ) : hiddenProviders.size > 0 &&
                     merged.providers.length === 0 &&
+                    merged.customApiProviders.length === 0 &&
                     sourceMessages.length === 0 &&
                     progress.label === null ? (
                     <Text className="py-16 text-center text-base text-foreground-muted">
@@ -421,6 +422,7 @@ function UsageScreen(props: {
                             <View className="w-72 gap-4 rounded-[24px] border-continuous bg-grouped-card p-4">
                               <UsageSummary merged={merged} metric={metric} />
                               <UsageRows entries={merged.providers} metric={metric} />
+                              <CustomApiUsageRows entries={merged.customApiProviders} />
                             </View>
                             <View className="min-w-0 flex-1">
                               <ChartCard
@@ -577,7 +579,12 @@ function ChartCard(props: {
             : usageAxisDayLabel(props.untilDay, locale)}
         </Text>
       </View>
-      {props.title ? null : <UsageRows entries={merged.providers} metric={metric} />}
+      {props.title ? null : (
+        <>
+          <UsageRows entries={merged.providers} metric={metric} />
+          <CustomApiUsageRows entries={merged.customApiProviders} />
+        </>
+      )}
     </View>
   );
 }
@@ -659,17 +666,24 @@ function UsageRows({
       {ordered.map((entry, index) => {
         const { provider } = entry;
         const model = "model" in entry;
+        const customApiModel = model && entry.excludeFromCost === true;
         const unpriced = model && isModelCostUnknown(entry);
-        const amount = unpriced
-          ? gt({ context: "model with no known price" })`Unpriced`
-          : formatUsd(entry.costUsd, locale);
+        const amount = customApiModel
+          ? gt`Tokens only`
+          : unpriced
+            ? gt({ context: "model with no known price" })`Unpriced`
+            : formatUsd(entry.costUsd, locale);
         const tokens = formatTokens(entry.totalTokens, locale);
         const share =
           cost && unpriced
             ? null
             : formatPercent(cost ? entry.costShare : entry.tokenShare, undefined, locale);
         const name = model ? entry.model : PROVIDER_LABEL[provider];
-        const detail = model ? PROVIDER_LABEL[provider] : sessionLabel(entry.sessions, locale, m);
+        const detail = model
+          ? customApiModel && entry.providerDisplayName
+            ? [entry.providerDisplayName, entry.customApiEndpointHost].filter(Boolean).join(" · ")
+            : PROVIDER_LABEL[provider]
+          : sessionLabel(entry.sessions, locale, m);
         const spokenTokens = tokenLabel(
           entry.totalTokens,
           formatCount(entry.totalTokens, locale),
@@ -677,14 +691,20 @@ function UsageRows({
         );
         return (
           <View
-            key={model ? `${provider}:${entry.model}` : provider}
+            key={
+              model
+                ? entry.providerInstanceId
+                  ? `${provider}:${entry.providerInstanceId}:${entry.model}`
+                  : `${provider}:${entry.model}`
+                : provider
+            }
             accessible
             accessibilityLabel={[
               name,
               detail,
-              cost ? amount : spokenTokens,
+              cost && !customApiModel ? amount : spokenTokens,
               share && (cost ? gt`${{ share }} of cost` : gt`${{ share }} of tokens`),
-              cost ? spokenTokens : amount,
+              cost && !customApiModel ? spokenTokens : amount,
             ]
               .filter(Boolean)
               .join(", ")}
@@ -712,11 +732,66 @@ function UsageRows({
             </View>
             <View className="max-w-[46%] items-end gap-0.5">
               <Text className="text-base font-t3-medium tabular-nums text-foreground">
-                {cost ? amount : tokens}
+                {cost && !customApiModel ? amount : tokens}
               </Text>
               <Text className="text-sm tabular-nums text-foreground-muted">
-                {cost ? tokenLabel(entry.totalTokens, tokens, m) : amount}
+                {cost && !customApiModel ? tokenLabel(entry.totalTokens, tokens, m) : amount}
               </Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function CustomApiUsageRows({ entries }: { readonly entries: MergedUsage["customApiProviders"] }) {
+  const colors = useProviderColors();
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  if (entries.length === 0) return null;
+  return (
+    <View className="flex-row flex-wrap gap-y-4">
+      {entries.map((entry) => {
+        const tokens = formatTokens(entry.totalTokens, locale);
+        const detail = [entry.endpointHost, sessionLabel(entry.sessions, locale, m)]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <View
+            key={entry.providerInstanceId}
+            accessible
+            accessibilityLabel={[
+              entry.displayName,
+              detail,
+              tokenLabel(entry.totalTokens, tokens, m),
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            className="w-full flex-row items-center gap-3"
+          >
+            <ProviderIcon
+              provider={entry.provider === "claude" ? "claudeAgent" : entry.provider}
+              size={20}
+            />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-base font-t3-medium text-foreground" numberOfLines={2}>
+                {entry.displayName}
+              </Text>
+              <View className="flex-row items-center gap-1.5">
+                <View
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: colors[entry.provider] }}
+                />
+                <Text className="shrink text-sm tabular-nums text-foreground-muted">{detail}</Text>
+              </View>
+            </View>
+            <View className="max-w-[46%] items-end gap-0.5">
+              <Text className="text-base font-t3-medium tabular-nums text-foreground">
+                {tokens}
+              </Text>
+              <Text className="text-sm tabular-nums text-foreground-muted">{gt`Tokens only`}</Text>
             </View>
           </View>
         );

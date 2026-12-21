@@ -94,4 +94,24 @@ describe("planClaudeAccountSave", () => {
       mutation: { operation: "upsert", instanceId: work, instance: { driver: claude } },
     });
   });
+
+  it("refuses editing a custom API provider from mobile", () => {
+    const customApi = ProviderInstanceId.make("claudeAgent_openrouter");
+    expect(
+      planClaudeAccountSave({
+        providerInstances: {
+          [customApi]: {
+            driver: claude,
+            displayName: "OpenRouter",
+            config: { customApiEnabled: true, customApiBaseUrl: "https://openrouter.ai/api" },
+          },
+        },
+        policy: undefined,
+        instanceId: customApi,
+        draft: { name: "Renamed", configDir: "~/.claude-other" },
+      }),
+    ).toEqual({
+      error: "Custom API providers can only be edited on desktop or web.",
+    });
+  });
 });

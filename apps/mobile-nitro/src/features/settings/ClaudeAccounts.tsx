@@ -26,7 +26,9 @@ import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { EllipsisMenu } from "./EllipsisMenu.tsx";
 import {
   claudeConfigDir,
+  customApiClaudeEndpointHost,
   DEFAULT_CLAUDE_INSTANCE_ID,
+  isCustomApiClaudeAccount,
   planClaudeAccountSave,
   type ClaudeAccountDraft,
 } from "./claudeAccounts.ts";
@@ -74,23 +76,40 @@ export function ClaudeAccount(props: {
   const [editing, setEditing] = useState(false);
   const { run, pending, error } = useProviderInstanceMutation(environment);
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
+  const isCustomApi = isCustomApiClaudeAccount(instance, provider);
+  const customApiHost = isCustomApi ? customApiClaudeEndpointHost(instance, provider) : null;
   const configDir = claudeConfigDir(instance);
   const name = provider.displayName ?? "Claude";
   const status = !provider.enabled
     ? m(msg("Turned off"))
-    : provider.auth.status === "authenticated"
-      ? m(msg("Signed in"))
-      : provider.auth.status === "unauthenticated"
-        ? m(msg("Not signed in"))
-        : !provider.installed
-          ? m(msg("Not installed"))
-          : null;
+    : isCustomApi
+      ? m(msg("Custom API"))
+      : provider.auth.status === "authenticated"
+        ? m(msg("Signed in"))
+        : provider.auth.status === "unauthenticated"
+          ? m(msg("Not signed in"))
+          : !provider.installed
+            ? m(msg("Not installed"))
+            : null;
   const removable =
     provider.instanceId !== DEFAULT_CLAUDE_INSTANCE_ID &&
     !isManagedSettingPath(
       environment.serverConfig.managedPolicy,
       `providerInstances.${provider.instanceId}`,
     );
+  const menuItems = [
+    ...(isCustomApi ? [] : [{ id: "edit", title: m(msg("Edit")), systemImage: "pencil" }]),
+    ...(removable
+      ? [
+          {
+            id: "remove",
+            title: m(msg("Remove")),
+            systemImage: "trash",
+            destructive: true,
+          },
+        ]
+      : []),
+  ];
   const remove = async () => {
     const choice = await showAlert(
       m(msg`Remove ${{ account: name }}?`),
@@ -124,42 +143,33 @@ export function ClaudeAccount(props: {
             {name}
           </Text>
           <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
-            {[
-              name === "Claude" ? null : "Claude",
-              status,
-              configDir || m(msg("Default config folder")),
-            ]
+            {(isCustomApi
+              ? [name === "Claude" ? null : "Claude", status, customApiHost]
+              : [
+                  name === "Claude" ? null : "Claude",
+                  status,
+                  configDir || m(msg("Default config folder")),
+                ]
+            )
               .filter(Boolean)
               .join(" · ")}
           </Text>
         </View>
-        {editing ? null : (
+        {editing || menuItems.length === 0 ? null : (
           <EllipsisMenu
             pill
             accessibilityTitle={m(msg`${{ account: name }} options`)}
             disabled={pending}
-            items={[
-              { id: "edit", title: m(msg("Edit")), systemImage: "pencil" },
-              ...(removable
-                ? [
-                    {
-                      id: "remove",
-                      title: m(msg("Remove")),
-                      systemImage: "trash",
-                      destructive: true,
-                    },
-                  ]
-                : []),
-            ]}
+            items={menuItems}
             onSelect={(id) => {
               if (pending) return;
-              if (id === "edit") setEditing(true);
+              if (id === "edit" && !isCustomApi) setEditing(true);
               else if (id === "remove") void remove();
             }}
           />
         )}
       </View>
-      {editing ? (
+      {editing && !isCustomApi ? (
         <ClaudeAccountForm
           environment={environment}
           instanceId={provider.instanceId}

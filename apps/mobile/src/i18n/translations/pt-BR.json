@@ -2322,6 +2322,7 @@
   "4763a31cc2958f08": "As threads que você arquivar aparecerão aqui.",
   "14e2cedff2cdec36": ["Não foi possível salvar a conta do ", ["provider"], "."],
   "2b2a670d42a82cb0": "Desativado",
+  "65549e7ced7c3dde": "API personalizada",
   "2c5ad3233c3687d6": "Conectado",
   "2da10feda785e931": "Não conectado",
   "0ff2465b58b32b0c": "Não instalado",
@@ -3353,6 +3354,7 @@
     ["provider"],
     " com a qual esta conta está conectada."
   ],
+  "766592e11b700bf3": "Provedores de API personalizada só podem ser editados no desktop ou na web.",
   "5b811fe10c8da6b8": "Ainda não disponível",
   "fc230b458d2e6847": ["Nenhuma versão ", ["channel"], " foi encontrada."],
   "eef2e73fa6620cea": "fixado pelo fork de markdown",
@@ -4130,6 +4132,7 @@
   "3ef8f53ea80006dd": [["accounts"], ". Abra o ChatGPT com a conta que você conectou."],
   "1970dd579f8318a4": "Tokens processados",
   "4564e9e5b4079c9a": "Nenhuma atividade nesta janela.",
+  "962f96a02b1421e8": "Somente tokens",
   "09babaefe414c995": [["tokens"], " por hora ativa"],
   "e21525aaf4d46f6c": [["tokens"], " por dia ativo"],
   "3871b65032981a52": "Economia com cache",
