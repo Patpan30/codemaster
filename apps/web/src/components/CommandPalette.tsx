@@ -51,7 +51,7 @@ import {
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
   type DesktopWslState,
-  type EnvironmentId,
+  EnvironmentId,
   type FilesystemBrowseResult,
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -90,6 +90,20 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { useApplyThreadModelPick } from "./chat/useApplyThreadModelPick";
+import {
+  isProviderInstancePickerReady,
+  providerInstanceEntriesFor,
+  resolveCycleAccountTarget,
+} from "../providerInstances";
+import { resolveAppModelSelectionForInstance } from "../modelSelection";
+import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
+import { threadSupportsProviderHandoff } from "@t3tools/client-runtime/state/thread-workflows";
+import * as Option from "effect/Option";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { deriveLockedProvider, getStartedThreadModelChangeBlockReason } from "./ChatView.logic";
+import { draftFanoutSelectionsAtom } from "./chat/chatViewSend";
+import { cancelHeldComposerSend } from "./chat/preparingComposerImages";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -108,7 +122,7 @@ import {
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { composerTargetKey, type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -125,7 +139,11 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentSettings,
+} from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -133,7 +151,7 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
-import { threadEnvironment } from "../state/threads";
+import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -149,6 +167,7 @@ import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
   readEnvironmentProviders,
+  useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "../state/environments";
@@ -486,6 +505,7 @@ function OpenCommandPaletteDialog(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const applyThreadModelPick = useApplyThreadModelPick();
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -582,6 +602,27 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const accountSwitchTarget = paletteRouteTarget
+    ? paletteRouteTarget.kind === "server"
+      ? paletteRouteTarget.threadRef
+      : paletteRouteTarget.draftId
+    : null;
+  const accountSwitchContext = activeThread ?? activeDraftThread;
+  const accountSwitchEnvironmentId =
+    accountSwitchContext?.environmentId ??
+    primaryEnvironmentId ??
+    EnvironmentId.make(PRIMARY_LOCAL_ENVIRONMENT_ID);
+  const accountSwitchSettings = useEnvironmentSettings(accountSwitchEnvironmentId);
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
+  const accountSwitchDraft = useComposerDraftStore((state) =>
+    accountSwitchTarget === null ? null : state.getComposerDraft(accountSwitchTarget),
+  );
+  const accountSwitchRouteKey =
+    paletteRouteTarget === null
+      ? null
+      : paletteRouteTarget.kind === "server"
+        ? scopedThreadKey(paletteRouteTarget.threadRef)
+        : paletteRouteTarget.draftId;
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -1714,6 +1755,145 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+
+  if (
+    accountSwitchTarget !== null &&
+    accountSwitchContext !== null &&
+    accountSwitchRouteKey !== null
+  ) {
+    const targetEnvironment = environments.find(
+      (environment) => environment.environmentId === accountSwitchContext.environmentId,
+    );
+    const envSettings = targetEnvironment?.serverConfig?.settings;
+    const envProviders = providersByEnvironment.get(accountSwitchContext.environmentId) ?? [];
+    const hasMultipleSelections =
+      appAtomRegistry.get(draftFanoutSelectionsAtom(accountSwitchRouteKey)) !== null;
+    if (envSettings && !hasMultipleSelections) {
+      const entries = providerInstanceEntriesFor(
+        envProviders,
+        envSettings,
+        accountSwitchContext.projectId,
+      );
+      const currentInstanceId =
+        accountSwitchDraft?.activeProvider ??
+        activeThread?.runtime?.providerInstanceId ??
+        activeThread?.modelSelection.instanceId ??
+        entries.find(isProviderInstancePickerReady)?.instanceId ??
+        null;
+      const serverDetail =
+        paletteRouteTarget?.kind === "server"
+          ? Option.getOrNull(
+              appAtomRegistry.get(environmentThreadDetails.stateAtom(paletteRouteTarget.threadRef))
+                .data,
+            )
+          : null;
+      const supportsHandoff =
+        paletteRouteTarget?.kind !== "server" || threadSupportsProviderHandoff(serverDetail);
+      const lockedProvider =
+        !supportsHandoff && activeThread
+          ? deriveLockedProvider({
+              thread: activeThread,
+              selectedProvider:
+                entries.find((entry) => entry.instanceId === currentInstanceId)?.driverKind ?? null,
+              threadProvider: activeThread.runtime?.providerName ?? null,
+              providers: envProviders,
+            })
+          : null;
+      const lockedContinuationGroupKey =
+        !supportsHandoff && activeThread?.runtime?.providerInstanceId
+          ? entries.find((entry) => entry.instanceId === activeThread.runtime?.providerInstanceId)
+              ?.continuationGroupKey
+          : undefined;
+      const cycleTarget = resolveCycleAccountTarget({
+        entries,
+        currentInstanceId,
+        lockedProvider,
+        lockedContinuationGroupKey,
+        hasMultipleSelections,
+      });
+      if (cycleTarget) {
+        const { current: currentEntry, next: nextAccount } = cycleTarget;
+        actionItems.push({
+          kind: "action",
+          value: "action:switch-provider-account",
+          searchTerms: [
+            "switch",
+            "account",
+            "subscription",
+            "provider",
+            currentEntry.displayName,
+            nextAccount.displayName,
+          ],
+          title: gt`Switch provider account`,
+          description: `${currentEntry.displayName} → ${nextAccount.displayName}`,
+          icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "composer.cycleAccount",
+          run: async () => {
+            cancelHeldComposerSend(composerTargetKey(accountSwitchTarget));
+            const latestDraft = useComposerDraftStore
+              .getState()
+              .getComposerDraft(accountSwitchTarget);
+            const currentModel =
+              latestDraft?.modelSelectionByProvider[currentEntry.instanceId]?.model ??
+              activeThread?.modelSelection.model;
+            const currentOptions =
+              latestDraft?.modelSelectionByProvider[currentEntry.instanceId]?.options ??
+              activeThread?.modelSelection.options;
+            const resolvedModel = resolveAppModelSelectionForInstance(
+              nextAccount.instanceId,
+              accountSwitchSettings,
+              envProviders,
+              currentModel,
+            );
+            if (!resolvedModel) return;
+            const rawSelection = createModelSelection(
+              nextAccount.instanceId,
+              resolvedModel,
+              resolvedModel === currentModel ? currentOptions : undefined,
+            );
+            const nextSelection = normalizeSelectionOptions(
+              rawSelection,
+              nextAccount.driverKind,
+              nextAccount.models.find((model) => model.slug === resolvedModel)?.capabilities,
+            );
+            if (activeThread) {
+              const blockReason = getStartedThreadModelChangeBlockReason(
+                {
+                  hasStartedSession: activeThread.runtime !== null,
+                  supportsProviderSwitchingViaHandoff: supportsHandoff,
+                  currentModelSelection: activeThread.modelSelection,
+                  currentProviderInstanceId: activeThread.runtime?.providerInstanceId ?? null,
+                  nextModelSelection: nextSelection,
+                },
+                messages,
+              );
+              if (blockReason) {
+                toastManager.add({
+                  type: "warning",
+                  title: blockReason.title,
+                  description: blockReason.description,
+                });
+                return;
+              }
+            }
+            const draftStore = useComposerDraftStore.getState();
+            draftStore.setModelSelection(accountSwitchTarget, nextSelection, {
+              explicit: true,
+              replaceOptions: true,
+            });
+            draftStore.setStickyModelSelection(nextSelection);
+            if (paletteRouteTarget?.kind === "server") {
+              applyThreadModelPick(accountSwitchTarget);
+            }
+            toastManager.add({
+              type: "info",
+              title: gt`Switched to ${{ account: nextAccount.displayName }}`,
+            });
+          },
+        });
+      }
+    }
+  }
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

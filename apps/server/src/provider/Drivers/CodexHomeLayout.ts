@@ -1,7 +1,12 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
 import * as NodeFSP from "node:fs/promises";
 
-import { ProviderDriverKind, type CodexSettings } from "@t3tools/contracts";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  type CodexSettings,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -11,11 +16,21 @@ import * as PlatformError from "effect/PlatformError";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import {
+  managedProviderInstanceDirName,
+  readNormalizedHostEnvironmentVariable,
+  readNormalizedInstanceEnvironmentVariable,
+} from "./ClaudeHomeLayout.ts";
+
+const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
+const DEFAULT_CODEX_INSTANCE_ID = defaultInstanceIdForDriver(CODEX_DRIVER_KIND);
+
 export interface CodexHomeLayout {
   readonly mode: "direct" | "authOverlay";
   readonly sharedHomePath: string;
   readonly effectiveHomePath: string | undefined;
   readonly continuationKey: string;
+  readonly isManagedDirectory?: boolean;
 }
 
 const KNOWN_SHARED_DIRECTORIES = [
@@ -82,6 +97,83 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
   };
 });
 
+export const resolveInstanceCodexHomeLayout = Effect.fn(
+  "CodexHomeLayout.resolveInstanceCodexHomeLayout",
+)(function* (input: {
+  readonly config: CodexSettings;
+  readonly stateDir?: string | undefined;
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly instanceEnvironment?:
+    | ReadonlyArray<{ readonly name: string; readonly value: unknown }>
+    | undefined;
+  readonly hostEnvironment?: NodeJS.ProcessEnv | undefined;
+}): Effect.fn.Return<CodexHomeLayout, never, Path.Path> {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const windows = yield* HostProcess.isWindows;
+  const instanceCodexHome = readNormalizedInstanceEnvironmentVariable(
+    input.instanceEnvironment,
+    "CODEX_HOME",
+    home,
+    windows,
+  );
+  const hostCodexHome = readNormalizedHostEnvironmentVariable(
+    input.hostEnvironment,
+    "CODEX_HOME",
+    windows,
+  );
+  const inheritedHome = instanceCodexHome ?? hostCodexHome;
+  const hasExplicitHome =
+    input.config.homePath.trim().length > 0 ||
+    input.config.shadowHomePath.trim().length > 0 ||
+    instanceCodexHome !== undefined;
+
+  if (
+    !hasExplicitHome &&
+    input.config.setupMode !== "managed" &&
+    input.stateDir !== undefined &&
+    input.instanceId !== undefined &&
+    input.instanceId !== DEFAULT_CODEX_INSTANCE_ID &&
+    input.config.isolationMode !== "none"
+  ) {
+    const instanceFolder = managedProviderInstanceDirName(input.instanceId);
+    if (input.config.isolationMode === "isolated") {
+      const isolatedHome = path.resolve(
+        path.join(input.stateDir, "providers", "codex", "accounts", instanceFolder, "home"),
+      );
+      return {
+        mode: "direct",
+        sharedHomePath: isolatedHome,
+        effectiveHomePath: isolatedHome,
+        continuationKey: `codex:home:${isolatedHome}`,
+        isManagedDirectory: true,
+      };
+    }
+
+    const layout = yield* resolveCodexHomeLayout({
+      ...input.config,
+      ...(hostCodexHome ? { homePath: hostCodexHome } : {}),
+      shadowHomePath: path.join(
+        input.stateDir,
+        "providers",
+        "codex",
+        "accounts",
+        instanceFolder,
+        "shadow",
+      ),
+    });
+    return { ...layout, isManagedDirectory: true };
+  }
+
+  const effectiveConfig =
+    input.config.setupMode !== "managed" &&
+    input.config.homePath.trim().length === 0 &&
+    inheritedHome
+      ? { ...input.config, homePath: inheritedHome }
+      : input.config;
+  return yield* resolveCodexHomeLayout(effectiveConfig);
+});
+
 // Codex accepts bundled plugins only from this path under CODEX_HOME. The shared
 // config names the original home, so shadow homes must override it through their .tmp link.
 const BUNDLED_MARKETPLACE = "openai-bundled";
@@ -93,8 +185,13 @@ export function codexHomeLaunchArgs(path: Path.Path, layout: CodexHomeLayout, la
   if (layout.mode !== "authOverlay" || homePath === undefined) return launchArgs;
   const source = path.join(homePath, ".tmp", "bundled-marketplaces", BUNDLED_MARKETPLACE);
   const setting = `marketplaces.${BUNDLED_MARKETPLACE}.source=${JSON.stringify(source)}`;
-  const override = `-c ${quoteCliArg(setting)}`;
-  // User launch args come last so an explicit source still wins.
+  const marketplaceOverride = `-c ${quoteCliArg(setting)}`;
+  // Managed shadow homes default to file credentials so sign-in stays isolated inside the shadow folder.
+  const override =
+    layout.isManagedDirectory === true
+      ? `-c ${quoteCliArg('cli_auth_credentials_store="file"')} ${marketplaceOverride}`
+      : marketplaceOverride;
+  // User launch args come last so an explicit source or credential store still wins.
   return launchArgs.length > 0 ? `${override} ${launchArgs}` : override;
 }
 
@@ -394,7 +491,29 @@ const ensureShadowAuthIsPrivate = Effect.fn("CodexHomeLayout.ensureShadowAuthIsP
 export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome")(function* (
   layout: CodexHomeLayout,
 ) {
-  if (layout.mode !== "authOverlay") return;
+  if (layout.mode !== "authOverlay") {
+    if (layout.isManagedDirectory && layout.effectiveHomePath !== undefined) {
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* fileSystem.makeDirectory(layout.effectiveHomePath, { recursive: true }).pipe(
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            new CodexShadowHomeFileSystemError({
+              sharedHomePath: layout.sharedHomePath,
+              effectiveHomePath: layout.effectiveHomePath!,
+              operation: "makeDirectory",
+              path: layout.effectiveHomePath!,
+              cause,
+            }),
+        }),
+      );
+      yield* ensureShadowAuthIsPrivate({
+        fileSystem,
+        sharedHomePath: layout.sharedHomePath,
+        effectiveHomePath: layout.effectiveHomePath,
+      });
+    }
+    return;
+  }
   const effectiveHomePath = layout.effectiveHomePath;
   if (!effectiveHomePath) return;
   if (layout.sharedHomePath === effectiveHomePath) {

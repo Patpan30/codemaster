@@ -1,7 +1,16 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { ClaudeSettings, ProviderInstanceId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../../config.ts";
 import { parseRateTable, priceUsage } from "../../usage/usagePricing.ts";
-import { claudeUsageFormat, parseClaudeLine } from "./claudeUsage.ts";
+import { claudeUsageFormat, claudeUsageReader, parseClaudeLine } from "./claudeUsage.ts";
+
+const ISOLATED_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({ isolationMode: "isolated" });
 
 function claudeLine(overrides: {
   messageId: string;
@@ -184,4 +193,32 @@ describe("Claude cache write pricing", () => {
     // 0.4M x $6.25/M + 0.6M x $10/M
     expect(priceUsage(rates, record).costUsd).toBeCloseTo(8.5, 9);
   });
+});
+
+it.layer(NodeServices.layer)("claudeUsageReader.directories", (it) => {
+  it.effect("prefers instance CLAUDE_CONFIG_DIR over isolationMode when scanning usage", () =>
+    Effect.gen(function* () {
+      if (claudeUsageReader.kind !== "transcripts") {
+        throw new Error("Expected transcript-based Claude usage reader");
+      }
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-usage-dir-" });
+      const stateDir = path.join(root, "state");
+      const customDir = path.join(root, "custom-claude");
+      const dirs = yield* claudeUsageReader
+        .directories(
+          {
+            instanceId: ProviderInstanceId.make("claudeAgent_custom"),
+            config: ISOLATED_CLAUDE_SETTINGS,
+            environment: { CLAUDE_CONFIG_DIR: customDir },
+            instanceEnvironment: [{ name: "CLAUDE_CONFIG_DIR", value: customDir }],
+            configured: true,
+          },
+          { awaitRefresh: false },
+        )
+        .pipe(Effect.provideService(ServerConfig.ServerConfig, { stateDir } as never));
+      expect(dirs).toEqual([{ dir: path.resolve(customDir, "projects") }]);
+    }),
+  );
 });

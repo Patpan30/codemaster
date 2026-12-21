@@ -2,6 +2,7 @@ import { mSource, useMessages, T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { MessageResolver } from "~/i18n/messages";
 import {
+  type ModelSelection,
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
   type RunId,
@@ -24,6 +25,12 @@ import { toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { copyAdminRequest } from "./ThreadErrorBanner";
 
+export interface LimitFailoverAccountOption {
+  readonly label: string;
+  readonly remainingPercent: number | null;
+  readonly selection: ModelSelection;
+}
+
 type RecoveryProps = {
   runId: RunId;
   errorCode: string | null;
@@ -37,6 +44,8 @@ type RecoveryProps = {
   resetPassed?: boolean;
   displayPassed?: boolean;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
+  failoverAccount?: LimitFailoverAccountOption | null | undefined;
+  onFailover?: ((selection: ModelSelection) => Promise<void>) | undefined;
 };
 
 function parseEpochMs(isoDate: string | null): number | null {
@@ -97,9 +106,28 @@ function usageLimitRecoveryBannerItem(
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const recoveryActions = canSchedule ? (
+  const canFailover =
+    !props.settled &&
+    !props.requestPending &&
+    props.failoverAccount != null &&
+    props.onFailover !== undefined;
+  const failoverAction = canFailover ? (
+    <FailoverAction
+      key={`failover:${runId}:${props.failoverAccount!.selection.instanceId}`}
+      account={props.failoverAccount!}
+      onFailover={props.onFailover!}
+    />
+  ) : null;
+  const scheduleActions = canSchedule ? (
     <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
   ) : null;
+  const recoveryActions =
+    failoverAction || scheduleActions ? (
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {failoverAction}
+        {scheduleActions}
+      </span>
+    ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -149,6 +177,43 @@ function usageLimitRecoveryBannerItem(
       </>
     ),
   };
+}
+
+function FailoverAction({
+  account,
+  onFailover,
+}: {
+  readonly account: LimitFailoverAccountOption;
+  readonly onFailover: (selection: ModelSelection) => Promise<void>;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+
+  async function trigger() {
+    if (pending) return;
+    setPending(true);
+    try {
+      await onFailover(account.selection);
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not switch account")),
+        description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
+      });
+    }
+    setPending(false);
+  }
+
+  return (
+    <InlineButton touchTarget="padded" disabled={pending} onClick={() => void trigger()}>
+      {pending
+        ? gt`Switching...`
+        : account.remainingPercent !== null
+          ? gt`Continue with ${{ account: account.label }} (${{ percent: account.remainingPercent }}% left)`
+          : gt`Continue with ${{ account: account.label }}`}
+    </InlineButton>
+  );
 }
 
 function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: RecoveryProps) {

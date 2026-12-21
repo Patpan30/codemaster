@@ -84,6 +84,9 @@ export interface ProviderUsageInstance<Config> {
   /** Undefined for invalid stored config; config-independent readers should still read history. */
   readonly config: Config | undefined;
   readonly environment: NodeJS.ProcessEnv;
+  readonly instanceEnvironment?:
+    | ReadonlyArray<{ readonly name: string; readonly value: unknown }>
+    | undefined;
   readonly configured: boolean;
 }
 

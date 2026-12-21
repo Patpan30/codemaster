@@ -75,7 +75,7 @@ import {
   codexContinuationIdentity,
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
-  resolveCodexHomeLayout,
+  resolveInstanceCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { makeCodexCliAuth } from "../CodexCliAuth.ts";
@@ -230,15 +230,18 @@ export const CodexDriver: ProviderDriver<
     const installation = yield* CodexInstallation.CodexInstallation;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const hostEnvironment = yield* HostProcess.Environment;
     const processEnv = yield* withVendorCliInstallPath(
-      yield* mergeProviderInstanceEnvironment(environment, yield* HostProcess.Environment),
+      yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
     );
-    const environmentHome = processEnv.CODEX_HOME;
-    const homeConfig =
-      !config.homePath.trim() && environmentHome?.trim()
-        ? { ...config, homePath: environmentHome }
-        : config;
-    const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
+    const homeLayout = yield* resolveInstanceCodexHomeLayout({
+      config,
+      stateDir,
+      instanceId,
+      instanceEnvironment: environment,
+      hostEnvironment,
+    });
     let login = { changed: Deferred.makeUnsafe<void>(), account: "" };
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({
@@ -248,8 +251,14 @@ export const CodexDriver: ProviderDriver<
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
+    const runtimePaths = {
+      homePath: homeLayout.sharedHomePath,
+      shadowHomePath:
+        homeLayout.mode === "authOverlay" ? (homeLayout.effectiveHomePath ?? null) : null,
+    };
     const stampIdentity: typeof stampInstance = (draft) => ({
       ...stampInstance(draft),
+      runtimePaths,
       // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
       setup: {
         canAuthenticate: true,
@@ -310,7 +319,7 @@ export const CodexDriver: ProviderDriver<
             accentColor,
             environment,
             enabled,
-            config: homeConfig,
+            config,
           },
           {
             onUsageLimits: (update) => snapshot.applyUsageLimits(update),

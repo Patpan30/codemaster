@@ -40,6 +40,11 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as ClaudeAdapterSupport from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { makeFakeClaudeQueryRunner } from "../orchestration-v2/Adapters/ClaudeQueryFake.ts";
+import { CLAUDE_AMBIENT_AUTH_VARIABLES } from "./Drivers/ClaudeHome.ts";
+import { managedProviderInstanceDirName } from "./Drivers/ClaudeHomeLayout.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import * as ModelManifest from "./ModelManifest.ts";
@@ -99,6 +104,7 @@ const layerBackgroundPolicyAlwaysRun = Layer.succeed(
 
 const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   enabled: false,
+  isolationMode: "none",
   binaryPath: "codex",
   homePath: "",
   shadowHomePath: "",
@@ -109,6 +115,7 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
 
 const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings => ({
   enabled: false,
+  isolationMode: "none",
   binaryPath: "claude",
   homePath: "",
   customModels: [],
@@ -913,6 +920,114 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         }).pipe(Effect.provide(layerTest)),
     );
   }
+
+  it.effect.each(["shared", "isolated"] as const)(
+    "strips host ambient Claude auth variables on turn processes for %s managed accounts",
+    (isolationMode) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-turn-home-" });
+        const fake = yield* makeFakeClaudeQueryRunner({
+          sessionId: "11111111-1111-4111-8111-111111111111",
+        });
+        const fakeBinaryPath = path.join(fakeHome, "fake-claude");
+        const workId = ProviderInstanceId.make(`claude_turn_${isolationMode}`);
+        const explicitKeyId = ProviderInstanceId.make(`claude_turn_explicit_${isolationMode}`);
+        const hostEnv = {
+          CLAUDE_CODE_OAUTH_TOKEN: "host-oauth-token",
+          ANTHROPIC_API_KEY: "sk-ant-host-key",
+          ANTHROPIC_AUTH_TOKEN: "host-auth-token",
+        };
+
+        yield* Effect.gen(function* () {
+          const { registry } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
+            drivers: [ClaudeDriver],
+            configMap: {
+              [workId]: {
+                driver: ProviderDriverKind.make("claudeAgent"),
+                enabled: false,
+                config: makeClaudeConfig({
+                  enabled: false,
+                  isolationMode,
+                  binaryPath: fakeBinaryPath,
+                }),
+              },
+              [explicitKeyId]: {
+                driver: ProviderDriverKind.make("claudeAgent"),
+                enabled: false,
+                environment: [
+                  { name: "ANTHROPIC_API_KEY", value: "sk-ant-explicit", sensitive: true },
+                ],
+                config: makeClaudeConfig({
+                  enabled: false,
+                  isolationMode,
+                  binaryPath: fakeBinaryPath,
+                }),
+              },
+            },
+          });
+
+          const managed = yield* registry.getInstance(workId);
+          expect(managed).toBeDefined();
+          const expectedManagedDir = path.join(
+            stateDir,
+            "providers",
+            "claude",
+            "accounts",
+            managedProviderInstanceDirName(workId),
+            isolationMode === "shared" ? "shadow" : "home",
+          );
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const managedHarness = yield* AdapterHarness.open(managed!.orchestrationAdapter, {
+                model: "claude-sonnet-4-6",
+              });
+              const managedThread = yield* managedHarness.ensureThread({
+                modelSelection: { instanceId: workId, model: "claude-sonnet-4-6" },
+              });
+              const turn = yield* managedThread.startTurn("Check ambient auth stripping");
+              yield* fake.controller.emitResult({ result: "ok" });
+              yield* turn.awaitTerminal();
+            }),
+          );
+
+          const managedTurnEnv = fake.controller.latestOptions()?.env;
+          expect(managedTurnEnv?.CLAUDE_CONFIG_DIR).toBe(expectedManagedDir);
+          for (const key of CLAUDE_AMBIENT_AUTH_VARIABLES) {
+            expect(managedTurnEnv?.[key]).toBeUndefined();
+          }
+
+          const explicit = yield* registry.getInstance(explicitKeyId);
+          expect(explicit).toBeDefined();
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const explicitHarness = yield* AdapterHarness.open(explicit!.orchestrationAdapter, {
+                model: "claude-sonnet-4-6",
+              });
+              const explicitThread = yield* explicitHarness.ensureThread({
+                modelSelection: { instanceId: explicitKeyId, model: "claude-sonnet-4-6" },
+              });
+              const turn = yield* explicitThread.startTurn(
+                "Check explicit instance credential preservation",
+              );
+              yield* fake.controller.emitResult({ result: "ok" });
+              yield* turn.awaitTerminal();
+            }),
+          );
+
+          const explicitTurnEnv = fake.controller.latestOptions()?.env;
+          expect(explicitTurnEnv?.ANTHROPIC_API_KEY).toBe("sk-ant-explicit");
+          expect(explicitTurnEnv?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+          expect(explicitTurnEnv?.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+        }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, fakeHome),
+          Effect.provideService(HostProcess.Environment, hostEnv),
+          Effect.provideService(ClaudeAdapterSupport.ClaudeAgentSdkQueryRunner, fake.runner),
+        );
+      }).pipe(Effect.provide(layerTest)),
+  );
 
   it.effect(
     "shadows instances whose driver is not registered in this build without failing boot",

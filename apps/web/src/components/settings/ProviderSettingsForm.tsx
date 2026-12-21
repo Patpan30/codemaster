@@ -104,6 +104,16 @@ function fieldAcceptsString(
 // Field text authored in contracts and the provider and source-control packages, which the server
 // also imports. Keyed by that English; text not listed here shows as authored.
 const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
+  ["Account profile mode", msg("Account profile mode")],
+  [
+    "Keep sign-in separate while sharing skills, settings, and thread history, or use a clean isolated folder. Changing this switches the sign-in directory and requires signing in again.",
+    msg(
+      "Keep sign-in separate while sharing skills, settings, and thread history, or use a clean isolated folder. Changing this switches the sign-in directory and requires signing in again.",
+    ),
+  ],
+  ["Share skills, settings & thread history", msg("Share skills, settings & thread history")],
+  ["Isolated profile", msg("Isolated profile")],
+  ["Use configured home path", msg("Use configured home path")],
   ["Binary path", msg("Binary path")],
   ["CODEX_HOME path", msg("CODEX_HOME path")],
   ["Shadow home path", msg("Shadow home path")],
@@ -580,6 +590,8 @@ interface ProviderSettingsFormProps {
   readonly onChange: (nextConfig: Record<string, unknown> | undefined) => void;
   /** Config keys an administrator's policy pins, shown inert with the reason. */
   readonly managed?: { readonly keys: ReadonlySet<string>; readonly reason: string } | undefined;
+  /** Config keys omitted from this form instance (e.g. account isolation on the default instance). */
+  readonly hiddenKeys?: ReadonlySet<string> | undefined;
   /** Where the secret providers offered for `SettingsSecretValue` fields are configured. */
   readonly environmentId?: EnvironmentId | undefined;
 }
@@ -989,10 +1001,13 @@ export function ProviderSettingsForm({
   variant,
   onChange,
   managed,
+  hiddenKeys,
   environmentId,
 }: ProviderSettingsFormProps) {
   const resolve = useMessages();
-  const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve);
+  const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve).filter(
+    (field) => !hiddenKeys?.has(field.key),
+  );
   const isLocalAcp =
     definition.driverKind === "acpRegistry" &&
     readProviderConfigString(value, "source") === "local";

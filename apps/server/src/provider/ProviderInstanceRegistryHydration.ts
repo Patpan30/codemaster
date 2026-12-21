@@ -11,18 +11,24 @@ import {
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Digest from "effect/crypto/Digest";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
+import { resolveAntigravityInstanceDirectories } from "./antigravityAuthSupport.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
+import { managedProviderInstanceDirName } from "./Drivers/ClaudeHomeLayout.ts";
+import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
@@ -133,6 +139,182 @@ const vaultConfigs = (settings: ServerSettings) =>
 
 // A host built earlier (for the ACP registry) lacks PortDiscovery; build this one fresh.
 const providerHostLayer = Layer.fresh(ProviderHostLive.layer);
+
+const isSymlinkEntry = (fs: FileSystem.FileSystem, targetPath: string) =>
+  fs.readLink(targetPath).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+
+const unlinkDirectSymlinks = (fs: FileSystem.FileSystem, path: Path.Path, dirPath: string) =>
+  isSymlinkEntry(fs, dirPath).pipe(
+    Effect.flatMap((dirIsSymlink) =>
+      // Never traverse through a symlinked subdirectory (e.g. Codex shadow/skills -> primary skills).
+      dirIsSymlink
+        ? Effect.void
+        : fs.readDirectory(dirPath).pipe(
+            Effect.flatMap((entries) =>
+              Effect.forEach(
+                entries,
+                (entry) => {
+                  const entryPath = path.join(dirPath, entry);
+                  return isSymlinkEntry(fs, entryPath).pipe(
+                    Effect.flatMap((isLink) =>
+                      isLink
+                        ? fs.remove(entryPath, { force: true }).pipe(Effect.ignore)
+                        : Effect.void,
+                    ),
+                  );
+                },
+                { discard: true },
+              ),
+            ),
+          ),
+    ),
+    Effect.ignore,
+  );
+
+const hasCaseInsensitiveInstanceId = (
+  instances: ProviderInstanceConfigMap,
+  targetId: ProviderInstanceId,
+): boolean => {
+  const lowered = targetId.toLowerCase();
+  return Object.keys(instances).some((candidate) => candidate.toLowerCase() === lowered);
+};
+
+export const cleanupRemovedManagedProviderInstance = Effect.fn(
+  "ProviderInstanceRegistryHydration.cleanupRemovedManagedProviderInstance",
+)(function* (input: {
+  readonly stateDir: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly previousInstance: ProviderInstanceConfig;
+  readonly survivingInstances: ProviderInstanceConfigMap;
+}) {
+  const defaultId = defaultInstanceIdForDriver(input.previousInstance.driver);
+  if (input.instanceId === defaultId) return;
+
+  const fsOption = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathOption = yield* Effect.serviceOption(Path.Path);
+  if (Option.isNone(fsOption) || Option.isNone(pathOption)) return;
+  const fs = fsOption.value;
+  const path = pathOption.value;
+
+  const removeSafelyUnderRoot = Effect.fnUntraced(function* (
+    rootSegments: ReadonlyArray<string>,
+    childFolder: string,
+  ) {
+    const stateRoot = path.resolve(input.stateDir);
+    const parent = path.resolve(stateRoot, ...rootSegments);
+    const target = path.resolve(parent, childFolder);
+    if (path.dirname(target) !== parent || target === parent) return;
+
+    // Refuse deletion if any ancestor inside stateDir is a symlink pointing outside.
+    let cursor = stateRoot;
+    for (const segment of rootSegments) {
+      cursor = path.join(cursor, segment);
+      if (yield* isSymlinkEntry(fs, cursor)) return;
+    }
+    if (yield* isSymlinkEntry(fs, target)) {
+      yield* fs.remove(target, { force: true }).pipe(Effect.ignore);
+      return;
+    }
+    const realStateRoot = yield* fs.realPath(stateRoot).pipe(Effect.orElseSucceed(() => stateRoot));
+    const realParent = yield* fs.realPath(parent).pipe(Effect.orElseSucceed(() => parent));
+    if (realParent !== path.join(realStateRoot, ...rootSegments)) return;
+
+    // Unlink overlay symlinks/junctions before recursive removal so shared homes are never traversed.
+    const shadowDir = path.join(target, "shadow");
+    yield* unlinkDirectSymlinks(fs, path, path.join(shadowDir, "plugins"));
+    yield* unlinkDirectSymlinks(fs, path, path.join(shadowDir, "skills"));
+    yield* unlinkDirectSymlinks(fs, path, shadowDir);
+    yield* fs.remove(target, { recursive: true, force: true }).pipe(Effect.ignore);
+  });
+
+  // Runs within cleanupRemovedManagedProviderInstance's span.
+  const clearCredentialStore = Effect.fnUntraced(function* (storeDriver: string) {
+    const secretsOption = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
+    const digestOption = yield* Effect.serviceOption(Digest.Digest);
+    if (Option.isNone(secretsOption) || Option.isNone(digestOption)) return;
+    yield* ProviderCredentialStore.make(storeDriver, input.instanceId).pipe(
+      Effect.flatMap((store) => store.remove),
+      Effect.provideService(ServerSecretStore.ServerSecretStore, secretsOption.value),
+      Effect.provideService(Digest.Digest, digestOption.value),
+      Effect.ignore,
+    );
+  });
+
+  if (input.previousInstance.driver === "claudeAgent") {
+    yield* removeSafelyUnderRoot(
+      ["providers", "claude", "accounts"],
+      managedProviderInstanceDirName(input.instanceId),
+    );
+    return;
+  }
+
+  if (input.previousInstance.driver === "codex") {
+    yield* removeSafelyUnderRoot(
+      ["providers", "codex", "accounts"],
+      managedProviderInstanceDirName(input.instanceId),
+    );
+    const previousSetupMode =
+      input.previousInstance.config !== null &&
+      typeof input.previousInstance.config === "object" &&
+      "setupMode" in input.previousInstance.config
+        ? (input.previousInstance.config as { readonly setupMode?: unknown }).setupMode
+        : undefined;
+    if (
+      previousSetupMode === "managed" &&
+      input.instanceId !== "accounts" &&
+      !hasCaseInsensitiveInstanceId(input.survivingInstances, input.instanceId)
+    ) {
+      yield* removeSafelyUnderRoot(["providers", "codex"], input.instanceId);
+    }
+    yield* clearCredentialStore("codex-chatgpt");
+    yield* clearCredentialStore("codex-chatgpt-registration");
+    return;
+  }
+
+  if (input.previousInstance.driver === "cursor") {
+    yield* clearCredentialStore("cursor");
+    return;
+  }
+
+  if (input.previousInstance.driver === "antigravity") {
+    const digestOption = yield* Effect.serviceOption(Digest.Digest);
+    if (Option.isSome(digestOption)) {
+      const dirs = yield* resolveAntigravityInstanceDirectories(
+        input.stateDir,
+        input.instanceId,
+      ).pipe(
+        Effect.provideService(Digest.Digest, digestOption.value),
+        Effect.provideService(Path.Path, path),
+      );
+      const survivingAntigravityProfiles = yield* Effect.forEach(
+        Object.entries(input.survivingInstances).filter(
+          ([, candidate]) => candidate.driver === "antigravity",
+        ),
+        ([candidateId]) =>
+          resolveAntigravityInstanceDirectories(
+            input.stateDir,
+            ProviderInstanceId.make(candidateId),
+          ).pipe(
+            Effect.provideService(Digest.Digest, digestOption.value),
+            Effect.provideService(Path.Path, path),
+            Effect.map((candidateDirs) => candidateDirs.profile.toLowerCase()),
+          ),
+      );
+      if (!survivingAntigravityProfiles.includes(dirs.profile.toLowerCase())) {
+        const antigravityRoot = path.resolve(input.stateDir, "providers", "antigravity");
+        if (path.dirname(path.resolve(dirs.profile)) === antigravityRoot) {
+          yield* removeSafelyUnderRoot(
+            ["providers", "antigravity"],
+            path.basename(path.resolve(dirs.profile)),
+          );
+        }
+      }
+    }
+  }
+});
 
 export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,

@@ -66,6 +66,13 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
   "CLAUDE_AGENT_SDK_VERSION",
 ];
 
+/** Ambient host auth variables stripped from managed isolated/shared accounts unless set on the instance. */
+export const CLAUDE_AMBIENT_AUTH_VARIABLES = [
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+] as const;
+
 /**
  * Base env for the Claude processes T3 Code runs, before `makeClaudeEnvironment`.
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so T3 Code applies that override itself.
@@ -74,12 +81,22 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   config: Pick<ClaudeSettings, "homePath" | "enabled">,
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
   hostEnvironment: NodeJS.ProcessEnv,
+  options?: { readonly stripAmbientAuth?: boolean },
 ) {
   const baseEnvironment: NodeJS.ProcessEnv = {
     ...hostEnvironment,
     CLAUDE_CODE_ENTRYPOINT: "t3-code",
   };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
+  if (options?.stripAmbientAuth === true) {
+    const windows = (yield* HostProcess.Platform) === "win32";
+    const blocked = new Set<string>(CLAUDE_AMBIENT_AUTH_VARIABLES);
+    for (const key of Object.keys(baseEnvironment)) {
+      if (blocked.has(windows ? key.toUpperCase() : key)) {
+        delete baseEnvironment[key];
+      }
+    }
+  }
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (T3 Code itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;

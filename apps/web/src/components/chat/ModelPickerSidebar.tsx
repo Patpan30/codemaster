@@ -1,8 +1,10 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
+import { exhaustedUsageWindow, remainingAccountQuotaPercent } from "@t3tools/shared/usageLimits";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
+import { useNowAfterDeadlines } from "../../hooks/useDeadline";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -49,12 +51,15 @@ const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 const RAIL_BUTTON_CLASS_NAME =
   "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
 
+const EMPTY_DEADLINES: ReadonlyArray<number> = [];
+
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   badgeText: string | undefined;
   selected: boolean;
   hovered: boolean;
+  nowMs: number;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
@@ -68,11 +73,36 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const isQuotaExhausted =
+    !isUnavailable && exhaustedUsageWindow(props.entry.snapshot, props.nowMs, null) !== undefined;
+  const remainingQuota =
+    !isUnavailable && !isQuotaExhausted
+      ? remainingAccountQuotaPercent(props.entry.snapshot, props.nowMs, null)
+      : null;
+  const planLabel =
+    props.entry.snapshot.auth.status === "authenticated"
+      ? props.entry.snapshot.auth.label?.trim() || null
+      : null;
+  const readyTooltip = isQuotaExhausted
+    ? props.messageResolver(msg`${{ label: props.entry.displayName }} · Limit reached`)
+    : remainingQuota !== null && planLabel
+      ? props.messageResolver(
+          msg`${{ label: props.entry.displayName }} · ${{ plan: planLabel }} · ${{ percent: remainingQuota }}% left`,
+        )
+      : remainingQuota !== null
+        ? props.messageResolver(
+            msg`${{ label: props.entry.displayName }} · ${{ percent: remainingQuota }}% left`,
+          )
+        : planLabel
+          ? props.messageResolver(
+              msg`${{ label: props.entry.displayName }} · ${{ plan: planLabel }}`,
+            )
+          : props.entry.displayName;
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+      : readyTooltip;
 
   const button = (
     <Toolbar.Button
@@ -118,6 +148,12 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
               : "color-mix(in oklab, var(--muted) 30%, transparent)"
         }
       />
+      {isQuotaExhausted ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-1 right-1 z-40 size-1.5 rounded-full bg-warning"
+        />
+      ) : null}
     </Toolbar.Button>
   );
 
@@ -178,6 +214,19 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     props.selectedInstanceId,
     showFavorites,
   ]);
+
+  const quotaResetDeadlines = (() => {
+    const deadlines: number[] = [];
+    for (const entry of props.instanceEntries) {
+      for (const window of entry.snapshot.usageLimits?.windows ?? []) {
+        if ((window.usedPercent ?? 0) < 100 || !window.resetsAt) continue;
+        const resetsAtMs = Date.parse(window.resetsAt);
+        if (Number.isFinite(resetsAtMs)) deadlines.push(resetsAtMs);
+      }
+    }
+    return deadlines.length > 0 ? deadlines : EMPTY_DEADLINES;
+  })();
+  const quotaNowMs = useNowAfterDeadlines(quotaResetDeadlines);
 
   return (
     <Toolbar.Root
@@ -241,6 +290,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
               selected={props.selectedInstanceId === entry.instanceId}
               hovered={hoveredInstanceId === entry.instanceId}
+              nowMs={quotaNowMs}
               disabledInstanceIds={props.disabledInstanceIds}
               selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
               getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}

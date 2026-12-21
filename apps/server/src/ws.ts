@@ -159,7 +159,10 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
+import * as Digest from "effect/crypto/Digest";
+import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
+import { cleanupRemovedManagedProviderInstance } from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
@@ -2181,7 +2184,11 @@ export const layerServerConfigWsRpc = (options: {
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const secretStoreOption = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
+      const digestOption = yield* Effect.serviceOption(Digest.Digest);
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const projectService = yield* ProjectService.ProjectService;
@@ -2386,9 +2393,55 @@ export const layerServerConfigWsRpc = (options: {
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            let previousRemovedInstance:
+              | ContractServerSettings["providerInstances"][keyof ContractServerSettings["providerInstances"]]
+              | undefined;
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch, {
+                  onBeforeApply: (current) => {
+                    if (providerInstanceMutation.operation === "remove") {
+                      previousRemovedInstance =
+                        current.providerInstances[providerInstanceMutation.instanceId];
+                    }
+                  },
+                });
+            if (
+              providerInstanceMutation?.operation === "remove" &&
+              previousRemovedInstance !== undefined &&
+              !Object.hasOwn(settings.providerInstances, providerInstanceMutation.instanceId)
+            ) {
+              const removedInstance = previousRemovedInstance;
+              yield* serverSettings
+                .withSettingsSnapshot((latest) => {
+                  // A concurrent client may have re-added the same instanceId right after removal.
+                  if (
+                    Object.hasOwn(latest.providerInstances, providerInstanceMutation.instanceId)
+                  ) {
+                    return Effect.void;
+                  }
+                  const cleanup = cleanupRemovedManagedProviderInstance({
+                    stateDir: config.stateDir,
+                    instanceId: providerInstanceMutation.instanceId,
+                    previousInstance: removedInstance,
+                    survivingInstances: latest.providerInstances,
+                  }).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(Path.Path, path),
+                  );
+                  const withSecrets = Option.isSome(secretStoreOption)
+                    ? Effect.provideService(
+                        cleanup,
+                        ServerSecretStore.ServerSecretStore,
+                        secretStoreOption.value,
+                      )
+                    : cleanup;
+                  return Option.isSome(digestOption)
+                    ? Effect.provideService(withSecrets, Digest.Digest, digestOption.value)
+                    : withSecrets;
+                })
+                .pipe(Effect.ignore);
+            }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST

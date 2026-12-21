@@ -51,20 +51,19 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
-export function exhaustedUsageWindow(
+function activeUsageWindows(
   provider: ServerProvider | undefined,
   now: number,
-  model?: string | null,
-) {
+  model: string | null | undefined,
+): ReadonlyArray<ServerProviderUsageWindow> {
   const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
   // Claude's monthly spend cap covers extra usage when the account has plan windows.
   const hasClaudePlanWindows =
     provider?.driver === "claudeAgent" &&
     windows.some((window) => window.id === "five_hour" || window.id === "seven_day");
-  const exhausted = windows.filter(
+  return windows.filter(
     (window) =>
       !(hasClaudePlanWindows && window.id === "monthly_spend") &&
-      (window.usedPercent ?? 0) >= 100 &&
       (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model == null ||
         window.providerIds === undefined ||
@@ -72,6 +71,35 @@ export function exhaustedUsageWindow(
       (!window.resetsAt ||
         !Number.isFinite(Date.parse(window.resetsAt)) ||
         Date.parse(window.resetsAt) > now),
+  );
+}
+
+function remainingPercentForWindows(
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+): number | null {
+  const numeric = windows.filter(
+    (window) => typeof window.usedPercent === "number" && Number.isFinite(window.usedPercent),
+  );
+  if (numeric.length === 0) return null;
+  const maxUsed = Math.max(...numeric.map((window) => window.usedPercent));
+  return Math.max(0, Math.min(100, Math.round(100 - maxUsed)));
+}
+
+function antigravityModelFamily(provider: ServerProvider, model: string): string | undefined {
+  // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+  // A saved default is an alias of the model the instance advertises as its default.
+  const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+  return slug.match(/^(gemini|claude|gpt)-/)?.[1];
+}
+
+export function exhaustedUsageWindow(
+  provider: ServerProvider | undefined,
+  now: number,
+  model?: string | null,
+) {
+  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
+  const exhausted = activeUsageWindows(provider, now, model).filter(
+    (window) => (window.usedPercent ?? 0) >= 100,
   );
   if (model === undefined) return exhausted[0];
   // A null model asks when the first usable pool reopens for the account.
@@ -117,10 +145,7 @@ export function exhaustedUsageWindow(
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
     case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+      const family = antigravityModelFamily(provider, model);
       return exhausted.find((window) => {
         const pool = window.id.match(/^(gemini|3p)-/)?.[1];
         return (
@@ -139,43 +164,288 @@ export function exhaustedUsageWindow(
   }
 }
 
+export interface HealthySiblingAccount {
+  readonly provider: ServerProvider;
+  readonly selection: ModelSelection;
+  readonly remainingPercent: number | null;
+  readonly sharesContinuationGroup: boolean;
+}
+
+export function remainingAccountQuotaPercent(
+  provider: ServerProvider | undefined,
+  now: number,
+  model?: string | null,
+): number | null {
+  if (!provider) return null;
+  if (exhaustedUsageWindow(provider, now, model) !== undefined) return 0;
+  const allWindows = planUsageWindows(provider.driver, provider.usageLimits?.windows ?? []);
+  const active = activeUsageWindows(provider, now, model);
+  if (model === undefined) {
+    return remainingPercentForWindows(active);
+  }
+  if (model === null) {
+    const unscoped = active.filter((window) => !window.modelIds && !window.providerIds);
+    switch (provider.driver) {
+      case "claudeAgent":
+        return remainingPercentForWindows(
+          unscoped.filter(({ id }) => !id.startsWith("seven_day_")),
+        );
+      case "cursor": {
+        if (
+          !allWindows.some(({ id }) => id === "apiPercentUsed") ||
+          !allWindows.some(({ id }) => id === "autoPercentUsed")
+        ) {
+          return remainingPercentForWindows(unscoped.filter(({ id }) => id === "totalPercentUsed"));
+        }
+        const poolScores = [
+          remainingPercentForWindows(unscoped.filter(({ id }) => id === "apiPercentUsed")),
+          remainingPercentForWindows(unscoped.filter(({ id }) => id === "autoPercentUsed")),
+        ].filter((value): value is number => value !== null);
+        return poolScores.length > 0 ? Math.max(...poolScores) : null;
+      }
+      case "antigravity": {
+        const gemini = remainingPercentForWindows(
+          unscoped.filter(({ id }) => id.startsWith("gemini-")),
+        );
+        const thirdParty = remainingPercentForWindows(
+          unscoped.filter(({ id }) => id.startsWith("3p-")),
+        );
+        const shared = remainingPercentForWindows(
+          unscoped.filter(({ id }) => !/^(gemini|3p)-/.test(id)),
+        );
+        const pooled = [gemini, thirdParty].filter((value): value is number => value !== null);
+        const bestPool = pooled.length > 0 ? Math.max(...pooled) : null;
+        if (bestPool !== null && shared !== null) return Math.min(bestPool, shared);
+        return bestPool ?? shared;
+      }
+      default:
+        return remainingPercentForWindows(unscoped);
+    }
+  }
+  switch (provider.driver) {
+    case "claudeAgent":
+      return remainingPercentForWindows(
+        active.filter((window) => windowLimitsModel(window, model)),
+      );
+    case "cursor": {
+      if (/^(auto|default|grok|composer)/.test(model)) {
+        const poolScores = [
+          remainingPercentForWindows(active.filter(({ id }) => id === "autoPercentUsed")),
+          remainingPercentForWindows(active.filter(({ id }) => id === "apiPercentUsed")),
+        ].filter((value): value is number => value !== null);
+        return poolScores.length > 0 ? Math.max(...poolScores) : null;
+      }
+      return remainingPercentForWindows(active.filter(({ id }) => id === "apiPercentUsed"));
+    }
+    case "antigravity": {
+      const family = antigravityModelFamily(provider, model);
+      return remainingPercentForWindows(
+        active.filter((window) => {
+          const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+          return (
+            pool === undefined ||
+            family === undefined ||
+            (pool === "gemini") === (family === "gemini")
+          );
+        }),
+      );
+    }
+    case "opencode":
+      return remainingPercentForWindows(
+        active.filter((window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/")),
+      );
+    default:
+      return remainingPercentForWindows(active);
+  }
+}
+
+function isProviderModelUsable(
+  candidate: ServerProvider,
+  model: ServerProvider["models"][number],
+): boolean {
+  if (model.subProvider === undefined || candidate.subProviders === undefined) return true;
+  const sub = candidate.subProviders.find((entry) => entry.name === model.subProvider);
+  return sub === undefined || sub.unavailableReason === undefined;
+}
+
+const NON_SUBSCRIPTION_AUTH_TYPES = new Set([
+  "apikey",
+  "api_key",
+  "gemini-api-key",
+  "customendpoint",
+  "bedrock",
+  "vertex",
+  "vertex-ai",
+  "foundry",
+]);
+
+function authCompatibilityBucket(auth: ServerProvider["auth"]): string {
+  const endpoint = auth.endpoint?.trim().toLowerCase() ?? "";
+  const normalizedType = auth.type?.trim().toLowerCase();
+  if (normalizedType !== undefined && NON_SUBSCRIPTION_AUTH_TYPES.has(normalizedType)) {
+    return `${normalizedType}@${endpoint}`;
+  }
+  return `account@${endpoint}`;
+}
+
+function resolveCandidateModelSlug(
+  candidate: ServerProvider,
+  requestedModel: string,
+): string | null {
+  if (candidate.models.length === 0) return requestedModel;
+  const direct = candidate.models.find(
+    (entry) =>
+      isProviderModelUsable(candidate, entry) &&
+      (entry.slug === requestedModel || entry.aliases?.includes(requestedModel)),
+  );
+  return direct?.slug ?? null;
+}
+
+export function resolveHealthySiblingAccounts(input: {
+  readonly providers: readonly ServerProvider[];
+  readonly currentSelection: ModelSelection;
+  readonly now: number;
+  readonly settings?: ServerSettings | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+}): ReadonlyArray<HealthySiblingAccount> {
+  const currentProvider = input.providers.find(
+    (entry) => entry.instanceId === input.currentSelection.instanceId,
+  );
+  if (!currentProvider || currentProvider.driver === "acpRegistry") return [];
+
+  const currentAuthBucket = authCompatibilityBucket(currentProvider.auth);
+  const resolveAccountKey = accountKeyResolver(
+    input.providers.filter((provider) => provider.enabled).map(nativeReport),
+  );
+  const currentAccountKey = resolveAccountKey(nativeReport(currentProvider));
+  const currentGroupKey = currentProvider.continuation?.groupKey;
+
+  const candidates: Array<HealthySiblingAccount & { readonly order: number }> = [];
+  for (const [order, candidate] of input.providers.entries()) {
+    if (candidate.instanceId === currentProvider.instanceId) continue;
+    if (candidate.driver !== currentProvider.driver) continue;
+    if (
+      !candidate.enabled ||
+      !candidate.installed ||
+      candidate.auth.status !== "authenticated" ||
+      !isProviderAvailable(candidate)
+    ) {
+      continue;
+    }
+    if (authCompatibilityBucket(candidate.auth) !== currentAuthBucket) {
+      continue;
+    }
+    if (
+      input.settings &&
+      !resolveProjectProviderInstanceEnabled(
+        input.settings,
+        input.projectId ?? null,
+        candidate.instanceId,
+      )
+    ) {
+      continue;
+    }
+    const candidateAccountKey = resolveAccountKey(nativeReport(candidate));
+    if (
+      currentAccountKey !== null &&
+      candidateAccountKey !== null &&
+      candidateAccountKey === currentAccountKey
+    ) {
+      continue;
+    }
+    const model = resolveCandidateModelSlug(candidate, input.currentSelection.model);
+    if (!model) continue;
+    if (exhaustedUsageWindow(candidate, input.now, model) !== undefined) continue;
+
+    const remainingPercent = remainingAccountQuotaPercent(candidate, input.now, model);
+    const sharesContinuationGroup = Boolean(
+      currentGroupKey && candidate.continuation?.groupKey === currentGroupKey,
+    );
+    candidates.push({
+      provider: candidate,
+      selection: {
+        instanceId: candidate.instanceId,
+        model,
+        ...(model === input.currentSelection.model && input.currentSelection.options
+          ? { options: input.currentSelection.options }
+          : {}),
+      },
+      remainingPercent,
+      sharesContinuationGroup,
+      order,
+    });
+  }
+
+  candidates.sort((left, right) => {
+    if (left.sharesContinuationGroup !== right.sharesContinuationGroup) {
+      return left.sharesContinuationGroup ? -1 : 1;
+    }
+    const leftScore = left.remainingPercent ?? -1;
+    const rightScore = right.remainingPercent ?? -1;
+    if (leftScore !== rightScore) return rightScore - leftScore;
+    return left.order - right.order;
+  });
+
+  return candidates.map(({ order: _order, ...account }) => account);
+}
+
 export function resolveNewThreadModelSelection(input: {
   readonly defaultSelection: ModelSelection | null;
   readonly explicitSelection?: ModelSelection | null;
   readonly fallbackSelection: ModelSelection | null;
   readonly providers: readonly ServerProvider[];
   readonly now: number;
-  readonly settings?: ServerSettings;
-  readonly projectId?: ProjectId | null;
+  readonly settings?: ServerSettings | undefined;
+  readonly projectId?: ProjectId | null | undefined;
 }) {
   const selection = input.explicitSelection ?? input.defaultSelection;
   const unchanged = { selection, fallback: null };
-  if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
+  if (input.explicitSelection || !selection) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
-  const fallback = input.providers.find(
-    (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
-  );
-  if (
-    !provider ||
-    !window ||
-    !fallback?.enabled ||
-    !fallback.installed ||
-    fallback.auth.status === "unauthenticated" ||
-    !isProviderAvailable(fallback) ||
-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
-    (input.settings &&
-      !resolveProjectProviderInstanceEnabled(
-        input.settings,
-        input.projectId ?? null,
-        fallback.instanceId,
-      ))
-  )
-    return unchanged;
-  return {
-    selection: input.fallbackSelection,
-    fallback: { provider, resetsAt: window.resetsAt ?? null },
-  };
+  if (!provider || !window) return unchanged;
+
+  if (input.fallbackSelection) {
+    const fallback = input.providers.find(
+      (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
+    );
+    if (
+      fallback?.enabled &&
+      fallback.installed &&
+      fallback.auth.status !== "unauthenticated" &&
+      isProviderAvailable(fallback) &&
+      !exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) &&
+      (!input.settings ||
+        resolveProjectProviderInstanceEnabled(
+          input.settings,
+          input.projectId ?? null,
+          fallback.instanceId,
+        ))
+    ) {
+      return {
+        selection: input.fallbackSelection,
+        fallback: { provider, resetsAt: window.resetsAt ?? null },
+      };
+    }
+  }
+
+  if ((input.settings?.accountFailoverMode ?? "manual") !== "manual") {
+    const sibling = resolveHealthySiblingAccounts({
+      providers: input.providers,
+      currentSelection: selection,
+      now: input.now,
+      ...(input.settings ? { settings: input.settings } : {}),
+      projectId: input.projectId,
+    })[0];
+    if (sibling) {
+      return {
+        selection: sibling.selection,
+        fallback: { provider, resetsAt: window.resetsAt ?? null },
+      };
+    }
+  }
+
+  return unchanged;
 }
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";

@@ -772,6 +772,26 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
   );
 }
 
+export const PROVIDER_ACCOUNT_ISOLATION_MODES = [
+  { value: "none", label: "Use configured home path" },
+  { value: "shared", label: "Share skills, settings & thread history" },
+  { value: "isolated", label: "Isolated profile" },
+] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
+export const ProviderAccountIsolationMode = Schema.Literals(
+  PROVIDER_ACCOUNT_ISOLATION_MODES.map((mode) => mode.value),
+);
+export type ProviderAccountIsolationMode = typeof ProviderAccountIsolationMode.Type;
+
+export const ACCOUNT_FAILOVER_MODES = [
+  { value: "manual", label: "Manual only" },
+  { value: "new_threads", label: "Switch automatically for new threads" },
+  { value: "auto_continue", label: "Switch for new threads and continue limited runs" },
+] as const;
+export const AccountFailoverMode = Schema.Literals(
+  ACCOUNT_FAILOVER_MODES.map((mode) => mode.value),
+);
+export type AccountFailoverMode = typeof AccountFailoverMode.Type;
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
@@ -780,6 +800,19 @@ export const CodexSettings = makeProviderSettingsSchema(
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    isolationMode: ProviderAccountIsolationMode.pipe(
+      Schema.withDecodingDefault(Effect.succeed("none" as const)),
+      Schema.annotateKey({
+        title: "Account profile mode",
+        description:
+          "Keep sign-in separate while sharing skills, settings, and thread history, or use a clean isolated folder. Changing this switches the sign-in directory and requires signing in again.",
+        providerSettingsForm: {
+          control: "select",
+          options: PROVIDER_ACCOUNT_ISOLATION_MODES,
+          clearWhenEmpty: "omit",
+        },
+      }),
     ),
     binaryPath: makeBinaryPathSetting("codex").pipe(
       Schema.annotateKey({
@@ -824,7 +857,7 @@ export const CodexSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["isolationMode", "binaryPath", "homePath", "shadowHomePath", "launchArgs"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
@@ -856,6 +889,19 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    isolationMode: ProviderAccountIsolationMode.pipe(
+      Schema.withDecodingDefault(Effect.succeed("none" as const)),
+      Schema.annotateKey({
+        title: "Account profile mode",
+        description:
+          "Keep sign-in separate while sharing skills, settings, and thread history, or use a clean isolated folder. Changing this switches the sign-in directory and requires signing in again.",
+        providerSettingsForm: {
+          control: "select",
+          options: PROVIDER_ACCOUNT_ISOLATION_MODES,
+          clearWhenEmpty: "omit",
+        },
+      }),
     ),
     binaryPath: makeBinaryPathSetting("claude").pipe(
       Schema.annotateKey({
@@ -917,7 +963,14 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: [
+      "isolationMode",
+      "binaryPath",
+      "homePath",
+      "autoCompactWindow",
+      "idleCompaction",
+      "launchArgs",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
@@ -1586,6 +1639,9 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  accountFailoverMode: AccountFailoverMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("manual" as const)),
+  ),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2382,6 +2438,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  accountFailoverMode: Schema.optionalKey(AccountFailoverMode),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),

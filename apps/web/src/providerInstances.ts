@@ -295,3 +295,33 @@ export function resolveProjectDefaultProviderModelSelection(
   const model = entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined;
   return entry && model ? { instanceId: entry.instanceId, model } : null;
 }
+
+export function resolveCycleAccountTarget(input: {
+  readonly entries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly currentInstanceId: ProviderInstanceId | null;
+  readonly lockedProvider: ProviderDriverKind | null;
+  readonly lockedContinuationGroupKey: string | undefined;
+  readonly hasMultipleSelections: boolean;
+}): {
+  readonly current: ProviderInstanceEntry;
+  readonly next: ProviderInstanceEntry;
+} | null {
+  if (input.hasMultipleSelections || input.currentInstanceId === null) return null;
+  const current = input.entries.find((entry) => entry.instanceId === input.currentInstanceId);
+  if (!current) return null;
+  if (input.lockedProvider !== null && current.driverKind !== input.lockedProvider) return null;
+  const siblings = input.entries.filter(
+    (entry) =>
+      entry.driverKind === current.driverKind &&
+      isProviderInstancePickerReady(entry) &&
+      (input.lockedProvider === null || entry.driverKind === input.lockedProvider) &&
+      (input.lockedContinuationGroupKey === undefined ||
+        entry.continuationGroupKey === input.lockedContinuationGroupKey),
+  );
+  if (siblings.length < 2) return null;
+  const currentIndex = siblings.findIndex((entry) => entry.instanceId === current.instanceId);
+  if (currentIndex < 0) return null;
+  const next = siblings[(currentIndex + 1) % siblings.length];
+  if (!next || next.instanceId === current.instanceId) return null;
+  return { current, next };
+}

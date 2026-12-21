@@ -238,6 +238,10 @@ import {
   resolveClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
+  materializeClaudeHomeLayout,
+  resolveInstanceClaudeHomeLayout,
+} from "../../provider/Drivers/ClaudeHomeLayout.ts";
+import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   resolveClaudeCatalogContextWindowTokens,
   type ClaudeModelCatalog,
@@ -18023,21 +18027,34 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
     const serverConfig = yield* ServerConfig.ServerConfig;
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
+    const path = yield* Path.Path;
+    const homeLayout = yield* resolveInstanceClaudeHomeLayout({
+      config,
+      stateDir: serverConfig.stateDir,
+      instanceId,
+      instanceEnvironment: environment,
+      hostEnvironment,
+    });
+    yield* materializeClaudeHomeLayout(homeLayout);
+    const resolvedConfig =
+      homeLayout.effectiveHomePath !== undefined
+        ? { ...config, homePath: homeLayout.effectiveHomePath }
+        : config;
     const baseEnvironment = yield* mergeClaudeProcessEnvironment(
-      { ...config, enabled },
+      { ...resolvedConfig, enabled },
       environment,
       hostEnvironment,
+      { stripAmbientAuth: homeLayout.isManagedDirectory },
     );
-    const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
-    const path = yield* Path.Path;
+    const claudeEnvironment = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
     const random = yield* SecureRandom.SecureRandom;
     const binaryPath = yield* resolveClaudeSdkExecutablePath(
-      expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
+      expandHomePath(resolvedConfig.binaryPath, yield* HostProcess.HomeDirectory),
       claudeEnvironment,
     );
     return yield* makeClaudeAdapter({
       instanceId,
-      settings: { ...config, enabled, binaryPath },
+      settings: { ...resolvedConfig, enabled, binaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,
