@@ -5617,6 +5617,10 @@ function providerFailureFromResult(
       ? "usage_limit"
       : "provider_error";
   const listedError = resultUserFacingError(message);
+  const scrubbedListedError =
+    listedError !== undefined && isCustomApi
+      ? scrubCustomApiKey(listedError, customApi.key)
+      : listedError;
   const apiErrorMessage =
     message.subtype === "success" &&
     message.terminal_reason === "api_error" &&
@@ -5625,6 +5629,10 @@ function providerFailureFromResult(
           makeProviderFailure({ message: message.result }).message.slice(0, 500),
         )
       : undefined;
+  const scrubbedApiErrorMessage =
+    apiErrorMessage !== undefined && isCustomApi
+      ? scrubCustomApiKey(apiErrorMessage, customApi.key)
+      : apiErrorMessage;
   const is429 = message.subtype === "success" && message.api_error_status === 429;
   const structuredError = isOverloadedResult(message)
     ? "Claude API is overloaded (529). Try again shortly."
@@ -5632,11 +5640,13 @@ function providerFailureFromResult(
       ? isCustomApi
         ? customApiRateLimitMessage(listedError ?? apiErrorMessage ?? message.result, customApi.key)
         : "Claude API rate limit reached. Try again later."
-      : terminalResultError(message.terminal_reason, failureHint ?? apiErrorMessage);
+      : terminalResultError(message.terminal_reason, failureHint ?? scrubbedApiErrorMessage);
   if (message.subtype !== "success") {
-    const rawMessage = listedError ?? structuredError ?? message.errors.join("\n");
+    const endpointErrors = isCustomApi
+      ? scrubCustomApiKey(message.errors.join("\n"), customApi.key)
+      : message.errors.join("\n");
     return makeProviderFailure({
-      message: isCustomApi ? scrubCustomApiKey(rawMessage, customApi.key) : rawMessage,
+      message: scrubbedListedError ?? structuredError ?? endpointErrors,
       code: message.subtype,
       class: failureClass,
     });
@@ -5665,12 +5675,14 @@ function providerFailureFromResult(
           receivedAt,
         )
       : undefined;
-  const rawMessage =
-    isCustomApi && is429
-      ? structuredError!
-      : (listedError ?? structuredError ?? failureHint ?? message.result);
+  const scrubbedResult = isCustomApi
+    ? scrubCustomApiKey(message.result, customApi.key)
+    : message.result;
   return makeProviderFailure({
-    message: isCustomApi ? scrubCustomApiKey(rawMessage, customApi.key) : rawMessage,
+    message:
+      isCustomApi && is429
+        ? structuredError!
+        : (scrubbedListedError ?? structuredError ?? failureHint ?? scrubbedResult),
     code:
       apiErrorStatus === null
         ? (message.terminal_reason ?? "sdk_result_error")

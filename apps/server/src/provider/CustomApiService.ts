@@ -25,6 +25,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";
+import { scrubCustomApiKey } from "./CustomApiLaunch.ts";
 
 const LIST_MODELS_TIMEOUT = Duration.seconds(10);
 const TEST_GENERATE_TIMEOUT = Duration.seconds(15);
@@ -113,23 +114,13 @@ const CodexResponsesResponse = Schema.Struct({
 });
 const decodeCodexResponsesResponse = Schema.decodeUnknownOption(CodexResponsesResponse);
 
-function scrubSecret(raw: string, apiKey: string): string {
-  if (apiKey.length === 0) return raw;
-  let scrubbed = raw.replaceAll(apiKey, "[redacted]");
-  const encoded = encodeURIComponent(apiKey);
-  if (encoded !== apiKey) {
-    scrubbed = scrubbed.replaceAll(encoded, "[redacted]");
-  }
-  return scrubbed;
-}
-
 function capLength(raw: string, maxLength: number): string {
   return raw.length > maxLength ? `${raw.slice(0, maxLength)}…` : raw;
 }
 
 function sanitizeDetail(raw: string | undefined, apiKey: string): string | undefined {
   if (raw === undefined) return undefined;
-  const trimmed = scrubSecret(raw, apiKey).trim();
+  const trimmed = scrubCustomApiKey(raw, apiKey).trim();
   if (!trimmed) return undefined;
   return capLength(trimmed, MAX_ERROR_DETAIL_LENGTH);
 }
@@ -228,11 +219,11 @@ function parseModelsBody(
   if (Option.isNone(decoded)) return null;
   const deduped = new Map<string, ProviderCustomApiModel>();
   for (const entry of decoded.value.data) {
-    const id = capLength(scrubSecret(entry.id, apiKey).trim(), MAX_MODEL_ID_LENGTH);
+    const id = capLength(scrubCustomApiKey(entry.id, apiKey).trim(), MAX_MODEL_ID_LENGTH);
     if (!id) continue;
     const rawName = entry.display_name?.trim() || entry.name?.trim();
     const name = rawName
-      ? capLength(scrubSecret(rawName, apiKey).trim(), MAX_MODEL_NAME_LENGTH)
+      ? capLength(scrubCustomApiKey(rawName, apiKey).trim(), MAX_MODEL_NAME_LENGTH)
       : id;
     if (!deduped.has(id)) {
       deduped.set(id, { id, name: name || id });

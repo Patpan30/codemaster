@@ -431,6 +431,41 @@ describe("CustomApiService", () => {
     }),
   );
 
+  it.effect("does not scrub short placeholder keys (< 8 chars) from model IDs or messages", () =>
+    Effect.gen(function* () {
+      const layer = makeTestLayer((request) =>
+        Effect.succeed(
+          jsonResponse(request, 200, {
+            data: [{ id: "ollama/qwen3", display_name: "Ollama Qwen3" }],
+          }),
+        ),
+      );
+      const service = yield* CustomApiService.CustomApiService.pipe(Effect.provide(layer));
+      const res = yield* service.listModels({
+        driver: "claudeAgent",
+        baseUrl: "http://127.0.0.1:11434",
+        apiKey: "ollama",
+      });
+      expect(res.ok).toBe(true);
+      expect(res.models).toEqual([{ id: "ollama/qwen3", name: "Ollama Qwen3" }]);
+
+      const singleCharLayer = makeTestLayer((request) =>
+        Effect.succeed(jsonResponse(request, 401, { error: { message: "bad auth" } })),
+      );
+      const singleCharService = yield* CustomApiService.CustomApiService.pipe(
+        Effect.provide(singleCharLayer),
+      );
+      const authRes = yield* singleCharService.testConnection({
+        driver: "claudeAgent",
+        baseUrl: "http://127.0.0.1:11434",
+        apiKey: "a",
+        model: "ollama/qwen3",
+      });
+      expect(authRes.ok).toBe(false);
+      expect(authRes.message).toBe("API key was rejected (HTTP 401): bad auth");
+    }),
+  );
+
   it.effect(
     "requires re-entering the API key when Base URL changes and always requires a non-empty key",
     () =>

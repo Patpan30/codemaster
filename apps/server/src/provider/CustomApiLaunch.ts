@@ -62,9 +62,11 @@ export function hasResolvedCustomApiKey(value: ClaudeSettings["customApiKey"]): 
   return readPlainSecret(value).length > 0;
 }
 
+const MIN_SCRUBBABLE_SECRET_LENGTH = 8;
+
 export function scrubCustomApiKey(text: string, key: ClaudeSettings["customApiKey"]): string {
   const secret = readPlainSecret(key);
-  if (secret.length === 0) return text;
+  if (secret.length < MIN_SCRUBBABLE_SECRET_LENGTH) return text;
   let scrubbed = text.replaceAll(secret, "[redacted]");
   const encoded = encodeURIComponent(secret);
   if (encoded !== secret) {

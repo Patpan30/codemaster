@@ -1512,17 +1512,28 @@ function failureResetAt(
   );
 }
 
+const CODEX_CUSTOM_API_RATE_LIMIT_BASE =
+  "The custom API rate-limited this request (HTTP 429). Try again shortly.";
+
 function sanitizeCodexCustomApiFailure(
   failure: OrchestrationV2ProviderFailure,
+  endpointDetail: string | undefined,
   customApiKey: CodexSettings["customApiKey"],
   isRateLimited: boolean,
 ): OrchestrationV2ProviderFailure {
-  const scrubbed = scrubCustomApiKey(failure.message, customApiKey).trim();
-  const base = "The custom API rate-limited this request (HTTP 429). Try again shortly.";
+  const scrubbedDetail =
+    endpointDetail !== undefined ? scrubCustomApiKey(endpointDetail, customApiKey).trim() : "";
+  const message = isRateLimited
+    ? scrubbedDetail.length > 0 && !scrubbedDetail.startsWith(CODEX_CUSTOM_API_RATE_LIMIT_BASE)
+      ? `${CODEX_CUSTOM_API_RATE_LIMIT_BASE}\n${scrubbedDetail}`
+      : scrubbedDetail.startsWith(CODEX_CUSTOM_API_RATE_LIMIT_BASE)
+        ? scrubbedDetail
+        : CODEX_CUSTOM_API_RATE_LIMIT_BASE
+    : failure.message;
   return {
     ...failure,
     class: failure.class === "usage_limit" ? "provider_error" : failure.class,
-    message: isRateLimited ? (scrubbed.length > 0 ? `${base}\n${scrubbed}` : base) : scrubbed,
+    message,
     retryable: isRateLimited ? true : failure.retryable,
     resetAt: null,
   };
@@ -6333,9 +6344,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               payload.error.codexErrorInfo,
             );
             if (!payload.willRetry) {
+              const endpointMessage =
+                payload.error.additionalDetails?.trim() || payload.error.message;
+              const scrubbedEndpointMessage = isCustomApi
+                ? scrubCustomApiKey(endpointMessage, adapterOptions.settings.customApiKey)
+                : endpointMessage;
               const rawFailure = withCodexManagedFailure(
                 makeProviderFailure({
-                  message: payload.error.additionalDetails?.trim() || payload.error.message,
+                  message: scrubbedEndpointMessage,
                   code: notificationCode,
                   class: codexTerminalFailureClass(
                     payload.error.codexErrorInfo,
@@ -6354,6 +6370,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 failure: isCustomApi
                   ? sanitizeCodexCustomApiFailure(
                       rawFailure,
+                      endpointMessage,
                       adapterOptions.settings.customApiKey,
                       isRateLimited,
                     )
@@ -6381,12 +6398,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             };
             const code = codexErrorInfoCode(payload.error.codexErrorInfo);
             const additionalDetails = payload.error.additionalDetails?.trim();
+            const retryEndpointMessage =
+              additionalDetails === undefined || additionalDetails.length === 0
+                ? payload.error.message
+                : additionalDetails;
             const rawRetryFailure = withCodexManagedFailure(
               makeProviderFailure({
-                message:
-                  additionalDetails === undefined || additionalDetails.length === 0
-                    ? payload.error.message
-                    : additionalDetails,
+                message: isCustomApi
+                  ? scrubCustomApiKey(retryEndpointMessage, adapterOptions.settings.customApiKey)
+                  : retryEndpointMessage,
                 code,
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
                   ? isCustomApi
@@ -6402,6 +6422,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const failure = isCustomApi
               ? sanitizeCodexCustomApiFailure(
                   rawRetryFailure,
+                  retryEndpointMessage,
                   adapterOptions.settings.customApiKey,
                   isRateLimited,
                 )
@@ -7714,21 +7735,26 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const completionHasClass =
                 failureCode != null &&
                 !codexTerminalErrorNeedsEvidence(input.failureErrorInfo, failureCode);
-              let failure =
+              const reusedPrevious =
                 previousFailure !== undefined &&
                 (input.failureMessage === undefined ||
                   input.failureMessage === previousFailure.nativeMessage) &&
                 (failureCode === undefined || failureCode === previousFailure.nativeCode) &&
-                (!completionHasClass || previousFailure.failure.class === failureClass)
-                  ? previousFailure.failure
-                  : withCodexManagedFailure(
-                      makeProviderFailure({
-                        message: input.failureMessage,
-                        code: failureCode,
-                        class: failureClass,
-                      }),
-                      input.failureMessage,
-                    );
+                (!completionHasClass || previousFailure.failure.class === failureClass);
+              const scrubbedTerminalInput =
+                isCustomApi && input.failureMessage !== undefined
+                  ? scrubCustomApiKey(input.failureMessage, adapterOptions.settings.customApiKey)
+                  : input.failureMessage;
+              let failure = reusedPrevious
+                ? previousFailure.failure
+                : withCodexManagedFailure(
+                    makeProviderFailure({
+                      message: scrubbedTerminalInput,
+                      code: failureCode,
+                      class: failureClass,
+                    }),
+                    input.failureMessage,
+                  );
               const retry = input.providerRetry;
               const notification = input.context.latestProviderFailure;
               // Codex 0.164 reports an exhausted stream error as `other` with the same details.
@@ -7767,6 +7793,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   codexUsageLimitError(failureCode ?? null, input.failureErrorInfo);
                 failure = sanitizeCodexCustomApiFailure(
                   failure,
+                  reusedPrevious ? failure.message : input.failureMessage,
                   adapterOptions.settings.customApiKey,
                   isRateLimited,
                 );
