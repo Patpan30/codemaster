@@ -13,7 +13,7 @@ import {
 } from "@t3tools/provider-core/server/usage";
 
 import * as ServerConfig from "../../config.ts";
-import { resolveInstanceClaudeHomeLayout } from "./ClaudeHomeLayout.ts";
+import { claudeCustomApiUsesPrimaryHome } from "./ClaudeHomeLayout.ts";
 
 // Claude Code uses this model for local placeholders that never reached the API.
 export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
@@ -157,7 +157,7 @@ export const claudeUsageReader: ProviderUsageReader<
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig.ServerConfig;
-    const layout = yield* resolveInstanceClaudeHomeLayout({
+    const { layout, sharesPrimaryHome } = yield* claudeCustomApiUsesPrimaryHome({
       config,
       stateDir,
       instanceId,
@@ -166,7 +166,7 @@ export const claudeUsageReader: ProviderUsageReader<
     });
     if (config.customApiEnabled) {
       const projectsDir = path.resolve(layout.sharedHomePath, "projects");
-      if (layout.mode === "authOverlay") {
+      if (sharesPrimaryHome) {
         return [{ dir: projectsDir, onlyCustomApiSessions: true as const }];
       }
       const endpointHost = customApiEndpointHost(config.customApiBaseUrl);

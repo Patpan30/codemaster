@@ -15,7 +15,7 @@ import {
 import type { UsageTokenTotals } from "@t3tools/contracts";
 
 import * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
-import { resolveInstanceCodexHomeLayout } from "./CodexHomeLayout.ts";
+import { codexCustomApiUsesPrimaryHome } from "./CodexHomeLayout.ts";
 
 const TokenCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const CodexTokenUsage = Schema.Struct({
@@ -569,7 +569,7 @@ export const codexUsageReader: ProviderUsageReader<
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig;
-    const layout = yield* resolveInstanceCodexHomeLayout({
+    const { layout, sharesPrimaryHome } = yield* codexCustomApiUsesPrimaryHome({
       config,
       stateDir,
       instanceId,
@@ -583,7 +583,7 @@ export const codexUsageReader: ProviderUsageReader<
       CodexSampleUsage.instanceDirectory(path, stateDir, instanceId),
     ];
     if (config.customApiEnabled) {
-      if (layout.mode === "authOverlay") {
+      if (sharesPrimaryHome) {
         return [{ dir: sessionsDir, transcriptDirs, onlyCustomApiSessions: true as const }];
       }
       const endpointHost = customApiEndpointHost(config.customApiBaseUrl);

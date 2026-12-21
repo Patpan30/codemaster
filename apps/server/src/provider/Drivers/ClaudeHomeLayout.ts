@@ -305,6 +305,39 @@ export const resolveInstanceClaudeHomeLayout = Effect.fn(
   };
 });
 
+export const claudeCustomApiUsesPrimaryHome = Effect.fn(
+  "ClaudeHomeLayout.claudeCustomApiUsesPrimaryHome",
+)(function* (input: {
+  readonly config: Pick<ClaudeSettings, "homePath"> & {
+    readonly isolationMode?: ClaudeSettings["isolationMode"] | undefined;
+  };
+  readonly stateDir?: string | undefined;
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly instanceEnvironment?:
+    | ReadonlyArray<{ readonly name: string; readonly value: unknown }>
+    | undefined;
+  readonly hostEnvironment?: NodeJS.ProcessEnv | undefined;
+}) {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const windows = yield* HostProcess.isWindows;
+  const rawHostConfigDir = readNormalizedHostEnvironmentVariable(
+    input.hostEnvironment,
+    "CLAUDE_CONFIG_DIR",
+    windows,
+  );
+  const primaryHome =
+    rawHostConfigDir !== undefined
+      ? path.resolve(rawHostConfigDir)
+      : path.resolve(path.join(home, ".claude"));
+  const layout = yield* resolveInstanceClaudeHomeLayout(input);
+  return {
+    layout,
+    sharesPrimaryHome:
+      layout.mode === "authOverlay" || path.resolve(layout.sharedHomePath) === primaryHome,
+  };
+});
+
 // Untraced: called per entry within materializeClaudeHomeLayout's span.
 const readLinkState = Effect.fnUntraced(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;

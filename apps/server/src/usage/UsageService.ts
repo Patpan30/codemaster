@@ -1,6 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
 import {
+  ClaudeSettings,
+  CodexSettings,
   customApiEndpointHost,
   defaultInstanceIdForDriver,
   isCustomApiConfig,
@@ -43,6 +45,8 @@ import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
+import { claudeCustomApiUsesPrimaryHome } from "../provider/Drivers/ClaudeHomeLayout.ts";
+import { codexCustomApiUsesPrimaryHome } from "../provider/Drivers/CodexHomeLayout.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -1899,34 +1903,44 @@ export const make = Effect.gen(function* () {
     { readonly summary: UsageSummary; readonly scannedAtMs: number }
   >();
 
-  const customApiInstanceUsesSharedDirectory = (
-    id: string,
+  const decodeClaudeConfig = Schema.decodeUnknownOption(ClaudeSettings);
+  const decodeCodexConfig = Schema.decodeUnknownOption(CodexSettings);
+
+  const customApiInstanceUsesSharedDirectory = Effect.fn(
+    "UsageService.customApiInstanceUsesSharedDirectory",
+  )(function* (
+    id: ProviderInstanceId,
     instance: ServerSettingsValue["providerInstances"][ProviderInstanceId],
-  ): boolean => {
-    const config =
-      typeof instance.config === "object" && instance.config !== null
-        ? (instance.config as Record<string, unknown>)
-        : {};
-    const homePath = typeof config["homePath"] === "string" ? config["homePath"].trim() : "";
-    const shadowHomePath =
-      typeof config["shadowHomePath"] === "string" ? config["shadowHomePath"].trim() : "";
-    const isolationMode =
-      typeof config["isolationMode"] === "string" ? config["isolationMode"] : "";
-    const envVarName = instance.driver === "claudeAgent" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
-    const hasEnvHome = (instance.environment ?? []).some((variable) => {
-      const name = hostPlatform === "win32" ? variable.name.toUpperCase() : variable.name;
-      return (
-        name === envVarName &&
-        typeof variable.value === "string" &&
-        variable.value.trim().length > 0
+  ) {
+    if (instance.driver === "claudeAgent") {
+      const decoded = decodeClaudeConfig(instance.config);
+      if (Option.isNone(decoded)) return true;
+      const { sharesPrimaryHome } = yield* claudeCustomApiUsesPrimaryHome({
+        config: decoded.value,
+        stateDir: config.stateDir,
+        instanceId: id,
+        instanceEnvironment: instance.environment,
+        hostEnvironment,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
       );
-    });
-    if (instance.driver === "codex" && shadowHomePath.length > 0) return true;
-    if (homePath.length > 0 || hasEnvHome) return false;
-    if (id === "claudeAgent" || id === "codex") return false;
-    if (instance.driver === "codex" && config["setupMode"] === "managed") return false;
-    return isolationMode === "shared";
-  };
+      return sharesPrimaryHome;
+    }
+    if (instance.driver === "codex") {
+      const decoded = decodeCodexConfig(instance.config);
+      if (Option.isNone(decoded)) return true;
+      const { sharesPrimaryHome } = yield* codexCustomApiUsesPrimaryHome({
+        config: decoded.value,
+        stateDir: config.stateDir,
+        instanceId: id,
+        instanceEnvironment: instance.environment,
+        hostEnvironment,
+      }).pipe(Effect.provideService(Path.Path, path));
+      return sharesPrimaryHome;
+    }
+    return false;
+  });
 
   const resolveCustomApiSessionAttributions = Effect.fn(
     "UsageService.resolveCustomApiSessionAttributions",
@@ -1943,9 +1957,12 @@ export const make = Effect.gen(function* () {
     for (const [id, instance] of Object.entries(settings.providerInstances)) {
       if (
         (instance.driver !== "claudeAgent" && instance.driver !== "codex") ||
-        !isCustomApiConfig(instance.config) ||
-        !customApiInstanceUsesSharedDirectory(id, instance)
+        !isCustomApiConfig(instance.config)
       ) {
+        continue;
+      }
+      const instanceId = ProviderInstanceId.make(id);
+      if (!(yield* customApiInstanceUsesSharedDirectory(instanceId, instance))) {
         continue;
       }
       const baseUrl =

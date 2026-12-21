@@ -4038,4 +4038,112 @@ describe("UsageService", () => {
         );
       }),
   );
+
+  it.effect(
+    "attributes a custom API instance with isolationMode none and no homePath via primary-directory session ownership",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
+        const { transcript, home, settings } = yield* setup;
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            transcript,
+            claudeLine(1, 100, "claude-fable-5", "oauth-session-1") +
+              claudeLine(2, 160, "claude-fable-5", "none-mode-custom-session-1"),
+          ),
+        );
+
+        const noneModeCustomApiId = ProviderInstanceId.make("claudeAgent_none_mode_gateway");
+        const customSettings = {
+          ...settings,
+          providerInstances: {
+            ...settings.providerInstances,
+            [noneModeCustomApiId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              displayName: "Mode None Gateway",
+              enabled: true,
+              usageAccess: "allowed" as const,
+              config: {
+                isolationMode: "none" as const,
+                customApiEnabled: true,
+                customApiBaseUrl: "https://none-mode.example.com/v1",
+                customModels: ["claude-fable-5"],
+              },
+            },
+          },
+        };
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_provider_threads (
+              provider_thread_id,
+              thread_id,
+              owner_node_id,
+              provider,
+              driver,
+              provider_instance_id,
+              provider_session_id,
+              status,
+              first_run_ordinal,
+              last_run_ordinal,
+              updated_at,
+              payload_json
+            )
+            VALUES (
+              'pt_none_custom_1',
+              'thread_none_custom_1',
+              NULL,
+              ${noneModeCustomApiId},
+              'claudeAgent',
+              ${noneModeCustomApiId},
+              'ps_none_custom_1',
+              'idle',
+              1,
+              1,
+              '2026-08-01T10:00:00.000Z',
+              ${JSON.stringify({
+                nativeThreadRef: {
+                  driver: "claudeAgent",
+                  nativeId: "none-mode-custom-session-1",
+                  strength: "strong",
+                },
+              })}
+            )
+          `;
+
+          const service = yield* UsageService.make;
+          const summary = yield* service.readSummary(WINDOW);
+
+          const oauthBucket = summary.buckets.find(
+            (bucket) => bucket.provider === "claude" && bucket.excludeFromCost !== true,
+          );
+          const noneCustomBucket = summary.buckets.find(
+            (bucket) => bucket.providerInstanceId === noneModeCustomApiId,
+          );
+
+          assert.isDefined(oauthBucket);
+          assert.strictEqual(oauthBucket!.totals.outputTokens, 100);
+          assert.isAbove(oauthBucket!.costUsd, 0);
+
+          assert.isDefined(noneCustomBucket);
+          assert.strictEqual(noneCustomBucket!.providerDisplayName, "Mode None Gateway");
+          assert.strictEqual(noneCustomBucket!.customApiEndpointHost, "none-mode.example.com");
+          assert.strictEqual(noneCustomBucket!.excludeFromCost, true);
+          assert.strictEqual(noneCustomBucket!.costUsd, 0);
+          assert.strictEqual(noneCustomBucket!.totals.outputTokens, 160);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-custom-api-none-mode-test",
+              home,
+              settings: customSettings,
+              environment: { CLAUDE_CONFIG_DIR: NodePath.join(home, "claude") },
+              ratesDocument: COPY_RATES,
+            }),
+          ),
+        );
+      }),
+  );
 });
