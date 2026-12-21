@@ -868,6 +868,7 @@ function TotalsSection(props: {
   const observedInput = merged.uncachedInputTokens + merged.cachedInputTokens;
   const cachedShare = observedInput === 0 ? 0 : merged.cachedInputTokens / observedInput;
   const { thinking } = splitOutputTokens(merged);
+  const hasCostInSelection = merged.costUsd > 0 || merged.costQuality.cacheSavingsUsd > 0;
 
   return (
     <SettingsSection title={gt`Totals`}>
@@ -882,23 +883,26 @@ function TotalsSection(props: {
               : gt`${{ tokens: formatTokens(periodAverage, locale) }} per active day`
           }
         />
-        <MetricCell
-          columns={props.columns}
-          label={gt`Cache savings`}
-          value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
-          detail={
-            merged.costUsd > 0
-              ? gt`${{
-                  ratio: new Intl.NumberFormat(locale, {
-                    minimumFractionDigits: 1,
-                    maximumFractionDigits: 1,
-                  }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
-                }}x the raw cost`
-              : gt({
-                  context: "detail under the cache savings amount, compared with full input prices",
-                })`vs full input rates`
-          }
-        />
+        {hasCostInSelection ? (
+          <MetricCell
+            columns={props.columns}
+            label={gt`Cache savings`}
+            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+            detail={
+              merged.costUsd > 0
+                ? gt`${{
+                    ratio: new Intl.NumberFormat(locale, {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
+                  }}x the raw cost`
+                : gt({
+                    context:
+                      "detail under the cache savings amount, compared with full input prices",
+                  })`vs full input rates`
+            }
+          />
+        ) : null}
         <MetricCell
           columns={props.columns}
           label={gt`Cached input`}

@@ -860,6 +860,7 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
   const observedInput = merged.uncachedInputTokens + merged.cachedInputTokens;
   const cachedShare = observedInput === 0 ? 0 : merged.cachedInputTokens / observedInput;
   const { thinking } = splitOutputTokens(merged);
+  const hasCostInSelection = merged.costUsd > 0 || merged.costQuality.cacheSavingsUsd > 0;
   const cells = [
     {
       label: m(msg("Processed tokens")),
@@ -868,25 +869,30 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
         ? m(msg`${{ tokens: formatTokens(periodAverage, locale) }} per active hour`)
         : m(msg`${{ tokens: formatTokens(periodAverage, locale) }} per active day`),
     },
-    {
-      label: m(msg("Cache savings")),
-      value: formatUsd(merged.costQuality.cacheSavingsUsd, locale),
-      detail:
-        merged.costUsd > 0
-          ? m(
-              msg`${{
-                ratio: new Intl.NumberFormat(locale, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
-              }}x the raw cost`,
-            )
-          : m(
-              msg({
-                context: "detail under the cache savings amount, compared with full input prices",
-              })`vs full input rates`,
-            ),
-    },
+    ...(hasCostInSelection
+      ? [
+          {
+            label: m(msg("Cache savings")),
+            value: formatUsd(merged.costQuality.cacheSavingsUsd, locale),
+            detail:
+              merged.costUsd > 0
+                ? m(
+                    msg`${{
+                      ratio: new Intl.NumberFormat(locale, {
+                        minimumFractionDigits: 1,
+                        maximumFractionDigits: 1,
+                      }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
+                    }}x the raw cost`,
+                  )
+                : m(
+                    msg({
+                      context:
+                        "detail under the cache savings amount, compared with full input prices",
+                    })`vs full input rates`,
+                  ),
+          },
+        ]
+      : []),
     {
       label: m(msg("Cached input")),
       value: formatTokens(merged.cachedInputTokens, locale),
@@ -913,7 +919,9 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
       ),
     },
   ];
-  const pairs = [cells.slice(0, 2), cells.slice(2, 4), cells.slice(4, 6)];
+  const pairs = Array.from({ length: Math.ceil(cells.length / 2) }, (_, index) =>
+    cells.slice(index * 2, index * 2 + 2),
+  );
   return (
     <SectionCard title={m(msg("Totals"))}>
       <View
@@ -924,6 +932,7 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
             {pair.map((cell) => (
               <MetricCell key={cell.label} {...cell} />
             ))}
+            {pair.length === 1 ? <View layout={{ flex: 1 }} /> : null}
           </View>
         ))}
       </View>

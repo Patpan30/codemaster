@@ -22313,7 +22313,7 @@
   "d818fe0e2e529c56": "API-uppskattning",
   "5966626a3cd05f14": "Detaljer om användning utan pris",
   "a9f93d88f46da966": [["share"], " av kostnaden · ", ["tokens"], " token"],
-  "c7450e8d6a3fcc4a": [["share"], " av tokens"],
+  "537e46319d96bb6d": [["share"], " av token · ", ["cost"]],
   "4dc585042a46a498": [
     ["tokens"],
     " ",

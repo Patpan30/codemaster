@@ -720,6 +720,11 @@ function UsageOverview({
   const visibleCustomApiProviders = merged.customApiProviders.filter(
     (entry) => !hiddenProviders.has(entry.provider),
   );
+  const hasCostInSelection = merged.costUsd > 0 || merged.costQuality.cacheSavingsUsd > 0;
+  const allModelsCustomApi =
+    breakdownModels.length > 0 && breakdownModels.every((model) => model.excludeFromCost === true);
+  const showModelCostColumn = !allModelsCustomApi;
+  const showTimeCostTotal = hasCostInSelection || visibleCustomApiProviders.length === 0;
   const customApiColors = resolveCustomApiSeriesColors({
     customApiProviders: visibleCustomApiProviders,
     usedColors: activeProviders.map((provider) => PROVIDER_PRESENTATION[provider].color),
@@ -851,7 +856,7 @@ function UsageOverview({
                           other: "tokens",
                         },
                       )}`
-                    : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens`}
+                    : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(totals?.costUsd ?? 0, locale) }}`}
                 </p>
               </div>
             );
@@ -957,7 +962,7 @@ function UsageOverview({
         <dl
           className={cn(
             "grid grid-cols-2 gap-x-6 gap-y-4 py-1",
-            metric === "cost" ? "md:grid-cols-5" : "md:grid-cols-4",
+            hasCostInSelection ? "md:grid-cols-5" : "md:grid-cols-4",
           )}
         >
           <Metric
@@ -980,7 +985,7 @@ function UsageOverview({
             label={gt({ context: "output tokens" })`Output`}
             value={formatTokens(merged.outputTokens, locale)}
           />
-          {metric === "cost" ? (
+          {hasCostInSelection ? (
             <Metric
               loading={loadingPartial}
               label={gt`Cache savings`}
@@ -1055,7 +1060,7 @@ function UsageOverview({
                 <th className="w-full py-2 text-left font-normal">
                   <T>Model</T>
                 </th>
-                {metric === "cost" ? (
+                {showModelCostColumn ? (
                   <th className="py-2 pl-6 font-normal">
                     <T>Cost</T>
                   </th>
@@ -1072,7 +1077,7 @@ function UsageOverview({
               {breakdownModels.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={metric === "cost" ? 5 : 4}
+                    colSpan={showModelCostColumn ? 5 : 4}
                     className="py-6 text-center text-muted-foreground"
                   >
                     <T>No activity in this window.</T>
@@ -1126,7 +1131,7 @@ function UsageOverview({
                           </div>
                         ) : null}
                       </td>
-                      {metric === "cost" ? (
+                      {showModelCostColumn ? (
                         <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
                           {isCustomApiModel ? (
                             <span className="text-muted-foreground">
@@ -1182,7 +1187,7 @@ function UsageOverview({
                         </th>
                       ))
                     : null}
-                  {metric === "cost" ? (
+                  {showTimeCostTotal ? (
                     <th className="py-2 pl-4 text-right font-normal">
                       <T>Total</T>
                     </th>
@@ -1198,7 +1203,8 @@ function UsageOverview({
                     <td
                       colSpan={
                         activeProviders.length +
-                        (metric === "tokens" ? visibleCustomApiProviders.length + 2 : 3)
+                        (metric === "tokens" ? visibleCustomApiProviders.length : 0) +
+                        (showTimeCostTotal ? 3 : 2)
                       }
                       className="py-6 text-center text-muted-foreground"
                     >
@@ -1230,12 +1236,7 @@ function UsageOverview({
                             figureClass(loadingProviders.has(provider)),
                           )}
                         >
-                          {metric === "tokens"
-                            ? formatTokens(
-                                period.byProvider.get(provider)?.totalTokens ?? 0,
-                                locale,
-                              )
-                            : formatUsd(period.byProvider.get(provider)?.costUsd ?? 0, locale)}
+                          {formatUsd(period.byProvider.get(provider)?.costUsd ?? 0, locale)}
                         </td>
                       ))}
                       {metric === "tokens"
@@ -1255,7 +1256,7 @@ function UsageOverview({
                             </td>
                           ))
                         : null}
-                      {metric === "cost" ? (
+                      {showTimeCostTotal ? (
                         <td
                           className={cn(
                             "py-2 pl-4 text-right text-foreground tabular-nums",
@@ -1268,7 +1269,7 @@ function UsageOverview({
                       <td
                         className={cn(
                           "py-2 pr-2 pl-4 text-right tabular-nums",
-                          metric === "tokens" ? "text-foreground" : "text-muted-foreground",
+                          showTimeCostTotal ? "text-muted-foreground" : "text-foreground",
                           figureClass(loadingPartial),
                         )}
                       >
