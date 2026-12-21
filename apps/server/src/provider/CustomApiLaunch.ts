@@ -220,7 +220,7 @@ function collectClaudeAuthConflicts(source: ClaudeConflictSettingsSource): Reado
   return keys;
 }
 
-export function formatClaudeCustomApiSettingsConflictMessage(
+function formatClaudeCustomApiSettingsConflictMessage(
   conflict: ClaudeSettingsAuthConflict,
 ): string {
   return `Claude settings source '${conflict.filePath}' sets ${conflict.keys.join(", ")}, which overrides this custom API provider's credentials. Remove those entries to run this custom API provider.`;
