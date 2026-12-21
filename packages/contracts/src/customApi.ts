@@ -7,7 +7,7 @@ import { SettingsSecretValue } from "./settingsSecretValue.ts";
 export const ProviderCustomApiDriver = Schema.Literals(["claudeAgent", "codex"]);
 export type ProviderCustomApiDriver = typeof ProviderCustomApiDriver.Type;
 
-export const CUSTOM_API_BASE_URL_MAX_LENGTH = 2048;
+const CUSTOM_API_BASE_URL_MAX_LENGTH = 2048;
 
 /**
  * Validates and normalizes a custom API base URL, stripping trailing slashes and a single trailing

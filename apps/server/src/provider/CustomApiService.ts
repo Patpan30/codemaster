@@ -240,7 +240,7 @@ export class CustomApiService extends Context.Service<
   }
 >()("t3/provider/CustomApiService") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const secretResolver = yield* SecretResolver.SecretResolver;

@@ -13,7 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-export const CODEX_CUSTOM_API_PROVIDER_ID = "t3_custom_api";
+const CODEX_CUSTOM_API_PROVIDER_ID = "t3_custom_api";
 export const CODEX_CUSTOM_API_ENV_KEY = "T3_CODEX_CUSTOM_API_KEY";
 
 const CLAUDE_AMBIENT_AUTH_KEYS = new Set([
