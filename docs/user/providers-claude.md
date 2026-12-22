@@ -62,7 +62,7 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 
 ## Custom API
 
-To route Claude Code through an Anthropic Messages-compatible API gateway, vendor endpoint, or local router (such as OpenRouter or a self-hosted gateway) instead of an Anthropic subscription, open **Settings → Providers → Add provider → Claude Code → Custom API**.
+To route Claude Code through an Anthropic Messages-compatible API gateway, vendor endpoint, or local router (such as OpenRouter or a self-hosted gateway) instead of an Anthropic subscription, open **Settings → Providers → Add provider → Claude → Custom API**.
 
 - Enter a display name, choose a profile sharing mode (**Share skills & history** or **Isolated profile**), and enter your Base URL (`POST /v1/messages` compatible; a trailing `/v1` is normalized automatically) and API key.
 - Click **Fetch models** to load models from the endpoint, or add model IDs manually. Pick a default model and, optionally, a **Background model** for built-in Explore subagents and summaries (defaults to your default model).
