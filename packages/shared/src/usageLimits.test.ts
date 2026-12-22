@@ -928,7 +928,7 @@ describe("limit accounts", () => {
         [
           { ...b!, displayName: "Claude", email: "b@example.com" },
           { ...c!, displayName: "Codex", email: "c@example.com" },
-          { ...a!, displayName: "Work", email: "a@example.com" },
+          { ...a!, displayName: "Work @ Acme", email: "a@example.com" },
           { ...b!, displayName: "claude-d@example.com", email: undefined },
         ],
         now,
@@ -939,7 +939,7 @@ describe("limit accounts", () => {
       ]),
     ).toEqual([
       [null, "b@example.com", [60]],
-      ["Work", "a@example.com", [20, 80]],
+      ["Work @ Acme", "a@example.com", [20, 80]],
       [null, "claude-d@example.com", [60]],
       ["Codex", "c@example.com", [50]],
     ]);

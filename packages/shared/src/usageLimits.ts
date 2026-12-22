@@ -979,7 +979,7 @@ export function limitsByAccount(
 function withDistinctName(account: LimitAccount, hasCompany: boolean): LimitAccount {
   const { displayName, email } = account;
   // Hubs name an account after its login file. Clients mask an email but print a name in full.
-  if (displayName?.includes("@")) {
+  if (displayName && /[^\s@]+@[^\s@]+\.[^\s@]+/.test(displayName)) {
     return { ...account, displayName: null, email: email ?? displayName };
   }
   // Beside other accounts, the provider's default name would read as their total.

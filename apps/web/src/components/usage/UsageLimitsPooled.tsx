@@ -309,6 +309,7 @@ function LimitSegment({
   ...props
 }: {
   readonly account: LimitAccount;
+  readonly accountLabel: string;
   readonly window: AccountLimitWindow;
   readonly label: string;
   readonly color: string;
@@ -351,12 +352,14 @@ function RedeemableSegment({
 
 function SegmentTrigger({
   account,
+  accountLabel,
   window,
   label,
   redeem,
   color,
   now,
 }: SegmentPayload & {
+  readonly accountLabel: string;
   readonly label: string;
   readonly color: string;
   readonly now: number;
@@ -375,13 +378,8 @@ function SegmentTrigger({
   const refillIn = formatResetsIn(window, now, m, "refill");
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
-  const provider = providerClients.get(account.driver)?.label ?? String(account.driver);
-  const name =
-    account.displayName ??
-    (account.email ? gt`Account ${{ initials: accountInitials(account.email) }}` : null);
   const segmentLabel = [
-    provider,
-    name === provider ? null : name,
+    accountLabel,
     showUsed
       ? gt`${{ name: label }}: ${{ used: displayed }}% used`
       : gt`${{ name: label }}: ${{ remaining }}% left`,
@@ -486,6 +484,7 @@ function SegmentTrigger({
 
 function LimitWindowCard({
   account,
+  accountLabel,
   window,
   color,
   now,
@@ -493,6 +492,7 @@ function LimitWindowCard({
   description,
 }: {
   readonly account: LimitAccount;
+  readonly accountLabel: string;
   readonly window: AccountLimitWindow;
   readonly color: string;
   readonly now: number;
@@ -526,6 +526,7 @@ function LimitWindowCard({
       <div className="flex min-w-0 flex-col gap-1">
         <LimitSegment
           account={account}
+          accountLabel={accountLabel}
           window={window}
           label={label ?? window.label}
           color={color}
@@ -615,6 +616,11 @@ function AccountSection({
   const named = account.displayName ? account.displayName !== label : Boolean(account.email);
   const origin = limitAccountOrigin(account, environmentCount);
   const m = useMessages();
+  const gt = useGT();
+  const name =
+    account.displayName ??
+    (account.email ? gt`Account ${{ initials: accountInitials(account.email) }}` : null);
+  const accountLabel = [label, name === label ? null : name, origin].filter(Boolean).join(", ");
   return (
     <section className="flex flex-col gap-3">
       <div className="flex min-w-0 items-center gap-1">
@@ -644,6 +650,7 @@ function AccountSection({
           <LimitWindowCard
             key={`${window.kind}:${window.id}`}
             account={account}
+            accountLabel={accountLabel}
             window={window}
             color={color}
             now={now}

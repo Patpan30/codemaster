@@ -197,9 +197,8 @@ export function ThreadDetailsUsage({
           const label =
             (!account && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
-          const name =
-            (account?.displayName === label ? null : account?.displayName) ?? account?.email;
-          const chip = name?.includes("@") ? name : null;
+          const name = account?.displayName === label ? null : account?.displayName;
+          const chip = name ? null : account?.email;
           const identity = chip
             ? gt`Account ${{ initials: accountInitials(chip) }}`
             : (name ?? accountLabel);

@@ -307,9 +307,9 @@ function SubscriptionUsage(
       spacing={accessory || dense ? 2 : 6}
       modifiers={[
         ...(props.url ? [widgetURL(props.url)] : []),
-        // Stacked accounts leave no height for the largest text sizes, which would clip the outer rows.
+        // Several rows of accounts leave little height for larger text, which would clip the outer rows.
         ...(rowCount > (accessory ? 2 : 1)
-          ? [dynamicTypeSize({ max: accessory ? "large" : "xLarge" })]
+          ? [dynamicTypeSize({ max: compact ? "large" : "xLarge" })]
           : []),
         ...(palette
           ? [
