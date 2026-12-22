@@ -71,7 +71,7 @@ export function SecretSourceSelect(props: {
   readonly value: SecretProviderId | null;
   readonly sources: ReadonlyArray<Pick<SecretSource, "id" | "label">>;
   readonly label: string;
-  readonly disabled?: boolean;
+  readonly disabled?: boolean | undefined;
   readonly onValueChange: (provider: SecretProviderId | null) => void;
 }) {
   const gt = useGT();
@@ -252,6 +252,7 @@ export function SecretSourceInput({
         value={provider}
         sources={sources}
         label={label}
+        disabled={input.disabled}
         onValueChange={(next) => {
           setRejectedReference(null);
           if (next === null) {
@@ -277,6 +278,7 @@ export function SecretSourceInput({
             size="sm"
             font="mono"
             className="min-w-0 flex-1"
+            disabled={input.disabled}
             value={rejectedReference ?? reference}
             onCommit={(next) => {
               if (next.trim().length === 0) {

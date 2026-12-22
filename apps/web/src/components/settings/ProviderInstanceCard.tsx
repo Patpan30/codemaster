@@ -919,11 +919,11 @@ function CustomApiCardEditor(props: {
     });
     const saved = await props.onSave({ ...latest, config: nextConfig });
     setIsSaving(false);
-    if (saved) {
-      const nextDraft = readCustomApiFormDraft(nextConfig);
+    // The saved values stay until the config stream echoes them. It never sends a typed key back.
+    if (saved && typeof draft.apiKey === "string") {
       setDraftState({
-        seenSignature: `${customApiConnectionSignature(nextDraft)}|${nextDraft.backgroundModel}`,
-        draft: nextDraft,
+        seenSignature: savedSignature,
+        draft: { ...draft, apiKey: "", apiKeyConfigured: true },
       });
     }
   };

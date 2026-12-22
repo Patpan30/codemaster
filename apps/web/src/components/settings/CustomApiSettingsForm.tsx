@@ -403,10 +403,12 @@ export function CustomApiSettingsForm(props: {
               spellCheck={false}
               sources={props.secretSources}
               environmentId={props.environmentId}
-              onCommit={(value) => {
-                const trimmed = value.trim();
-                if (trimmed.length === 0 && props.draft.apiKeyConfigured) return;
-                updateDraft({ apiKey: trimmed, apiKeyConfigured: false });
+              onChange={(event) => {
+                const apiKey = event.target.value;
+                // An emptied field goes back to the stored key.
+                const apiKeyConfigured =
+                  apiKey === "" && props.savedDraft?.apiKeyConfigured === true;
+                updateDraft({ apiKey, apiKeyConfigured });
               }}
               onSecretChange={(secret: SecretReference | undefined) => {
                 updateDraft({ apiKey: secret ?? "", apiKeyConfigured: false });
