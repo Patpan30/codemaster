@@ -209,6 +209,7 @@ export const ClaudeDriver: ProviderDriver<
       displayName,
       accentColor,
       continuationGroupKey,
+      isCustomApi,
     });
     const runtimePaths = {
       homePath: homeLayout.sharedHomePath,

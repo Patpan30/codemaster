@@ -386,6 +386,27 @@ describe("resolveComposerProviderSelection", () => {
     expect(selection.selectedProviderEntry).toBeUndefined();
     expect(selection.unavailableProviderInstanceId).toBe(missingInstanceId);
   });
+
+  it("never picks an account of the other kind for a started thread whose own cannot run", () => {
+    const oauth = entry("claudeAgent");
+    const customApi = entry("claudeAgent", "claude_gateway", {
+      availability: "unavailable",
+      auth: { status: "unknown", type: "customApi" },
+    });
+    const pickFor = (lockedInstanceId: ProviderInstanceId | null) =>
+      resolveComposerProviderSelection({
+        entries: [oauth, customApi],
+        candidateInstanceIds: [customApi.instanceId, oauth.instanceId],
+        // Claude and Codex threads can change accounts, so nothing locks their driver.
+        lockedProvider: null,
+        lockedInstanceId,
+      });
+
+    const started = pickFor(customApi.instanceId);
+    expect(started.selectedProviderEntry).toBeUndefined();
+    expect(started.unavailableProviderInstanceId).toBe(customApi.instanceId);
+    expect(pickFor(null).selectedProviderEntry?.instanceId).toBe(oauth.instanceId);
+  });
 });
 
 describe("waitForRevertedMessage", () => {

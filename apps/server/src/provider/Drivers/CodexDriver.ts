@@ -265,6 +265,7 @@ export const CodexDriver: ProviderDriver<
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
+      isCustomApi,
     });
     const runtimePaths = {
       homePath: homeLayout.sharedHomePath,

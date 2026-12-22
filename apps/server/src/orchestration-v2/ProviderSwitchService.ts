@@ -126,12 +126,14 @@ export const layer: Layer.Layer<
             projection.providerSessions.length > 0 ||
             projection.providerThreads.length > 0 ||
             projection.thread.activeProviderThreadId != null;
+          const currentIsCustomApi = Option.isSome(currentInstance)
+            ? Boolean(currentInstance.value.isCustomApi)
+            : yield* adapters.isCustomApi?.(current.instanceId) ?? Effect.undefined;
           const isCrossCustomApiSwitch =
             hasThreadHistory &&
-            Option.isSome(currentInstance) &&
+            currentIsCustomApi !== undefined &&
             Option.isSome(targetInstance) &&
-            Boolean(currentInstance.value.isCustomApi) !==
-              Boolean(targetInstance.value.isCustomApi);
+            currentIsCustomApi !== Boolean(targetInstance.value.isCustomApi);
           const transition =
             Option.isNone(targetInstance) || Option.isNone(targetAdapter)
               ? ({

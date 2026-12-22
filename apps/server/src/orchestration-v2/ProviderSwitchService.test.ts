@@ -6,11 +6,16 @@ import {
   ProviderThreadId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
+  type ServerProvider,
 } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { acpSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import * as ProviderSwitch from "./ProviderSwitchService.ts";
@@ -65,19 +70,28 @@ function deadSessionRecord(
   };
 }
 
+type PlanSelectionTransition =
+  ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"];
+
+const makeAdapter = (
+  instanceId: ProviderInstanceId,
+  planSelectionTransition: PlanSelectionTransition = () =>
+    Effect.succeed({ type: "restart_session" }),
+): ProviderAdapter.ProviderAdapter["Service"] => ({
+  instanceId,
+  driver,
+  getCapabilities: () => Effect.succeed(capabilitiesWithoutModelSwitch),
+  planSelectionTransition,
+  openSession: () => Effect.die("ProviderSwitchService tests do not open sessions."),
+});
+
 function layerTest(
   metadata: Readonly<Record<string, { continuationKey: string; isCustomApi?: boolean }>>,
-  planSelectionTransition: ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"] = () =>
-    Effect.succeed({ type: "restart_session" }),
+  planSelectionTransition?: PlanSelectionTransition,
 ) {
-  const adapter = (instanceId: ProviderInstanceId): ProviderAdapter.ProviderAdapter["Service"] => ({
-    instanceId,
-    driver,
-    getCapabilities: () => Effect.succeed(capabilitiesWithoutModelSwitch),
-    planSelectionTransition,
-    openSession: () => Effect.die("ProviderSwitchService tests do not open sessions."),
-  });
-  const adapters = Object.keys(metadata).map((id) => adapter(ProviderInstanceId.make(id)));
+  const adapters = Object.keys(metadata).map((id) =>
+    makeAdapter(ProviderInstanceId.make(id), planSelectionTransition),
+  );
   const continuationKeys = Object.fromEntries(
     Object.entries(metadata).map(([id, value]) => [id, value.continuationKey]),
   );
@@ -256,6 +270,62 @@ it.effect(
       ),
     ),
 );
+
+// A key its password manager has not unlocked yet takes the account out of the live registry.
+it.effect("keeps a started thread on its custom API while that account cannot run", () => {
+  const customApiId = ProviderInstanceId.make("codex_custom_api");
+  const planLeaving = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+    const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
+    const thread = projection();
+    return yield* service.plan({
+      projection: {
+        ...thread,
+        thread: { ...thread.thread, modelSelection: { instanceId, model: "gateway-model" } },
+        providerSessions: [{ ...thread.providerSessions[0]!, providerInstanceId: instanceId }],
+      },
+      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.1-codex" },
+    });
+  });
+  return Effect.gen(function* () {
+    const refused = yield* planLeaving(customApiId).pipe(Effect.flip);
+    assert.include(String(refused.cause), "custom API");
+
+    const removed = yield* planLeaving(ProviderInstanceId.make("codex_removed"));
+    assert.equal(removed.transition.type, "create_with_handoff");
+  }).pipe(
+    Effect.provide(
+      ProviderSwitch.layer.pipe(
+        Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+        Layer.provide(ModelManifest.layerTest),
+        Layer.provide(
+          Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+            getInstance: (instanceId) =>
+              Effect.succeed(
+                instanceId === currentInstanceId
+                  ? ({
+                      instanceId,
+                      driverKind: driver,
+                      continuationIdentity: { driverKind: driver, continuationKey: "codex:oauth" },
+                      enabled: true,
+                      orchestrationAdapter: makeAdapter(instanceId),
+                    } as ProviderInstance)
+                  : undefined,
+              ),
+            listInstances: Effect.succeed([]),
+            listUnavailable: Effect.succeed([
+              {
+                instanceId: customApiId,
+                auth: { status: "unknown", type: "customApi" },
+              } as ServerProvider,
+            ]),
+            streamChanges: Stream.empty,
+            subscribeChanges: Effect.never,
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 it.effect("allows an unstarted thread to switch between OAuth and custom API providers", () =>
   Effect.gen(function* () {
