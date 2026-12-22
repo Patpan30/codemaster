@@ -405,6 +405,13 @@ export function UsagePage() {
       }
     }
   }
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: merged.customApiProviders,
+    usedColors: providersWithUsage(merged.providers).map(
+      (provider) => PROVIDER_PRESENTATION[provider].color,
+    ),
+    accentColors: customApiAccentColors,
+  });
 
   const windowLabel =
     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
@@ -607,7 +614,7 @@ export function UsagePage() {
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
                 showChatGptSharing={showChatGptSharing}
-                customApiAccentColors={customApiAccentColors}
+                customApiColors={customApiColors}
                 onSelectModel={selectUsageModel}
               />
             )}
@@ -619,7 +626,7 @@ export function UsagePage() {
           models={merged.models}
           environments={shown?.environments ?? selectedEnvironments}
           metric={metric === "tokens" ? "tokens" : "cost"}
-          customApiAccentColors={customApiAccentColors}
+          customApiColors={customApiColors}
           chartWindow={{
             days,
             hours,
@@ -657,7 +664,7 @@ function UsageOverview({
   hiddenProviders,
   refreshingUsage,
   showChatGptSharing,
-  customApiAccentColors,
+  customApiColors,
   onSelectModel,
 }: {
   readonly merged: MergedUsage;
@@ -671,7 +678,7 @@ function UsageOverview({
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
-  readonly customApiAccentColors: ReadonlyMap<ProviderInstanceId, string>;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly onSelectModel: (key: string) => void;
 }) {
   const gt = useGT();
@@ -725,11 +732,6 @@ function UsageOverview({
     breakdownModels.length > 0 && breakdownModels.every((model) => model.excludeFromCost === true);
   const showModelCostColumn = !allModelsCustomApi;
   const showTimeCostTotal = hasCostInSelection || visibleCustomApiProviders.length === 0;
-  const customApiColors = resolveCustomApiSeriesColors({
-    customApiProviders: visibleCustomApiProviders,
-    usedColors: activeProviders.map((provider) => PROVIDER_PRESENTATION[provider].color),
-    accentColors: customApiAccentColors,
-  });
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">

@@ -3,11 +3,10 @@ import type { ProviderInstanceId, UsageProviderKind } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import {
-  resolveCustomApiSeriesColors,
-  type CustomApiProviderTotals,
-  type DailyTotals,
-  type HourlyTotals,
+import type {
+  CustomApiProviderTotals,
+  DailyTotals,
+  HourlyTotals,
 } from "@t3tools/shared/usageMerge";
 import {
   formatDayShort,
@@ -32,7 +31,7 @@ export type UsageChartMetric = "tokens" | "cost";
 interface UsageProviderChartProps {
   readonly providers: readonly UsageProviderKind[];
   readonly customApiProviders?: readonly CustomApiProviderTotals[];
-  readonly customApiColors?: ReadonlyMap<ProviderInstanceId, string>;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly loadingProviders?: ReadonlySet<UsageProviderKind>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
@@ -82,7 +81,7 @@ function buildChartSeries(
   customApiProviders: readonly CustomApiProviderTotals[],
   metric: UsageChartMetric,
   loadingProviders: ReadonlySet<UsageProviderKind>,
-  customApiColors?: ReadonlyMap<ProviderInstanceId, string>,
+  customApiColors: ReadonlyMap<ProviderInstanceId, string>,
 ): readonly ChartSeries[] {
   const providerSeries: ChartSeries[] = providers.map((provider) => ({
     key: `provider:${provider}`,
@@ -93,12 +92,6 @@ function buildChartSeries(
     loading: loadingProviders.has(provider),
   }));
   if (metric !== "tokens") return providerSeries;
-  const resolvedCustomColors =
-    customApiColors ??
-    resolveCustomApiSeriesColors({
-      customApiProviders,
-      usedColors: providers.map((provider) => PROVIDER_PRESENTATION[provider].color),
-    });
   const customSeries: ChartSeries[] = customApiProviders.map((entry) => ({
     key: `customApi:${entry.providerInstanceId}`,
     kind: "customApi",
@@ -106,8 +99,7 @@ function buildChartSeries(
     providerInstanceId: entry.providerInstanceId,
     label: entry.displayName,
     color:
-      resolvedCustomColors.get(entry.providerInstanceId) ??
-      PROVIDER_PRESENTATION[entry.provider].color,
+      customApiColors.get(entry.providerInstanceId) ?? PROVIDER_PRESENTATION[entry.provider].color,
     loading: loadingProviders.has(entry.provider),
   }));
   return [...providerSeries, ...customSeries];

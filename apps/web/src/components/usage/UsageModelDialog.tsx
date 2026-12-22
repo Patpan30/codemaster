@@ -1,11 +1,7 @@
 import type { ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
-import {
-  isModelCostUnknown,
-  resolveCustomApiSeriesColors,
-  type ModelTotals,
-} from "@t3tools/shared/usageMerge";
+import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
 
 import {
   mergeAnsweredUsage,
@@ -47,7 +43,7 @@ export function UsageModelDialog({
   environments,
   metric,
   chartWindow,
-  customApiAccentColors,
+  customApiColors,
   onSetPrice,
   onClose,
 }: {
@@ -55,7 +51,7 @@ export function UsageModelDialog({
   readonly environments: readonly EnvironmentUsageStatus[];
   readonly metric: UsageChartMetric;
   readonly chartWindow: UsageChartWindow;
-  readonly customApiAccentColors?: ReadonlyMap<ProviderInstanceId, string>;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly onSetPrice: () => void;
   readonly onClose: () => void;
 }) {
@@ -73,10 +69,6 @@ export function UsageModelDialog({
   );
   const providers = [model.provider];
   const presentation = PROVIDER_PRESENTATION[model.provider];
-  const customApiColors = resolveCustomApiSeriesColors({
-    customApiProviders: usage.customApiProviders,
-    accentColors: customApiAccentColors,
-  });
   const costUnknown = isModelCostUnknown(model);
   const hitRate = cacheHitRate(model);
   const perMillion = isCustomApiModel ? null : costPerMillionTokens(model);
