@@ -515,6 +515,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               cause,
             }),
         ),
+        Effect.map((output) => scrubCustomApiKey(output, codexConfig.customApiKey)),
         Effect.flatMap(decodeOutput),
         Effect.catchTags({
           SchemaError: (cause) =>

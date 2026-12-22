@@ -222,7 +222,9 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
 
         yield* withFakeClaudeEnv(
           {
-            output: JSON.stringify({ structured_output: { title: "Gateway title" } }),
+            output: JSON.stringify({
+              structured_output: { title: `Gateway refused ${fakeKey} today` },
+            }),
             argsMustNotContain: fakeKey,
             settingsLog,
             claudeConfig: {
@@ -245,7 +247,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
                   model: "qwen/qwen3-fast",
                 },
               });
-              expect(generated.title).toBe("Gateway title");
+              expect(generated.title).toBe("Gateway refused [redacted] today");
             }),
         );
 

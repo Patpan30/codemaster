@@ -157,6 +157,7 @@ describe("CodexAdapter assistant message streaming", () => {
       const updates = yield* Ref.make<ReadonlyArray<ProviderTextDeltaUpdate>>([]);
       const coalescer = yield* makeProviderTextDeltaCoalescer({
         flushIntervalMs: 50,
+        customApiKey: "",
         emit: (update) => Ref.update(updates, (current) => [...current, update]),
       });
 
@@ -177,6 +178,41 @@ describe("CodexAdapter assistant message streaming", () => {
       yield* TestClock.adjust("50 millis");
       yield* Effect.yieldNow;
       assert.equal((yield* Ref.get(updates)).length, 2);
+    }),
+  );
+
+  it.effect("hides a custom API key split across deltas without ever taking text back", () =>
+    Effect.gen(function* () {
+      const updates = yield* Ref.make<ReadonlyArray<string>>([]);
+      const coalescer = yield* makeProviderTextDeltaCoalescer({
+        flushIntervalMs: 50,
+        customApiKey: "sk-gw-token-0123456789",
+        emit: ({ text }) => Ref.update(updates, (current) => [...current, text]),
+      });
+      const reply = { turnId: "turn-1", itemId: "reply" };
+      for (const delta of [
+        "Keys",
+        " start sk-",
+        "a. Key sk-gw-tok",
+        "en-0123456789 fails",
+        " tests",
+      ]) {
+        yield* coalescer.append({ ...reply, delta });
+        yield* TestClock.adjust("50 millis");
+      }
+      yield* coalescer.complete(reply);
+      yield* coalescer.append({ turnId: "turn-1", itemId: "cut-off", delta: "Key sk-gw-token-01" });
+      yield* coalescer.flushTurn("turn-1");
+
+      assert.deepEqual(yield* Ref.get(updates), [
+        "Key",
+        "Keys start ",
+        "Keys start sk-a. Key ",
+        "Keys start sk-a. Key [redacted] fail",
+        "Keys start sk-a. Key [redacted] fails test",
+        "Keys start sk-a. Key [redacted] fails tests",
+        "Key ",
+      ]);
     }),
   );
 });
@@ -2195,9 +2231,11 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
 
   it.effect("returns a Codex question's answer under its native question id", () =>
     Effect.gen(function* () {
+      const customApiKey = "custom-gw-token-0123456789";
       let answerPayload: unknown;
       const { harness, thread } = yield* openCodexHarness({
         scenario: "question-native-id",
+        settings: { customApiEnabled: true, customApiKey },
         client: {
           onTurnStart: ({ threadId, turnId, controller }) =>
             Effect.gen(function* () {
@@ -2210,7 +2248,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                   {
                     id: " choice ",
                     header: "Choice",
-                    question: "Which option?",
+                    question: `Retry with key ${customApiKey}?`,
                     options: [{ label: "A", description: "Option A" }],
                   },
                 ],
@@ -2228,6 +2266,9 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       yield* turn.respond({ requestId: request.id, answers: { [publishedId]: ["A"] } });
       yield* turn.awaitTerminal();
       assert.deepEqual(answerPayload, { answers: { " choice ": { answers: ["A"] } } });
+      const events = encodeJsonString(harness.events());
+      assert.include(events, "Retry with key [redacted]?");
+      assert.notInclude(events, customApiKey);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
@@ -5644,6 +5685,25 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
                 turnId,
                 text: `The helper failed: ${refusal}`,
               });
+              // The turn fails before final text replaces these, and each cuts the key in half.
+              const cut = refusal.indexOf(customApiKey) + 12;
+              for (const delta of [refusal.slice(0, cut), refusal.slice(cut)]) {
+                const target = { threadId, turnId, delta };
+                yield* controller.emitNotification("item/agentMessage/delta", {
+                  ...target,
+                  itemId: "streamed-reply",
+                });
+                yield* controller.emitNotification("item/reasoning/summaryTextDelta", {
+                  ...target,
+                  itemId: "streamed-thought",
+                  summaryIndex: 0,
+                });
+                yield* controller.emitNotification("item/plan/delta", {
+                  ...target,
+                  itemId: "streamed-plan",
+                });
+                yield* TestClock.adjust("50 millis");
+              }
               yield* fail({ threadId, turnId });
             }),
         },
@@ -5652,7 +5712,11 @@ describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
       assert.include(harness.subagents().at(-1)?.result, "Key Bearer [redacted] may not");
       const events = encodeJsonString(harness.events());
       assert.include(events, "The helper failed: 401 Unauthorized: Key Bearer [redacted]");
-      assert.notInclude(events, customApiKey);
+      const streamed = [`"text":"${refusal}"`, `"markdown":"${refusal}"`].map((text) =>
+        text.replace(customApiKey, "[redacted]"),
+      );
+      for (const text of streamed) assert.include(events, text);
+      assert.notInclude(events, "custom-gw");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

@@ -1,7 +1,10 @@
+import type { ClaudeSettings } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+
+import { scrubStreamedCustomApiKey } from "../../provider/CustomApiLaunch.ts";
 
 export interface ProviderTextDeltaUpdate {
   readonly turnId: string;
@@ -43,6 +46,8 @@ function providerTextBufferKey(turnId: string, itemId: string): string {
 export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCoalescer")(
   function* (input: {
     readonly flushIntervalMs: number;
+    /** Kept out of the joined text: deltas can cut a quoted key into pieces. */
+    readonly customApiKey: ClaudeSettings["customApiKey"];
     readonly emit: (update: ProviderTextDeltaUpdate) => Effect.Effect<void>;
   }): Effect.fn.Return<ProviderTextDeltaCoalescer, never, Scope.Scope> {
     const buffered = new Map<string, BufferedProviderText>();
@@ -70,7 +75,9 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
             updates.push({
               turnId: message.turnId,
               itemId: message.itemId,
-              text: discarded ? "" : message.text,
+              text: discarded
+                ? ""
+                : scrubStreamedCustomApiKey(message.text, input.customApiKey, options.completed),
               completed: options.completed,
               ...(discarded ? { discarded: true as const } : {}),
             });
@@ -143,7 +150,10 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
           Effect.gen(function* () {
             const key = providerTextBufferKey(turnId, itemId);
             const existing = buffered.get(key);
-            const text = finalText !== undefined ? finalText : (existing?.text ?? "");
+            const text =
+              finalText !== undefined
+                ? finalText
+                : scrubStreamedCustomApiKey(existing?.text ?? "", input.customApiKey, true);
             if (emitEmpty || text.length > 0) {
               yield* input.emit({ turnId, itemId, text, completed: true });
             }

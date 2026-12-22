@@ -438,9 +438,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       );
 
       // stream-json prints one message per line and ends with the result message.
+      const result = streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout;
       return {
-        stdout: streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout,
-        stderr,
+        stdout: scrubCustomApiKey(result, claudeSettings.customApiKey),
+        stderr: scrubCustomApiKey(stderr, claudeSettings.customApiKey),
         exitCode,
       };
     });
@@ -474,11 +475,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         if (exitCode === 0) return Effect.succeed(stdout);
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
-        const detail = scrubCustomApiKey(
+        const detail =
           claudeErrorResult(stdoutDetail) ??
-            (stderrDetail.length > 0 ? stderrDetail : stdoutDetail),
-          claudeSettings.customApiKey,
-        );
+          (stderrDetail.length > 0 ? stderrDetail : stdoutDetail);
         return Effect.fail(
           new TextGenerationError({
             operation,

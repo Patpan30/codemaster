@@ -5802,6 +5802,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       const fakeKey = "custom-gw-token-0123456789";
       // Long enough that the failure message is cut off inside the key.
       const error = `API Error: 401 ${"x".repeat(470)} key ${fakeKey} may not use this model`;
+      const cut = error.indexOf(fakeKey) + 12;
       const childError = `Agent terminated early due to an API error: ${error}`;
       const h = yield* makeClaudeHarness({
         settings: {
@@ -5835,6 +5836,23 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           summary: childError,
         }),
         F.toolResult({ toolUseId: "tool-child", content: childError, isError: true }),
+        // No snapshot replaces this streamed message, and its deltas cut the key in half.
+        F.streamDelta({ type: "message_start", message: { id: "streamed" } }),
+        ...["thinking", "text"].flatMap((type, index) => [
+          F.streamDelta({
+            type: "content_block_start",
+            index,
+            content_block: { type, [type]: "" },
+          }),
+          ...[error.slice(0, cut), error.slice(cut)].map((piece) =>
+            F.streamDelta({
+              type: "content_block_delta",
+              index,
+              delta: { type: `${type}_delta`, [type]: piece },
+            }),
+          ),
+          F.streamDelta({ type: "content_block_stop", index }),
+        ]),
         F.assistantText(`The helper failed: ${error}`),
         F.assistantText(error, { model: "<synthetic>" }),
         F.result({
@@ -5849,8 +5867,68 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       if (terminal.status !== "failed") return;
       assert.equal(terminal.failure.code, "api_error_401");
       const events = encodeJsonString(h.harness.events());
-      assert.include(events, "key [redacted] may not use this model");
+      for (const type of ["reasoning", "assistant_message"]) {
+        assert.isTrue(
+          h.harness
+            .turnItems()
+            .some(
+              (item) =>
+                item.type === type &&
+                "text" in item &&
+                item.text === error.replace(fakeKey, "[redacted]"),
+            ),
+          type,
+        );
+      }
       assert.notInclude(events, "custom-gw");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("pairs the answer to a question that quotes a custom API key without showing it", () =>
+    Effect.gen(function* () {
+      const fakeKey = "custom-gw-token-0123456789";
+      const h = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          customApiEnabled: true,
+          customApiBaseUrl: "https://gateway.example.com",
+          customApiKey: fakeKey,
+          customApiDefaultModel: "qwen/qwen3-coder",
+          customModels: ["qwen/qwen3-coder"],
+        },
+        environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+      });
+      yield* h.startTurn("Continue.");
+      const options = [{ label: "Yes", description: "Try again." }];
+      const permission = yield* h.claude
+        .requestToolPermission({
+          toolName: "AskUserQuestion",
+          toolInput: {
+            questions: [{ header: "Retry", question: `Retry with ${fakeKey}?`, options }],
+          },
+          toolUseID: "tool-question",
+        })
+        .pipe(Effect.forkScoped);
+      const request = yield* h.harness.awaitRequest((r) => r.kind === "user_input");
+      const { turnItem } = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (event) => event.turnItem.type === "user_input_request",
+      );
+      const id = turnItem.type === "user_input_request" ? turnItem.questions[0]!.id : "";
+      yield* h.runtime.respondToRuntimeRequest({
+        requestId: request.id,
+        answers: { [id]: ["Yes"] },
+      });
+      const question = "Retry with [redacted]?";
+      assert.deepEqual(yield* Fiber.join(permission), {
+        behavior: "allow",
+        updatedInput: {
+          questions: [{ header: "Retry", question, options }],
+          answers: { [question]: "Yes" },
+        },
+        toolUseID: "tool-question",
+      });
+      assert.notInclude(encodeJsonString(h.harness.events()), fakeKey);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

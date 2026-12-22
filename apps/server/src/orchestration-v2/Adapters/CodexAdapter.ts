@@ -3009,8 +3009,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             isDescendantCodexTurn(candidate, ancestor),
           );
 
+        // Approvals, questions and sampled suggestions bypass the cleaned notifications.
         const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterEvent) =>
-          Queue.offer(events, event).pipe(Effect.asVoid);
+          Queue.offer(events, scrubCustomApiKeyDeep(event, sessionSettings.customApiKey)).pipe(
+            Effect.asVoid,
+          );
 
         const markSteerRecorded = (
           context: ActiveCodexTurnContext,
@@ -4883,6 +4886,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         >();
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: CODEX_ASSISTANT_DELTA_FLUSH_INTERVAL_MS,
+          customApiKey: sessionSettings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -4969,6 +4973,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         const agentMessageDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: CODEX_ASSISTANT_DELTA_FLUSH_INTERVAL_MS,
+          customApiKey: sessionSettings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -5623,6 +5628,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         const planDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: CODEX_PLAN_DELTA_FLUSH_INTERVAL_MS,
+          customApiKey: sessionSettings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {

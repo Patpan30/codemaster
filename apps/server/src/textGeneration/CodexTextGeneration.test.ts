@@ -457,7 +457,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         const fakeKey = "sk-fake-codex-textgen-99";
         yield* withFakeCodexEnv(
           {
-            output: JSON.stringify({ title: "Custom Codex title" }),
+            output: JSON.stringify({ title: `Gateway refused ${fakeKey} today` }),
             requireArg: '-c model_provider="t3_custom_api"',
             forbidArg: fakeKey,
             codexConfig: {
@@ -478,7 +478,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
                   "gpt-custom",
                 ),
               });
-              expect(result.title).toBe("Custom Codex title");
+              expect(result.title).toBe("Gateway refused [redacted] today");
             }),
         );
 

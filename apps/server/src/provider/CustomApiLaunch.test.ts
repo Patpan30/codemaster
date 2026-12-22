@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ClaudeSettings, CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -12,12 +13,21 @@ import {
   buildCodexCustomApiLaunch,
   detectClaudeCustomApiSettingsConflicts,
   CODEX_CUSTOM_API_ENV_KEY,
+  scrubCustomApiKeyDeep,
 } from "./CustomApiLaunch.ts";
 
 const decodeClaude = Schema.decodeSync(ClaudeSettings);
 const decodeCodex = Schema.decodeSync(CodexSettings);
 
 describe("CustomApiLaunch", () => {
+  it("scrubs a nested key and keeps dates usable", () => {
+    const key = "sk-gw-token-0123456789";
+    const at = DateTime.makeUnsafe(0);
+    const scrubbed = scrubCustomApiKeyDeep({ at, items: [{ text: `Key ${key} expired` }] }, key);
+    expect(scrubbed.items).toEqual([{ text: "Key [redacted] expired" }]);
+    expect(scrubbed.at).toBe(at);
+  });
+
   it("builds Claude custom API env and flag settings with aliases, cleared ambient auth, and no key in flag settings", () => {
     const secret = "sk-custom-super-secret-value";
     const config = decodeClaude({

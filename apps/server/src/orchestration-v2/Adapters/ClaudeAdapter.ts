@@ -7615,7 +7615,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             };
           }
-          return Queue.offer(events, event).pipe(Effect.asVoid);
+          // Permission callbacks and questions bypass the cleaned message stream.
+          return Queue.offer(events, withoutCustomApiKey(event, adapterOptions.settings)).pipe(
+            Effect.asVoid,
+          );
         };
 
         // `launch` describes the next turn, so an open turn (one being stopped too) never shows it.
@@ -10806,6 +10809,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
+          customApiKey: adapterOptions.settings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -10900,6 +10904,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const assistantDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
+          customApiKey: adapterOptions.settings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -14670,7 +14675,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : ({
                   behavior: "allow",
                   updatedInput: {
-                    questions: toolInput.questions,
+                    // Claude pairs answers by question text, and the user answered the scrubbed one.
+                    questions: withoutCustomApiKey(toolInput.questions, adapterOptions.settings),
                     answers: claudeSdkUserInputAnswers(resolvedAnswers),
                   },
                   toolUseID: callbackOptions.toolUseID,

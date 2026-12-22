@@ -62,30 +62,62 @@ export function hasResolvedCustomApiKey(value: ClaudeSettings["customApiKey"]): 
   return readPlainSecret(value).length > 0;
 }
 
-/** Local servers take placeholders such as `lm-studio`, which model names and prose can contain. */
-function isPlaceholderKey(key: string): boolean {
-  return key.length < 8 || (key.length < 20 && !/\d/.test(key));
+const MIN_SECRET_LENGTH = 8;
+
+/**
+ * The key as endpoints quote it, plain or URL-encoded. None for the placeholders local servers
+ * take, such as `lm-studio`: model names and prose can contain them.
+ */
+function quotedKeyForms(key: ClaudeSettings["customApiKey"]): ReadonlyArray<string> {
+  const secret = readPlainSecret(key);
+  const placeholder =
+    secret.length < MIN_SECRET_LENGTH || (secret.length < 20 && !/\d/.test(secret));
+  return placeholder ? [] : [...new Set([secret, encodeURIComponent(secret)])];
+}
+
+function replaceKey(text: string, forms: ReadonlyArray<string>): string {
+  return forms.reduce((scrubbed, form) => scrubbed.replaceAll(form, "[redacted]"), text);
 }
 
 export function scrubCustomApiKey(text: string, key: ClaudeSettings["customApiKey"]): string {
-  const secret = readPlainSecret(key);
-  if (isPlaceholderKey(secret)) return text;
-  let scrubbed = text.replaceAll(secret, "[redacted]");
-  const encoded = encodeURIComponent(secret);
-  if (encoded !== secret) {
-    scrubbed = scrubbed.replaceAll(encoded, "[redacted]");
-  }
-  return scrubbed;
+  return replaceKey(text, quotedKeyForms(key));
 }
 
-/** The same JSON value with the key scrubbed from every string in it. */
+/**
+ * Scrubs text that arrives in pieces. A key the text stops inside stays hidden until the next
+ * piece; once the text has `ended`, a few matching letters at its end are only prose.
+ */
+export function scrubStreamedCustomApiKey(
+  text: string,
+  key: ClaudeSettings["customApiKey"],
+  ended: boolean,
+): string {
+  const forms = quotedKeyForms(key);
+  const scrubbed = replaceKey(text, forms);
+  const shortest = ended ? MIN_SECRET_LENGTH : 1;
+  const hidden = forms.map((form) => {
+    let length = Math.min(form.length - 1, scrubbed.length);
+    while (length >= shortest && !scrubbed.endsWith(form.slice(0, length))) length--;
+    return length >= shortest ? length : 0;
+  });
+  return scrubbed.slice(0, scrubbed.length - Math.max(0, ...hidden));
+}
+
+/**
+ * The same value with the key scrubbed from its strings, however nested. Endpoint errors can quote
+ * the caller's key, and both the CLI and the model repeat them.
+ */
 export function scrubCustomApiKeyDeep<T>(value: T, key: ClaudeSettings["customApiKey"]): T;
 export function scrubCustomApiKeyDeep(value: unknown, key: ClaudeSettings["customApiKey"]) {
-  if (isPlaceholderKey(readPlainSecret(key))) return value;
+  const forms = quotedKeyForms(key);
+  if (forms.length === 0) return value;
   const scrub = (entry: unknown): unknown => {
-    if (typeof entry === "string") return scrubCustomApiKey(entry, key);
+    if (typeof entry === "string") return replaceKey(entry, forms);
     if (Array.isArray(entry)) return entry.map(scrub);
     if (typeof entry !== "object" || entry === null) return entry;
+    // A rebuilt date or other class instance would lose its prototype.
+    const prototype: unknown = Object.getPrototypeOf(entry);
+    if (prototype !== Object.prototype && prototype !== null) return entry;
     return Object.fromEntries(Object.entries(entry).map(([name, nested]) => [name, scrub(nested)]));
   };
   return scrub(value);
