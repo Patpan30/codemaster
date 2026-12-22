@@ -2327,6 +2327,11 @@
   "2da10feda785e931": "Não conectado",
   "0ff2465b58b32b0c": "Não instalado",
   "9b8cb359d2026cd5": ["Remover ", ["account"], "?"],
+  "fa42fa2d5b81cf8d": [
+    "Ela sai do seletor de modelos em ",
+    ["environment"],
+    ". A chave de API dela é excluída do servidor."
+  ],
   "bf97ec2bcc7c633a": [
     "Ela sai do seletor de modelos em ",
     ["environment"],

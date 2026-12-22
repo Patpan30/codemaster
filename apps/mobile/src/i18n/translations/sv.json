@@ -2309,6 +2309,11 @@
   "2da10feda785e931": "Inte inloggad",
   "0ff2465b58b32b0c": "Inte installerad",
   "9b8cb359d2026cd5": ["Ta bort ", ["account"], "?"],
+  "fa42fa2d5b81cf8d": [
+    "Det försvinner från modellväljaren på ",
+    ["environment"],
+    ". Dess API-nyckel tas bort från servern."
+  ],
   "bf97ec2bcc7c633a": [
     "Det försvinner från modellväljaren på ",
     ["environment"],

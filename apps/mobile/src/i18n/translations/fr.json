@@ -2332,6 +2332,11 @@
   "2da10feda785e931": "Non connecté",
   "0ff2465b58b32b0c": "Non installé",
   "9b8cb359d2026cd5": ["Supprimer ", ["account"], " ?"],
+  "fa42fa2d5b81cf8d": [
+    "Il disparaît du sélecteur de modèle sur ",
+    ["environment"],
+    ". Sa clé API est supprimée du serveur."
+  ],
   "bf97ec2bcc7c633a": [
     "Il disparaît du sélecteur de modèle sur ",
     ["environment"],

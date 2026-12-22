@@ -2434,6 +2434,11 @@
   "2da10feda785e931": "Nie zalogowano",
   "0ff2465b58b32b0c": "Niezainstalowane",
   "9b8cb359d2026cd5": ["Usunąć ", ["account"], "?"],
+  "fa42fa2d5b81cf8d": [
+    "Zniknie z selektora modeli na ",
+    ["environment"],
+    ". Klucz API zostanie usunięty z serwera."
+  ],
   "bf97ec2bcc7c633a": [
     "Pozostawia to selektor modeli na ",
     ["environment"],

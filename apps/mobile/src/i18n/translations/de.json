@@ -2287,6 +2287,11 @@
   "2da10feda785e931": "Nicht angemeldet",
   "0ff2465b58b32b0c": "Nicht installiert",
   "9b8cb359d2026cd5": [["account"], " entfernen?"],
+  "fa42fa2d5b81cf8d": [
+    "Es verschwindet aus der Modellauswahl auf ",
+    ["environment"],
+    ". Der API-Schlüssel wird vom Server gelöscht."
+  ],
   "bf97ec2bcc7c633a": [
     "Es verschwindet aus der Modellauswahl auf ",
     ["environment"],

@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 
 export const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
-export const DEFAULT_CLAUDE_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_DRIVER);
+const DEFAULT_CLAUDE_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_DRIVER);
 
 export interface ClaudeAccountDraft {
   readonly name: string;
@@ -35,14 +35,14 @@ export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): s
   return typeof homePath === "string" ? homePath : "";
 }
 
-export function isCustomApiClaudeAccount(
+export function isCustomApiAccount(
   instance: ProviderInstanceConfig | undefined,
   provider?: Pick<ServerProvider, "auth">,
 ): boolean {
   return isCustomApiConfig(instance?.config) || provider?.auth.type === "customApi";
 }
 
-export function customApiClaudeEndpointHost(
+export function customApiAccountHost(
   instance: ProviderInstanceConfig | undefined,
   provider?: Pick<ServerProvider, "auth">,
 ): string | null {
