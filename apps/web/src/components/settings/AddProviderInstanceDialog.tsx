@@ -5,7 +5,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import {
@@ -253,6 +253,7 @@ export function AddProviderInstanceDialog({
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const wasClosed = useRef(false);
   const [createdInstanceId, setCreatedInstanceId] = useState<ProviderInstanceId | null>(null);
 
   // Reserve Codex/Claude default ids because they run before configuration; other unconfigured slots are
@@ -534,6 +535,8 @@ export function AddProviderInstanceDialog({
           passedSignature: customApiTestState.passedSignature,
         });
         const check = await customApiActions.testConnection(customApiDraft);
+        // Closing the dialog during the test cancels the save.
+        if (wasClosed.current) return;
         if (!check.ok) {
           setCustomApiTestState({
             status: "failed",
@@ -628,7 +631,13 @@ export function AddProviderInstanceDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        wasClosed.current = !nextOpen;
+        onOpenChange(nextOpen);
+      }}
+    >
       <WizardPopup size="wide">
         <WizardHeader
           title={

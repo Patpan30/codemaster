@@ -47,6 +47,7 @@ import {
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -838,7 +839,7 @@ function CustomApiCardEditor(props: {
   readonly config: unknown;
   readonly secretSources: ReadonlyArray<SecretSource>;
   readonly readOnly: boolean;
-  readonly onSaveConfig: (nextConfig: Record<string, unknown>) => Promise<boolean>;
+  readonly onSave: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
 }) {
   const savedDraft = readCustomApiFormDraft(props.config);
   const savedSignature = `${customApiConnectionSignature(savedDraft)}|${savedDraft.backgroundModel}`;
@@ -904,12 +905,19 @@ function CustomApiCardEditor(props: {
     } else {
       setIsSaving(true);
     }
+    // Other settings can change during the test, and a removed account must not come back.
+    const latest = appAtomRegistry.get(serverEnvironment.settingsValueAtom(props.environmentId))
+      ?.providerInstances[props.instanceId];
+    if (latest === undefined) {
+      setIsSaving(false);
+      return;
+    }
     const nextConfig = buildCustomApiConfigBlob({
       driver: props.driver,
       draft,
-      existingConfig: props.config,
+      existingConfig: latest.config,
     });
-    const saved = await props.onSaveConfig(nextConfig);
+    const saved = await props.onSave({ ...latest, config: nextConfig });
     setIsSaving(false);
     if (saved) {
       const nextDraft = readCustomApiFormDraft(nextConfig);
@@ -1681,10 +1689,7 @@ export function ProviderInstanceCard({
             config={instance.config}
             secretSources={secretSources}
             readOnly={readOnly}
-            onSaveConfig={async (nextConfig) => {
-              const { config: _omit, ...rest } = instance;
-              return onUpdate({ ...rest, config: nextConfig } as ProviderInstanceConfig);
-            }}
+            onSave={onUpdate}
           />
         </SettingsSection>
       ) : null}
