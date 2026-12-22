@@ -168,7 +168,7 @@ export const ClaudeDriver: ProviderDriver<
       },
       environment,
       hostEnvironment,
-      { stripAmbientAuth: homeLayout.isManagedDirectory || isCustomApi },
+      { stripAmbientAuth: homeLayout.isManagedDirectory, isCustomApi },
     );
     const processEnv = isCustomApi
       ? buildClaudeCustomApiLaunch(config, baseProcessEnv, { windows }).env

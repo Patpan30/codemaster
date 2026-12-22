@@ -254,7 +254,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         const passedSettings = JSON.parse(yield* fs.readFileString(settingsLog)) as {
           env?: Record<string, string>;
         };
-        expect(passedSettings.env).toEqual({
+        expect(passedSettings.env).toMatchObject({
           ANTHROPIC_BASE_URL: "https://gateway.example.com",
           ANTHROPIC_API_KEY: "",
           ANTHROPIC_DEFAULT_HAIKU_MODEL: "qwen/qwen3-fast",

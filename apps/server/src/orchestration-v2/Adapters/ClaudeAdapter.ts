@@ -2821,11 +2821,6 @@ export function makeClaudeQueryOptions(input: {
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
   // pins the alias to itself. Custom API providers also map non-secret base URL and model aliases
   // via flag settings so user settings.json env cannot override them.
-  const customApiFlagEnv =
-    input.customApiFlagEnv ??
-    (input.settings?.customApiEnabled === true
-      ? buildClaudeCustomApiLaunch(input.settings, {}).flagSettingsEnv
-      : undefined);
   const aliasOverrideEnv =
     compiledSelection.pinnedAlias === undefined
       ? undefined
@@ -2837,7 +2832,7 @@ export function makeClaudeQueryOptions(input: {
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
-      customApiFlagEnv === undefined &&
+      input.customApiFlagEnv === undefined &&
       autoCompactWindow === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
@@ -2845,7 +2840,7 @@ export function makeClaudeQueryOptions(input: {
           ...compactQuerySettings,
           env: {
             ...compactQuerySettings?.env,
-            ...customApiFlagEnv,
+            ...input.customApiFlagEnv,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
@@ -18133,7 +18128,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       { ...resolvedConfig, enabled },
       environment,
       hostEnvironment,
-      { stripAmbientAuth: homeLayout.isManagedDirectory || isCustomApi },
+      { stripAmbientAuth: homeLayout.isManagedDirectory, isCustomApi },
     );
     const mergedClaudeEnv = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
     const claudeEnvironment = isCustomApi

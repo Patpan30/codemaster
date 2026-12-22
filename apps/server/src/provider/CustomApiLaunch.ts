@@ -6,6 +6,7 @@ import {
   type ProviderInstanceId,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { createModelCapabilities, readCustomModelEntries } from "@t3tools/shared/model";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Effect from "effect/Effect";
@@ -17,10 +18,22 @@ import { claudeSettingsFilesByPrecedence, resolveClaudeHomePath } from "./Driver
 const CODEX_CUSTOM_API_PROVIDER_ID = "t3_custom_api";
 export const CODEX_CUSTOM_API_ENV_KEY = "T3_CODEX_CUSTOM_API_KEY";
 
+/** Each sends Claude Code's requests somewhere other than its base URL. */
+const CLAUDE_REROUTING_VARIABLES = [
+  "ANTHROPIC_UNIX_SOCKET",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_VERTEX",
+];
+
 const CLAUDE_AMBIENT_AUTH_KEYS = new Set([
   "CLAUDE_CODE_OAUTH_TOKEN",
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
+  ...CLAUDE_REROUTING_VARIABLES,
 ]);
 
 const CODEX_AMBIENT_AUTH_KEYS = new Set([
@@ -152,7 +165,10 @@ export interface ClaudeCustomApiLaunch {
 export function buildClaudeCustomApiLaunch(
   config: ClaudeSettings,
   baseEnvironment: NodeJS.ProcessEnv,
-  options?: { readonly windows?: boolean },
+  options?: {
+    readonly windows?: boolean;
+    readonly launchArgEnv?: Readonly<Record<string, unknown>> | undefined;
+  },
 ): ClaudeCustomApiLaunch {
   const baseUrl =
     normalizeCustomApiBaseUrl(config.customApiBaseUrl) ?? config.customApiBaseUrl.trim();
@@ -178,6 +194,12 @@ export function buildClaudeCustomApiLaunch(
   const flagSettingsEnv: Record<string, string> = {
     ANTHROPIC_BASE_URL: baseUrl,
     ANTHROPIC_API_KEY: "",
+    // The user's settings files can set these too, and only flag settings outrank them.
+    ...Object.fromEntries(CLAUDE_REROUTING_VARIABLES.map((name) => [name, ""])),
+    // The account's own headers stay where it set them: flag settings are process arguments.
+    ...(env.ANTHROPIC_CUSTOM_HEADERS || options?.launchArgEnv?.ANTHROPIC_CUSTOM_HEADERS
+      ? {}
+      : { ANTHROPIC_CUSTOM_HEADERS: "" }),
     ...(backgroundModel ? { ANTHROPIC_DEFAULT_HAIKU_MODEL: backgroundModel } : {}),
     ...(sonnetModel ? { ANTHROPIC_DEFAULT_SONNET_MODEL: sonnetModel } : {}),
     ...(opusModel ? { ANTHROPIC_DEFAULT_OPUS_MODEL: opusModel } : {}),
@@ -222,14 +244,11 @@ export function buildCodexCustomApiLaunch(input: {
   const overrides = [
     `model_provider=${JSON.stringify(CODEX_CUSTOM_API_PROVIDER_ID)}`,
     `model_providers.${CODEX_CUSTOM_API_PROVIDER_ID}={name=${JSON.stringify(providerName)},base_url=${JSON.stringify(baseUrl)},env_key=${JSON.stringify(CODEX_CUSTOM_API_ENV_KEY)},wire_api="responses",requires_openai_auth=false}`,
-  ]
-    .map((setting) => `-c ${quoteCliArg(setting)}`)
-    .join(" ");
+  ].map((setting) => `-c ${quoteCliArg(setting)}`);
+  // Requoted, or an unclosed quote in the user's arguments would swallow the provider after it.
+  const userArgs = tokenizeCliArgs(input.launchArgs).map(quoteCliArg);
 
-  const trimmedLaunchArgs = input.launchArgs.trim();
-  const launchArgs = trimmedLaunchArgs.length > 0 ? `${trimmedLaunchArgs} ${overrides}` : overrides;
-
-  return { baseUrl, launchArgs, env };
+  return { baseUrl, launchArgs: [...userArgs, ...overrides].join(" "), env };
 }
 
 const ClaudeSettingsConflictShape = fromLenientJson(
@@ -334,6 +353,7 @@ export const prepareClaudeCustomApiLaunch = Effect.fn(
   }
   const launch = buildClaudeCustomApiLaunch(input.settings, input.baseEnvironment, {
     windows: input.windows === true,
+    launchArgEnv: input.launchArgSettings?.env,
   });
   const configDir = yield* resolveClaudeHomePath(input.settings, launch.env);
   const conflict = yield* detectClaudeCustomApiSettingsConflicts({

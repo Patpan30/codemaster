@@ -314,9 +314,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         const alreadyPrepared =
           typeof baseEnvironment[CODEX_CUSTOM_API_ENV_KEY] === "string" &&
           baseEnvironment[CODEX_CUSTOM_API_ENV_KEY].trim().length > 0 &&
-          tokenizeCliArgs(baseConfig.launchArgs).some((token) =>
-            token.includes('model_provider="t3_custom_api"'),
-          );
+          tokenizeCliArgs(baseConfig.launchArgs).includes('model_provider="t3_custom_api"');
         if (!alreadyPrepared) {
           const customLaunch = buildCodexCustomApiLaunch({
             instanceId: ProviderInstanceId.make("codex"),

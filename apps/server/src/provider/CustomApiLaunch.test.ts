@@ -44,21 +44,40 @@ describe("CustomApiLaunch", () => {
       CLAUDE_CODE_OAUTH_TOKEN: "oauth-token-should-be-cleared",
       ANTHROPIC_API_KEY: "host-api-key-should-be-cleared",
       ANTHROPIC_AUTH_TOKEN: "host-auth-token-should-be-cleared",
+      CLAUDE_CODE_USE_BEDROCK: "1",
     });
 
     expect(launch.env.ANTHROPIC_BASE_URL).toBe("https://openrouter.ai/api");
     expect(launch.env.ANTHROPIC_AUTH_TOKEN).toBe(secret);
     expect(launch.env.ANTHROPIC_API_KEY).toBe("");
     expect(launch.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect(launch.env.CLAUDE_CODE_USE_BEDROCK).toBeUndefined();
 
     expect(launch.flagSettingsEnv).toEqual({
       ANTHROPIC_BASE_URL: "https://openrouter.ai/api",
       ANTHROPIC_API_KEY: "",
+      // A settings file can set these, and each sends turns somewhere else.
+      ANTHROPIC_UNIX_SOCKET: "",
+      CLAUDE_CODE_USE_ANTHROPIC_AWS: "",
+      CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: "",
+      CLAUDE_CODE_USE_BEDROCK: "",
+      CLAUDE_CODE_USE_FOUNDRY: "",
+      CLAUDE_CODE_USE_MANTLE: "",
+      CLAUDE_CODE_USE_VERTEX: "",
+      ANTHROPIC_CUSTOM_HEADERS: "",
       ANTHROPIC_DEFAULT_HAIKU_MODEL: "qwen/qwen3-fast",
       ANTHROPIC_DEFAULT_SONNET_MODEL: "qwen/qwen3-coder",
       ANTHROPIC_DEFAULT_OPUS_MODEL: "qwen/qwen3-coder",
     });
     expect(JSON.stringify(launch.flagSettingsEnv)).not.toContain(secret);
+
+    // The account's own headers stay where it set them: flag settings are process arguments.
+    const headers = { ANTHROPIC_CUSTOM_HEADERS: `X-Gateway-Key: ${secret}` };
+    const inEnvironment = buildClaudeCustomApiLaunch(config, headers);
+    expect(inEnvironment.env).toMatchObject(headers);
+    expect(inEnvironment.flagSettingsEnv).not.toHaveProperty("ANTHROPIC_CUSTOM_HEADERS");
+    const inLaunchArgs = buildClaudeCustomApiLaunch(config, {}, { launchArgEnv: headers });
+    expect(inLaunchArgs.flagSettingsEnv).not.toHaveProperty("ANTHROPIC_CUSTOM_HEADERS");
   });
 
   it("keeps real Claude Sonnet/Opus models for aliases when configured, and defaults background model to default model", () => {
@@ -116,7 +135,12 @@ describe("CustomApiLaunch", () => {
     expect(launch.env.T3CODE_CODEX_LAUNCH_ARGS).toBeUndefined();
   });
 
-  it("places Codex custom API -c model_provider overrides after user launch args so custom API wins", () => {
+  it.each([
+    `-c 'model_provider="other_provider"' --strict-config`,
+    // Neither may swallow what follows: Codex would run on the user's own login instead.
+    `-c 'developer_instructions=be brief`,
+    `-c developer_instructions=brief\\`,
+  ])("runs Codex on the custom API whatever the user's launch args are: %s", (launchArgs) => {
     const config = decodeCodex({
       customApiEnabled: true,
       customApiBaseUrl: "https://gateway.example.com/proxy",
@@ -130,18 +154,13 @@ describe("CustomApiLaunch", () => {
       displayName: "My Gateway",
       config,
       baseEnvironment: {},
-      launchArgs: `-c 'model_provider="other_provider"' --strict-config`,
+      launchArgs,
     });
 
     const tokens = tokenizeCliArgs(launch.launchArgs);
-    const userProviderIndex = tokens.findIndex((token) =>
-      token.includes('model_provider="other_provider"'),
-    );
-    const customProviderIndex = tokens.findIndex((token) =>
-      token.includes('model_provider="t3_custom_api"'),
-    );
-    expect(userProviderIndex).toBeGreaterThanOrEqual(0);
-    expect(customProviderIndex).toBeGreaterThan(userProviderIndex);
+    expect(tokens.slice(0, -4)).toEqual(tokenizeCliArgs(launchArgs));
+    // The last value of a repeated setting wins.
+    expect(tokens.slice(-4, -1)).toEqual(["-c", 'model_provider="t3_custom_api"', "-c"]);
   });
 
   it.layer(NodeServices.layer)("settings.json precedence conflict detection", (it) => {

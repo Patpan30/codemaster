@@ -81,16 +81,18 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   config: Pick<ClaudeSettings, "homePath" | "enabled">,
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
   hostEnvironment: NodeJS.ProcessEnv,
-  options?: { readonly stripAmbientAuth?: boolean },
+  options?: { readonly stripAmbientAuth?: boolean; readonly isCustomApi?: boolean },
 ) {
   const baseEnvironment: NodeJS.ProcessEnv = {
     ...hostEnvironment,
     CLAUDE_CODE_ENTRYPOINT: "t3-code",
   };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
-  if (options?.stripAmbientAuth === true) {
+  if (options?.stripAmbientAuth === true || options?.isCustomApi === true) {
     const windows = (yield* HostProcess.Platform) === "win32";
     const blocked = new Set<string>(CLAUDE_AMBIENT_AUTH_VARIABLES);
+    // The host's headers are for another endpoint and can hold its credentials.
+    if (options.isCustomApi === true) blocked.add("ANTHROPIC_CUSTOM_HEADERS");
     for (const key of Object.keys(baseEnvironment)) {
       if (blocked.has(windows ? key.toUpperCase() : key)) {
         delete baseEnvironment[key];
