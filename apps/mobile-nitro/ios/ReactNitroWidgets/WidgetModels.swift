@@ -192,14 +192,18 @@ struct SubscriptionUsageWindow: Codable, Hashable, Sendable, Identifiable {
   var id: String { "\(kind ?? ""):\(label)" }
 }
 
+/// One account. `account` is absent when the provider's name alone identifies it.
 struct SubscriptionUsageProvider: Codable, Hashable, Sendable, Identifiable {
   var name: String
+  var account: String?
+  var color: String?
   var detail: String
   var windows: [SubscriptionUsageWindow]
   var expiresAt: Double
   var totalWindows: Int?
 
-  var id: String { name }
+  var title: String { account.map { "\(name) · \($0)" } ?? name }
+  var id: String { title }
 }
 
 struct SubscriptionUsagePayload: Codable, Hashable, Sendable {

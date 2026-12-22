@@ -15,12 +15,13 @@ import {
   withUsageLimitsCommands,
   collectHttpQuotaSources,
   collectLimitAccounts,
-  collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  limitsByAccount,
   paceOf,
   paceRemainingPercent,
   remainingAccountQuotaPercent,
+  remainingPercent,
   resolveHealthySiblingAccounts,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
@@ -418,7 +419,7 @@ describe("pace", () => {
   });
 });
 
-describe("pools", () => {
+describe("limit accounts", () => {
   const checkedAt = "2026-09-03T11:00:00.000Z";
   const weekly = {
     id: "seven_day",
@@ -529,7 +530,6 @@ describe("pools", () => {
       { environmentId: "env-a", label: "Laptop" },
       { environmentId: "env-b", label: "Desktop" },
     ]);
-    expect(collectLimitPools(accounts, now)[0]?.windows[0]?.members).toHaveLength(1);
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(4);
 
     const differentKey = {
@@ -870,137 +870,7 @@ describe("pools", () => {
     expect([...failed.values()]).toEqual(["failed@example.com"]);
   });
 
-  it("pools Codex windows by kind, whichever slot reported them", () => {
-    const codexAccount = (id: string, slots: readonly string[]) => ({
-      id,
-      driver: ProviderDriverKind.make("codex"),
-      usageLimits: {
-        checkedAt,
-        windows: slots.map((slot) => ({ ...weekly, id: slot, usedPercent: 50 })),
-      },
-    });
-    const pooled = (accounts: ReturnType<typeof codexAccount>[]) =>
-      collectLimitPools(
-        collectLimitAccounts(
-          new Map([
-            [
-              EnvironmentId.make("env-a"),
-              {
-                ...laptop,
-                serverConfig: { providers: [], usageLimitSources: [{ ...source, accounts }] },
-              },
-            ],
-          ]),
-        ),
-        now,
-      )[0]?.windows ?? [];
-    for (const order of [
-      [codexAccount("business", ["primary"]), codexAccount("plus", ["secondary"])],
-      [codexAccount("plus", ["secondary"]), codexAccount("business", ["primary"])],
-    ]) {
-      const windows = pooled(order);
-      expect(windows.map((window) => window.id)).toEqual(["weekly"]);
-      expect(windows[0]?.members).toHaveLength(2);
-    }
-    expect(
-      pooled([codexAccount("a", ["secondary"]), codexAccount("b", ["primary", "secondary"])]).map(
-        (window) => window.id,
-      ),
-    ).toEqual(["weekly", "weekly:secondary"]);
-  });
-
-  it("keeps Codex monthly subscription usage separate from individual credit caps", () => {
-    const monthly = {
-      id: "primary",
-      kind: "monthly",
-      label: "Monthly",
-      usedPercent: 20,
-      windowDurationMins: 30 * 24 * 60,
-    } as const;
-    const individual = {
-      id: "individual",
-      kind: "monthly",
-      label: "Monthly credit limit",
-      usedPercent: 100,
-    } as const;
-    const account = (id: string, windows: LimitAccount["limits"]["windows"]): LimitAccount => ({
-      key: id,
-      driver: ProviderDriverKind.make("codex"),
-      displayName: id,
-      email: undefined,
-      plan: undefined,
-      accentColor: undefined,
-      environments: [],
-      sourceLabel: null,
-      redeem: null,
-      limits: { checkedAt, windows },
-    });
-
-    for (const accounts of [
-      [account("a", [monthly]), account("b", [individual])],
-      [account("a", [individual]), account("b", [monthly])],
-      [account("a", [monthly, individual]), account("b", [individual])],
-      [account("a", [individual, monthly]), account("b", [monthly])],
-    ]) {
-      const [pool] = collectLimitPools(accounts, now);
-      const rows = new Map(pool?.windows.map((row) => [row.id, row]));
-      expect(rows.size).toBe(2);
-      const subscription = rows.get("monthly");
-      const credits = rows.get("monthly:individual");
-      expect(subscription).toMatchObject({ label: "Monthly", remainingPercent: 80 });
-      expect(credits).toMatchObject({ label: "Monthly credit limit", remainingPercent: 0 });
-      expect(subscription?.members.every((member) => member.window.id === "primary")).toBe(true);
-      expect(credits?.members.every((member) => member.window.id === "individual")).toBe(true);
-    }
-  });
-
-  it("weights pooled Codex quota and resets by each account's plan capacity", () => {
-    const [pool] = collectLimitPools(
-      collectLimitAccounts(
-        new Map([
-          [
-            EnvironmentId.make("env-a"),
-            {
-              ...laptop,
-              serverConfig: {
-                providers: [],
-                usageLimitSources: [
-                  {
-                    ...source,
-                    accounts: [
-                      ["pro", "ChatGPT Pro 200 Subscription", 100],
-                      ["plus", "ChatGPT Plus Subscription", 0],
-                    ].map(([id, plan, usedPercent]) => ({
-                      id: String(id),
-                      email: `${id}@example.com`,
-                      driver: ProviderDriverKind.make("codex"),
-                      plan: String(plan),
-                      usageLimits: {
-                        checkedAt,
-                        windows: [{ ...weekly, id: "secondary", usedPercent: Number(usedPercent) }],
-                      },
-                    })),
-                  },
-                ],
-              },
-            },
-          ],
-        ]),
-      ),
-      now,
-    );
-    const [pooledWeekly] = pool?.windows ?? [];
-    // Pro 20x holds 20 of the pool's 21 capacity parts.
-    expect(pooledWeekly?.remainingPercent).toBe(5);
-    expect(
-      pooledWeekly?.resets.map(({ member, restoresPercent }) => [
-        member.account.email,
-        restoresPercent,
-      ]),
-    ).toContainEqual(["pro@example.com", 95]);
-  });
-
-  it("pools windows by id across accounts and orders resets by when they land", () => {
+  it("keeps every account's own limits, with a provider's accounts together", () => {
     const input = new Map([
       [
         EnvironmentId.make("env-a"),
@@ -1018,18 +888,15 @@ describe("pools", () => {
                     usageLimits: {
                       checkedAt,
                       windows: [
-                        { ...window, usedPercent: 80, resetsAt: "2026-09-03T13:00:00.000Z" },
                         { ...weekly, usedPercent: 20 },
+                        { ...window, usedPercent: 80 },
                       ],
                     },
                   },
                   {
                     id: "b",
                     driver: claude,
-                    usageLimits: {
-                      checkedAt,
-                      windows: [{ ...window, usedPercent: 40 }],
-                    },
+                    usageLimits: { checkedAt, windows: [{ ...window, usedPercent: 40 }] },
                   },
                   {
                     id: "c",
@@ -1052,115 +919,30 @@ describe("pools", () => {
         },
       ],
     ]);
-    const pools = collectLimitPools(collectLimitAccounts(input), now);
-    expect(pools.map((pool) => [pool.driver, pool.accounts.length])).toEqual([
-      ["claudeAgent", 2],
-      ["codex", 1],
-    ]);
-    const [session, week] = pools[0]!.windows;
-    const untimed = collectLimitPools(
-      collectLimitAccounts(input).map((account) =>
-        account.key === "env-a:hub:b"
-          ? {
-              ...account,
-              limits: {
-                ...account.limits,
-                windows: account.limits.windows.map((w) => ({ ...w, resetsAt: undefined })),
-              },
-            }
-          : account,
-      ),
-      now,
-    );
-    expect(untimed[0]?.windows[0]?.pace).toBe("on");
-    expect(session).toMatchObject({
-      id: "five_hour",
-      remainingPercent: 40,
-      usedPercent: 60,
-      pace: "under",
-      paceRemainingPercent: 30,
-    });
+    const [a, b, c, ...rest] = collectLimitAccounts(input);
+    expect(rest).toEqual([]);
+    // Once it has company, an account without a name of its own is known by its e-mail.
     expect(
-      session?.resets.map((reset) => [reset.member.account.key, reset.restoresPercent]),
+      limitsByAccount(
+        [
+          { ...b!, displayName: "Claude", email: "b@example.com" },
+          { ...c!, displayName: "Codex", email: "c@example.com" },
+          { ...a!, displayName: "Work", email: "a@example.com" },
+        ],
+        now,
+      ).map(({ account, windows }) => [
+        account.displayName ?? account.email,
+        windows.map((row) => remainingPercent(row)),
+      ]),
     ).toEqual([
-      ["env-a:hub:a", 40],
-      ["env-a:hub:b", 20],
+      ["b@example.com", [60]],
+      ["Work", [20, 80]],
+      ["Codex", [50]],
     ]);
-    expect(week).toMatchObject({ id: "seven_day", remainingPercent: 80, members: [{}] });
-    // Codex reports `primary` for both its five-hour and (on Go) monthly window.
-    const mixed = collectLimitPools(
-      [
-        ...collectLimitAccounts(input),
-        {
-          key: "go",
-          driver: claude,
-          displayName: "Go",
-          email: undefined,
-          plan: undefined,
-          accentColor: undefined,
-          environments: [],
-          sourceLabel: null,
-          redeem: null,
-          limits: {
-            checkedAt,
-            windows: [
-              {
-                id: "five_hour",
-                kind: "monthly",
-                label: "Monthly",
-                usedPercent: 82,
-                windowDurationMins: 30 * 24 * 60,
-                resetsAt: "2026-09-14T12:00:00.000Z",
-              },
-            ],
-          },
-        },
-      ],
-      now,
-    );
-    expect(mixed[0]?.windows.map((window) => [window.kind, window.members.length])).toEqual([
-      ["session", 2],
-      ["weekly", 1],
-      ["monthly", 1],
-    ]);
-    expect(session?.members.map((member) => member.account.key)).toEqual([
-      "env-a:hub:a",
-      "env-a:hub:b",
-    ]);
-    expect(pools[0]?.accounts.map((account) => account.key)).toEqual([
-      "env-a:hub:a",
-      "env-a:hub:b",
-    ]);
-
-    // Changing reset order must preserve the rounded percentages for the same readings.
-    for (const { readings, used, left } of [
-      { readings: [94, 94.3, 97.9, 99.8], used: 97, left: 4 },
-      { readings: [70, 87, 85.50000000000001, 1e-30, 1e-30], used: 49, left: 51 },
-    ]) {
-      const resetTimes = readings.map((_, index) => `2026-09-03T1${3 + index}:00:00.000Z`);
-      for (const order of [resetTimes, [...resetTimes].reverse()]) {
-        const [pooled] = collectLimitPools(
-          readings.map((usedPercent, index) => ({
-            key: `pooled-${index}`,
-            driver: claude,
-            displayName: `Pooled ${index}`,
-            email: undefined,
-            plan: undefined,
-            accentColor: undefined,
-            environments: [],
-            sourceLabel: null,
-            redeem: null,
-            limits: { checkedAt, windows: [{ ...window, usedPercent, resetsAt: order[index] }] },
-          })),
-          now,
-        );
-        expect(pooled?.windows[0]).toMatchObject({ usedPercent: used, remainingPercent: left });
-      }
-    }
   });
 });
 
-describe("pooled account columns", () => {
+describe("account limits", () => {
   const weekly = {
     ...window,
     id: "seven_day",
@@ -1207,34 +989,31 @@ describe("pooled account columns", () => {
         ]),
         driver: ProviderDriverKind.make(driver),
       };
-      const [session] = collectLimitPools([a], now)[0]!.windows;
-      expect.soft(session?.remainingPercent).toBe(0);
-      expect(session?.resets[0]).toMatchObject({
-        at: Date.parse(at(usableAt)),
-        restoresPercent,
+      const [session] = limitsByAccount([a], now)[0]!.windows;
+      expect(session).toMatchObject({
+        usedPercent: 100,
+        resetsAt: at(usableAt),
+        refillPercent: restoresPercent,
       });
     },
   );
 
-  it("excludes weekly-blocked sessions from the pool without changing snapshots or model allowances", () => {
+  it("shows a weekly-blocked session as spent without changing snapshots or model allowances", () => {
     const blocked = account("blocked", [
       window,
       { ...weekly, usedPercent: 100 },
       { ...weekly, id: "seven_day_fable", usedPercent: 20 },
     ]);
-    const accounts = [
-      blocked,
-      account("available", [
-        { ...window, usedPercent: 20 },
-        { ...weekly, usedPercent: 99 },
-        { ...weekly, id: "seven_day_fable", usedPercent: 40 },
-      ]),
-      { ...blocked, key: "cursor", driver: ProviderDriverKind.make("cursor") },
-    ];
+    const accounts = [blocked, { ...blocked, driver: ProviderDriverKind.make("cursor") }];
     const snapshot = structuredClone(accounts);
-    const [claude, cursor] = collectLimitPools(accounts, now);
-    expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 1, 70]);
-    expect.soft(cursor?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
+    expect(
+      limitsByAccount(accounts, now).map(({ windows }) =>
+        windows.map((row) => remainingPercent(row)),
+      ),
+    ).toEqual([
+      [0, 0, 80],
+      [60, 0, 80],
+    ]);
     expect(accounts).toEqual(snapshot);
   });
 
@@ -1274,7 +1053,7 @@ describe("pooled account columns", () => {
         windowDurationMins: 10_080,
       },
     ];
-    const [pool] = collectLimitPools(
+    const [agy] = limitsByAccount(
       [
         {
           key: "antigravity:a@example.com",
@@ -1291,7 +1070,7 @@ describe("pooled account columns", () => {
       ],
       now,
     );
-    expect(pool?.windows.map((row) => row.id)).toEqual([
+    expect(agy?.windows.map((row) => row.id)).toEqual([
       `${firstId}-5h`,
       `${firstId}-weekly`,
       `${secondId}-5h`,

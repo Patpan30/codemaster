@@ -32,7 +32,7 @@ describe("resetLabels", () => {
   });
 });
 
-it("labels the next refill with its share of the pool", () => {
+it("labels the next refill with what it gives back", () => {
   expect(refillLabel(windowResetting("2026-11-27T15:05:00.000Z"), now, 25, mSource)).toBe(
     "+25% in 3h 5m",
   );

@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -87,41 +87,32 @@ function hub(
   };
 }
 
-function shown(
-  own: ServerProviderUsageLimits,
-  sources: readonly UsageLimitSourceSnapshot[],
-  model: string | null,
-) {
-  const resolved = resolveThreadDetailsLimits(
-    instanceId,
-    model,
-    [claudeInstance(own)],
-    sources,
-    now,
-  );
-  if (resolved?.kind !== "pool") return resolved;
-  return {
-    kind: resolved.kind,
-    rows: resolved.windows.map((window) => ({
-      label: window.label,
-      left: window.remainingPercent,
-      accounts: window.members.length,
-      from: poolSources(window),
-    })),
-  };
-}
-
 describe("resolveThreadDetailsLimits", () => {
-  it("pools only the accounts the hub routes the model to, even of another driver", () => {
+  it("keeps each account the hub routes the model to apart, even of another driver", () => {
     const sources = [
       hub("Hub", [
         { id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) },
         { id: "c.json", driver: codex, models: ["gpt-5.6-sol"], limits: limitsAt(30) },
+        { id: "d.json", driver: codex, models: ["gpt-5.6-sol"], limits: limitsAt(80) },
       ]),
     ];
-    expect(shown(unsupported, sources, "gpt-5.6-sol[1m]")).toEqual({
-      kind: "pool",
-      rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
-    });
+    const resolved = resolveThreadDetailsLimits(
+      instanceId,
+      "gpt-5.6-sol[1m]",
+      [claudeInstance(unsupported)],
+      sources,
+      now,
+    );
+    const accounts = resolved?.kind === "hub" ? resolved.accounts : [];
+    expect(
+      accounts.map(({ account, windows }) => [
+        account.displayName,
+        account.sourceLabel,
+        windows.map((window) => [window.label, window.usedPercent]),
+      ]),
+    ).toEqual([
+      ["c", "Hub", [["Session", 30]]],
+      ["d", "Hub", [["Session", 80]]],
+    ]);
   });
 });

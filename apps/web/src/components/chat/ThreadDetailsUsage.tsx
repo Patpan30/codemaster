@@ -8,9 +8,9 @@ import {
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
+  displayLimitWindows,
+  limitAccountOrigin,
   type LimitPace,
-  type LimitPoolMember,
-  type LimitPoolWindow,
   paceOf,
   paceRemainingPercent,
   remainingPercent,
@@ -20,7 +20,7 @@ import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { groupBy } from "effect/Array";
 import * as Schema from "effect/Schema";
-import { msg, part, plural, useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -47,12 +47,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import {
-  nextPoolReset,
-  poolSources,
-  resolveThreadDetailsLimits,
-  resolveThreadHttpQuotas,
-} from "./ThreadDetailsUsage.logic";
+import { resolveThreadDetailsLimits, resolveThreadHttpQuotas } from "./ThreadDetailsUsage.logic";
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
 const isLegacyCollapsed = Schema.is(LegacyCollapsedLimitGroups);
@@ -112,19 +107,29 @@ export function ThreadDetailsUsage({
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const notice = limits && limitsNotice(limits, m);
-  const windows =
-    resolved?.kind === "pool" ? resolved.windows : notice ? [] : (limits?.windows ?? []);
+  const reported =
+    resolved?.kind === "hub"
+      ? resolved.accounts.map((entry) => ({
+          account: entry.account,
+          windows: displayLimitWindows(entry),
+        }))
+      : [{ account: undefined, windows: notice ? [] : (limits?.windows ?? []) }];
   const rows = [
-    ...windows.map((window) => ({
-      key: `${window.kind}:${window.id}`,
-      window,
-      accountLabel: undefined,
-      driver: "members" in window ? window.members[0]?.account.driver : provider?.driver,
-    })),
-    ...quotas.map((quota) => ({ ...quota, driver: provider?.driver })),
+    ...reported.flatMap(({ account, windows }) =>
+      windows.map((window) => ({
+        key: `${window.kind}:${window.id}`,
+        window,
+        account,
+        accountLabel: undefined,
+        driver: account?.driver ?? provider?.driver,
+      })),
+    ),
+    ...quotas.map((quota) => ({ ...quota, account: undefined, driver: provider?.driver })),
   ];
   const groups = Object.entries(
-    groupBy(rows, ({ driver, accountLabel }) => JSON.stringify([driver, accountLabel])),
+    groupBy(rows, ({ driver, account, accountLabel }) =>
+      JSON.stringify([driver, account?.key ?? accountLabel]),
+    ),
   ).map(([key, group]) => {
     const limits = group.map(({ key, window }) => ({
       key,
@@ -188,12 +193,15 @@ export function ThreadDetailsUsage({
           />
         ) : null}
         {groups.map(({ key, group, limits, weeklyLimits }) => {
-          const { driver, accountLabel, window: first } = group[0];
-          const pool = "members" in first ? first : null;
+          const { driver, account, accountLabel } = group[0];
           const label =
-            (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
+            (!account && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
-          const count = pool?.columns.length ?? 1;
+          const name = account?.displayName ?? account?.email;
+          const chip = name?.includes("@") ? name : null;
+          const identity = chip
+            ? gt`Account ${{ initials: accountInitials(chip) }}`
+            : (name ?? accountLabel);
           const [weekly] = weeklyLimits;
           const summary = weekly ? [weekly] : limits.length > 3 ? limits.slice(0, 2) : limits;
           const overflow = (weekly ? weeklyLimits : limits).length - summary.length;
@@ -216,26 +224,18 @@ export function ThreadDetailsUsage({
                 ) : null}
                 <span className="flex min-w-0 items-baseline gap-1.5">
                   <span className="truncate">{label}</span>
+                  {chip ? (
+                    <span className="flex self-center">
+                      <AccountChip email={chip} />
+                    </span>
+                  ) : identity ? (
+                    <span className="truncate text-xs font-normal text-muted-foreground">
+                      {identity}
+                    </span>
+                  ) : null}
                   {weekly ? (
                     <span className="truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:hidden">
                       {weekly.reading.window.label}
-                    </span>
-                  ) : null}
-                  {accountLabel ? (
-                    <span className="truncate text-xs font-normal text-muted-foreground">
-                      {accountLabel}
-                    </span>
-                  ) : count > 1 ? (
-                    <span className="hidden truncate text-xs font-normal text-muted-foreground group-aria-expanded/limits:inline">
-                      {m(
-                        msg`${plural(
-                          { count },
-                          {
-                            one: part`${{ count }} account`,
-                            other: part`${{ count }} accounts`,
-                          },
-                        )}`,
-                      )}
                     </span>
                   ) : null}
                 </span>
@@ -272,21 +272,17 @@ export function ThreadDetailsUsage({
               </CollapsibleTrigger>
               <CollapsiblePanel>
                 <div className="mx-px flex flex-wrap gap-x-3 gap-y-1 px-2.5 pt-0.5">
-                  {limits.flatMap(({ key, reading }) => {
-                    const { weeklyMembers } = reading;
-                    const props = { anchor: limitsRef, now, showUsed, accountLabel };
-                    if (!weeklyMembers) {
-                      return <LimitRow key={key} {...props} reading={reading} />;
-                    }
-                    return weeklyMembers.map((member) => (
-                      <LimitRow
-                        key={JSON.stringify([key, member.account.key])}
-                        {...props}
-                        member={member}
-                        reading={limitReading(member.window, now, showUsed)}
-                      />
-                    ));
-                  })}
+                  {limits.map(({ key, reading }) => (
+                    <LimitRow
+                      key={key}
+                      anchor={limitsRef}
+                      reading={reading}
+                      now={now}
+                      identity={identity}
+                      source={account ? limitAccountOrigin(account, 1) : null}
+                      showUsed={showUsed}
+                    />
+                  ))}
                 </div>
               </CollapsiblePanel>
             </Collapsible>
@@ -419,32 +415,14 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   );
 }
 
-function limitReading(
-  window: ServerProviderUsageWindow | LimitPoolWindow,
-  now: number,
-  showUsed: boolean,
-) {
-  const pool = "members" in window ? window : null;
-  const weeklyMembers =
-    pool?.kind === "weekly" && pool.columns.length > 1
-      ? pool.columns.filter((column) => column.window !== null)
-      : null;
-  let left = pool ? pool.remainingPercent : remainingPercent(window);
-  if (weeklyMembers) {
-    // The Usage page weights some plans by capacity. Here each reporting account counts once.
-    const used = weeklyMembers.reduce((sum, member) => sum + member.window.usedPercent, 0);
-    left = Math.round(100 - used / weeklyMembers.length);
-  }
-  const displayed = usageLimitDisplayPercent(left, showUsed);
-  const pace = pool ? pool.pace : paceOf(window, now);
-  const timeLeft = pool ? pool.paceRemainingPercent : paceRemainingPercent(window, now);
-  const next = pool && nextPoolReset(pool, now);
-  // A pooled limit can be ahead on average but refill before it runs out.
-  const untilReset = pool ? next && paceRemainingPercent(next.member.window, now) : timeLeft;
+function limitReading(window: ServerProviderUsageWindow, now: number, showUsed: boolean) {
+  const left = remainingPercent(window);
+  const pace = paceOf(window, now);
+  const timeLeft = paceRemainingPercent(window, now);
   const ahead =
-    pace === "ahead" && left > 0 && untilReset !== null && left < untilReset && untilReset < 100;
-  const tone = limitTone(left, ahead);
-  return { window, pool, weeklyMembers, left, displayed, pace, timeLeft, next, ahead, tone };
+    pace === "ahead" && left > 0 && timeLeft !== null && left < timeLeft && timeLeft < 100;
+  const displayed = usageLimitDisplayPercent(left, showUsed);
+  return { window, left, displayed, pace, timeLeft, ahead, tone: limitTone(left, ahead) };
 }
 
 function limitValueColor(tone: UsageTone) {
@@ -458,32 +436,24 @@ function limitValueColor(tone: UsageTone) {
 function LimitRow({
   anchor,
   reading,
-  member,
   now,
-  accountLabel,
+  identity,
+  source,
   showUsed,
 }: {
   readonly anchor: RefObject<HTMLDivElement | null>;
   readonly reading: ReturnType<typeof limitReading>;
-  readonly member?: LimitPoolMember;
   readonly now: number;
-  readonly accountLabel: string | undefined;
+  readonly identity: string | undefined;
+  readonly source: string | null;
   readonly showUsed: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { window, pool, left, displayed, pace, timeLeft, next, ahead, tone } = reading;
-  const accounts = pool?.members.length ?? 1;
-  const from = member ? poolSources({ members: [member] }) : pool && poolSources(pool);
-  const name = member?.account.displayName ?? member?.account.email;
-  const chip = name?.includes("@") ? name : null;
-  const identity = chip ? gt`Account ${{ initials: accountInitials(chip) }}` : name;
-  const sourceLabels = from
-    ? [...from.hubs, ...(from.signedIn ? [gt`Signed-in accounts`] : [])]
-    : [];
+  const { window, left, displayed, pace, timeLeft, ahead, tone } = reading;
   const tick = timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed);
-  const resetsAt = "members" in window ? next?.member.window.resetsAt : window.resetsAt;
+  const { resetsAt } = window;
   const resetAt = resetsAt ? Date.parse(resetsAt) : Number.NaN;
   const reset =
     resetsAt && resetAt > now
@@ -496,24 +466,15 @@ function LimitRow({
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
-    reset
-      ? accounts > 1 && next
-        ? gt`+${{ percent: next.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-        : gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-      : null,
-    sourceLabels.length > 0 ? gt`From ${{ sources: sourceLabels.join(", ") }}` : null,
+    reset ? gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}` : null,
+    source ? gt`From ${{ sources: source }}` : null,
   ].filter((detail) => detail !== null);
-  const account = identity || accountLabel;
-  const details = account ? [account, ...timing] : timing;
+  const details = identity ? [identity, ...timing] : timing;
   const title = showUsed
-    ? accounts > 1
-      ? gt`${{ label: window.label }}: ${{ used: displayed }}% used across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ used: displayed }}% used`
-    : accounts > 1
-      ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-      : gt`${{ label: window.label }}: ${{ left }}% left`;
+    ? gt`${{ label: window.label }}: ${{ used: displayed }}% used`
+    : gt`${{ label: window.label }}: ${{ left }}% left`;
   const ariaValue = showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`;
-  const wide = member !== undefined || window.label.length > 9 || window.label.includes("·");
+  const wide = window.label.length > 9 || window.label.includes("·");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -523,9 +484,9 @@ function LimitRow({
             onClick={openUsageLimits}
             // A description is only read on focus, so NVDA browse mode would skip these details.
             aria-label={[
-              accounts > 1 ? title : gt`${{ label: window.label }}: ${{ value: ariaValue }}`,
+              gt`${{ label: window.label }}: ${{ value: ariaValue }}`,
               ...timing,
-              ...(account ? [account] : []),
+              ...(identity ? [identity] : []),
             ].join(". ")}
             className={cn(
               "relative isolate flex min-h-8 min-w-[min(7rem,100%)] grow items-center justify-between gap-1 rounded-md px-2 py-1 text-foreground/80 outline-none hover:text-foreground hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]",
@@ -556,14 +517,7 @@ function LimitRow({
             />
           ) : null}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
-          {window.label}
-          {chip ? (
-            <AccountChip email={chip} />
-          ) : name ? (
-            <span className="truncate text-muted-foreground">{name}</span>
-          ) : null}
-        </span>
+        <span className="min-w-0 wrap-anywhere">{window.label}</span>
         <span
           className={cn(
             "inline-flex shrink-0 items-center gap-0.5 font-medium tabular-nums",

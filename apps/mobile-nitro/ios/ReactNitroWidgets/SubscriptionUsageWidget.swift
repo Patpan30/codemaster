@@ -134,9 +134,8 @@ private struct SubscriptionUsageWidgetView: View {
     let props = entry.payload
     let nowMs = max(entry.date.timeIntervalSince1970 * 1000, Date().timeIntervalSince1970 * 1000)
     let accessory = family == .accessoryRectangular
-    let compact = family == .systemSmall || accessory
+    let stacked = family == .systemSmall || accessory
     let dense = family == .systemSmall || family == .systemMedium
-    let limit = family == .systemExtraLarge ? 6 : family == .systemLarge ? 4 : 2
     let monochrome = renderingMode != .fullColor || isLuminanceReduced
 
     let mode = props?.theme?.mode
@@ -184,6 +183,15 @@ private struct SubscriptionUsageWidgetView: View {
       ),
     ]
 
+    // Each entry is one account; past one row they share a grid of smaller cells.
+    let perRow = stacked ? 1 : family == .systemExtraLarge ? 4 : 2
+    let entries = Array(providers.prefix(stacked ? 3 : family == .systemMedium ? 4 : 8))
+    let hiddenEntries = providers.count - entries.count
+    let rowCount = (entries.count + perRow - 1) / perRow
+    let grid = !stacked && rowCount > 1
+    let compact = stacked || (grid && (dense || rowCount > 2))
+    let limit = grid ? 2 : family == .systemExtraLarge ? 6 : family == .systemLarge ? 4 : 2
+
     let deepLinkURL = props?.url.flatMap(URL.init(string:))
       ?? URL(string: "\(WidgetAppGroup.urlScheme)://settings/usage?tab=limits")
 
@@ -192,61 +200,53 @@ private struct SubscriptionUsageWidgetView: View {
         Text(noLimitsText)
           .font(.caption)
           .foregroundStyle(secondaryColor)
-      } else if compact {
-        VStack(alignment: .leading, spacing: accessory || dense ? 4 : 8) {
-          ForEach(providers) { provider in
-            providerColumn(
-              provider: provider,
-              nowMs: nowMs,
-              accessory: accessory,
-              compact: compact,
-              dense: dense,
-              limit: limit,
-              monochrome: monochrome,
-              primaryColor: primaryColor,
-              secondaryColor: secondaryColor,
-              dangerColor: dangerColor,
-              refreshText: refreshText,
-              noSessionText: noSessionText,
-              noWeeklyText: noWeeklyText,
-              subscriptionRemainingText: subscriptionRemainingText,
-              percentLeftTemplate: percentLeftTemplate,
-              notApplicableText: notApplicableText,
-              openAppText: openAppText,
-              moreInApp: moreInApp
-            )
-          }
-        }
       } else {
-        HStack(alignment: .top, spacing: 16) {
-          ForEach(providers) { provider in
-            providerColumn(
-              provider: provider,
-              nowMs: nowMs,
-              accessory: accessory,
-              compact: compact,
-              dense: dense,
-              limit: limit,
-              monochrome: monochrome,
-              primaryColor: primaryColor,
-              secondaryColor: secondaryColor,
-              dangerColor: dangerColor,
-              refreshText: refreshText,
-              noSessionText: noSessionText,
-              noWeeklyText: noWeeklyText,
-              subscriptionRemainingText: subscriptionRemainingText,
-              percentLeftTemplate: percentLeftTemplate,
-              notApplicableText: notApplicableText,
-              openAppText: openAppText,
-              moreInApp: moreInApp
-            )
+        VStack(alignment: .leading, spacing: accessory && rowCount > 2 ? 2 : accessory || dense ? 4 : 8) {
+          ForEach(0..<rowCount, id: \.self) { row in
+            let cells = entries.dropFirst(row * perRow).prefix(perRow)
+            HStack(alignment: .top, spacing: 16) {
+              ForEach(cells) { provider in
+                providerCell(
+                  provider: provider,
+                  nowMs: nowMs,
+                  accessory: accessory,
+                  compact: compact,
+                  dense: dense,
+                  tightestOnly: accessory || (stacked && entries.count > 2),
+                  limit: limit,
+                  countsHidden: !grid,
+                  monochrome: monochrome,
+                  primaryColor: primaryColor,
+                  secondaryColor: secondaryColor,
+                  dangerColor: dangerColor,
+                  refreshText: refreshText,
+                  noSessionText: noSessionText,
+                  noWeeklyText: noWeeklyText,
+                  subscriptionRemainingText: subscriptionRemainingText,
+                  percentLeftTemplate: percentLeftTemplate,
+                  notApplicableText: notApplicableText,
+                  openAppText: openAppText,
+                  moreInApp: moreInApp
+                )
+              }
+              // Empty cells keep a short last row on the columns above it.
+              ForEach(0..<(grid ? perRow - cells.count : 0), id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+              }
+            }
           }
         }
       }
 
       if !accessory {
         Spacer(minLength: 0)
-        Text(footerText(checkedAt: props?.checkedAt ?? 0, asOfTemplate: asOfTemplate, tapToConnect: tapToConnectText))
+        let checkedText = footerText(
+          checkedAt: props?.checkedAt ?? 0,
+          asOfTemplate: asOfTemplate,
+          tapToConnect: tapToConnectText
+        )
+        let hiddenText = moreInApp[String(hiddenEntries)] ?? "\(hiddenEntries) more in T3"
+        Text(hiddenEntries > 0 ? "\(hiddenText) · \(checkedText)" : checkedText)
           .font(.caption2)
           .foregroundStyle(secondaryColor)
           .lineLimit(1)
@@ -274,13 +274,15 @@ private struct SubscriptionUsageWidgetView: View {
   }
 
   @ViewBuilder
-  private func providerColumn(
+  private func providerCell(
     provider: SubscriptionUsageProvider,
     nowMs: Double,
     accessory: Bool,
     compact: Bool,
     dense: Bool,
+    tightestOnly: Bool,
     limit: Int,
+    countsHidden: Bool,
     monochrome: Bool,
     primaryColor: Color,
     secondaryColor: Color,
@@ -308,7 +310,7 @@ private struct SubscriptionUsageWidgetView: View {
     ].compactMap { $0 }
 
     let shown: [SubscriptionUsageWindow] = {
-      if accessory {
+      if tightestOnly {
         return tightest.map { [$0] } ?? []
       }
       if family == .systemSmall && !compactWindows.isEmpty {
@@ -331,12 +333,19 @@ private struct SubscriptionUsageWidgetView: View {
 
     let total = period == .auto ? (provider.totalWindows ?? filtered.count) : filtered.count
     let hiddenCount = total - limit
-    let barTint: Color = provider.name == "Claude" ? Color(hex: "#d97757") : Color(hex: "#8e8e93")
+    let barTint = Color(hex: provider.color ?? (provider.name == "Claude" ? "#d97757" : "#8e8e93"))
+
+    let note = detail == subscriptionRemainingText ? nil : detail
+    let subtitles: [String] = {
+      if compact { return shown.isEmpty ? [note ?? " "] : [] }
+      guard let account = provider.account else { return [note ?? " "] }
+      return [account, note].compactMap { $0 }
+    }()
 
     if accessory {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 4) {
-          Text(tightest != nil ? "\(provider.name) · \(tightest!.label)" : provider.name)
+          Text((provider.account ?? tightest?.label).map { "\(provider.name) · \($0)" } ?? provider.name)
             .font(.caption.weight(.semibold))
             .lineLimit(1)
             .foregroundStyle(primaryColor)
@@ -359,13 +368,13 @@ private struct SubscriptionUsageWidgetView: View {
       }
     } else {
       VStack(alignment: .leading, spacing: dense ? 1 : compact ? 2 : 4) {
-        Text(provider.name)
+        Text(compact ? provider.title : provider.name)
           .font(compact ? .caption.bold() : .headline.bold())
           .lineLimit(1)
           .foregroundStyle(primaryColor)
 
-        if !compact || shown.isEmpty {
-          Text(detail == subscriptionRemainingText ? " " : detail)
+        ForEach(subtitles, id: \.self) { subtitle in
+          Text(subtitle)
             .font(.caption2)
             .foregroundStyle(secondaryColor)
             .lineLimit(1)
@@ -409,7 +418,7 @@ private struct SubscriptionUsageWidgetView: View {
           }
         }
 
-        if !compact && !stale && hiddenCount > 0 {
+        if !compact && countsHidden && !stale && hiddenCount > 0 {
           Text(moreInApp[String(hiddenCount)] ?? "\(hiddenCount) more in T3")
             .font(.caption2)
             .foregroundStyle(secondaryColor)

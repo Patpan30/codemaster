@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import {
   collectLimitAccounts,
-  collectLimitPools,
+  limitsByAccount,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
@@ -182,14 +182,14 @@ export function UsageAccountScreen() {
     presentations,
     environmentIds === null ? null : new Set(environmentIds.map((id) => EnvironmentId.make(id))),
   );
-  const accounts = collectLimitAccounts(selected);
-  const account = accounts.find((candidate) => candidate.key === accountKey);
-  const pool = collectLimitPools(accounts, now)
-    .find((candidate) => candidate.driver === account?.driver)
-    ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
-  const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
+  const limits = limitsByAccount(collectLimitAccounts(selected), now).find(
+    (candidate) => candidate.account.key === accountKey,
+  );
+  const account = limits?.account;
+  const window = limits?.windows.find(
+    (candidate) => candidate.id === windowId && candidate.kind === windowKind,
+  );
   const evenPace = window ? paceRemainingPercent(window, now) : null;
-  const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
 
   return (
     <ScrollPage
@@ -257,11 +257,6 @@ export function UsageAccountScreen() {
                   : m(msg`Even pace: ${{ evenPace }}% left by now`)}
               </Text>
             )}
-            {reset && reset.restoresPercent > 0 ? (
-              <Text fontSize={14} color={theme.secondary}>
-                {m(msg`Restores ${{ percent: reset.restoresPercent }}% of the pool`)}
-              </Text>
-            ) : null}
           </Card>
           <Card gap={8}>
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>

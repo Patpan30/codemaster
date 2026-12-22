@@ -21,10 +21,7 @@ import {
 } from "@expo/ui/jetpack-compose/modifiers";
 import { createWidget, type WidgetEnvironment } from "expo-widgets";
 
-import type {
-  SubscriptionUsageSnapshot as SubscriptionUsageProps,
-  WidgetLimitAccount,
-} from "./subscriptionUsageSnapshot";
+import type { SubscriptionUsageSnapshot as SubscriptionUsageProps } from "./subscriptionUsageSnapshot";
 
 export function SubscriptionUsage(props: SubscriptionUsageProps, environment: WidgetEnvironment) {
   "widget";
@@ -78,43 +75,43 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
   const contentHeight = Math.max(0, widgetHeight - pad * 2 - footer);
   const kindOrder: Record<string, number> = { session: 0, weekly: 1 };
 
-  type Line =
+  type UsageWindow = SubscriptionUsageProps["providers"][number]["windows"][number];
+  type Line = {
+    title: string;
+    /** Its place among the account's limits, tightest first. */
+    rank: number;
+  } & (
     | {
         type: "window";
         provider: string;
+        account: string | undefined;
         color: string;
-        window: SubscriptionUsageProps["providers"][number]["windows"][number];
+        window: UsageWindow;
       }
-    | { type: "note"; provider: string; text: string };
+    | { type: "note"; text: string }
+  );
+  // The snapshot keeps a few windows per account; the rest still count toward "N more".
+  let dropped = 0;
   const lines: Line[] = providers.flatMap((provider): Line[] => {
+    const title = provider.account ? `${provider.name} · ${provider.account}` : provider.name;
     const stale =
       provider.windows.length > 0 && provider.expiresAt > 0 && now >= provider.expiresAt;
     if (stale || provider.windows.length === 0)
-      return [
-        {
-          type: "note",
-          provider: provider.name,
-          text: stale ? text.refresh : provider.detail,
-        },
-      ];
-    return [...provider.windows]
-      .sort((a, b) => (kindOrder[a.kind ?? ""] ?? 2) - (kindOrder[b.kind ?? ""] ?? 2))
-      .map((window) => ({
+      return [{ type: "note", title, rank: 0, text: stale ? text.refresh : provider.detail }];
+    dropped += Math.max(0, (provider.totalWindows ?? 0) - provider.windows.length);
+    // Windows arrive tightest first but read session before weekly.
+    return [...provider.windows.entries()]
+      .sort(([, a], [, b]) => (kindOrder[a.kind ?? ""] ?? 2) - (kindOrder[b.kind ?? ""] ?? 2))
+      .map(([rank, window]) => ({
         type: "window",
+        title,
+        rank,
         provider: provider.name,
-        color: provider.colors?.[appearance] ?? colors.onSurface,
+        account: provider.account,
+        color: provider.color ?? provider.colors?.[appearance] ?? colors.onSurface,
         window,
       }));
   });
-
-  // The snapshot keeps a few windows per provider; the rest still count toward "N more".
-  const dropped = providers.reduce(
-    (sum, provider) =>
-      lines.some((line) => line.type === "window" && line.provider === provider.name)
-        ? sum + Math.max(0, (provider.totalWindows ?? 0) - provider.windows.length)
-        : sum,
-    0,
-  );
   const slots = lines.length + (dropped > 0 ? 1 : 0);
   // Narrow widgets stack the label above a full-width bar so bars and reset badges fit without clipping.
   const narrow = contentWidth < 250;
@@ -131,7 +128,9 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
   const minRow = layout === "stacked" ? stackedRow : layout === "wide" ? wideRow : compactRow;
   // Glance columns hold at most ten children, the overflow note included.
   const capacity = Math.max(1, Math.min(9, Math.floor(contentHeight / minRow)));
-  const shown = slots > capacity ? lines.slice(0, capacity - 1) : lines;
+  // Out of room, every account keeps its tightest limit before anyone shows a second.
+  const kept = new Set([...lines].sort((a, b) => a.rank - b.rank).slice(0, capacity - 1));
+  const shown = slots > capacity ? lines.filter((line) => kept.has(line)) : lines;
   const hidden = lines.length - shown.length + dropped;
   const visibleSlots = Math.max(1, shown.length + (hidden > 0 ? 1 : 0));
   // Share spare height across rows and center short lists so tall widgets do not leave a bottom void.
@@ -161,57 +160,49 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     contentWidth - 48 - estimateSuffixWidth(`${text.left} ↗`) - stackedHeaderGap >= 64;
 
   const low = (remaining: number) => remaining <= 10;
-  const timeLeft = (account: WidgetLimitAccount) =>
-    account.resetsAt && account.durationMs
-      ? Math.max(0, Math.min(1, (account.resetsAt - now) / account.durationMs))
+  const timeLeft = (window: UsageWindow) =>
+    window.resetsAt && window.durationMs
+      ? Math.max(0, Math.min(1, (window.resetsAt - now) / window.durationMs))
       : null;
-  const paceArrow = (accounts: WidgetLimitAccount[]) => {
-    const timed = accounts.flatMap((account) => {
-      const left = timeLeft(account);
-      return left === null || account.remaining === undefined
-        ? []
-        : [{ used: 100 - account.remaining, elapsed: 1 - left }];
-    });
-    if (timed.length === 0) return "";
-    const gap = timed.reduce((sum, t) => sum + t.used - t.elapsed * 100, 0) / timed.length;
+  const paceArrow = (window: UsageWindow) => {
+    const left = timeLeft(window);
+    if (left === null) return "";
+    const gap = 100 - window.remaining - (1 - left) * 100;
     return gap > 5 ? " ↗" : gap < -5 ? " ↘" : " →";
   };
 
-  const segment = (
-    account: WidgetLimitAccount,
-    color: string,
-    segmentWidth: number,
+  const bar = (
+    { window, color, account }: Extract<Line, { type: "window" }>,
+    barWidth: number,
     barHeight: number,
-    labels: { name: boolean; percent: boolean; reset: boolean },
     fillWidth: boolean,
   ) => {
-    const safeWidth = Math.max(0, segmentWidth);
-    const frameModifiers = fillWidth
-      ? [fillMaxWidth(), height(barHeight)]
-      : [size(safeWidth, barHeight)];
-    if (account.remaining === undefined)
-      return <Spacer key={account.name} modifiers={frameModifiers} />;
-    const fill = Math.max(0, Math.min(safeWidth, (safeWidth * account.remaining) / 100));
+    const safeWidth = Math.max(0, barWidth);
+    const fill = Math.max(0, Math.min(safeWidth, (safeWidth * window.remaining) / 100));
     const refill = Math.max(
       0,
-      Math.min(
-        safeWidth,
-        (safeWidth * Math.min(100 - account.remaining, account.refill ?? 0)) / 100,
-      ),
+      Math.min(safeWidth, (safeWidth * Math.min(100 - window.remaining, window.refill ?? 0)) / 100),
     );
-    const left = timeLeft(account);
+    const left = timeLeft(window);
     const tick =
       left === null || safeWidth < 5
         ? null
         : Math.max(0, Math.min(safeWidth - 5, safeWidth * left - 2.5));
-    const resetPillWidth = account.reset ? account.reset.length * 5.6 + 20 : 0;
-    const showReset = Boolean(labels.reset && account.reset && safeWidth >= resetPillWidth + 24);
+    const labeled = barHeight >= 16;
+    const resetPillWidth = window.resetClock ? window.resetClock.length * 5.6 + 20 : 0;
+    // The account's name comes before the reset time when a narrow bar cannot hold both.
+    const showReset = Boolean(
+      labeled && window.resetClock && safeWidth >= resetPillWidth + (account ? 64 : 24),
+    );
     const showTick = tick !== null && (!showReset || tick + 5 < safeWidth - resetPillWidth - 4);
-    const fullFill = fillWidth && account.remaining >= 100;
+    const fullFill = fillWidth && window.remaining >= 100;
     return (
       <Box
-        key={account.name}
-        modifiers={[...frameModifiers, background(colors.track), cornerRadius(6)]}
+        modifiers={[
+          ...(fillWidth ? [fillMaxWidth(), height(barHeight)] : [size(safeWidth, barHeight)]),
+          background(colors.track),
+          cornerRadius(6),
+        ]}
       >
         {fullFill || fill > 0 ? (
           <Box
@@ -250,19 +241,15 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
             </Box>
           </Row>
         ) : null}
-        {labels.percent ? (
+        {labeled && account ? (
           <Row verticalAlignment="center" modifiers={[fillMaxSize(), padding(6, 0, 6, 0)]}>
-            {labels.name ? (
-              <Text color={colors.onSurface} maxLines={1} style={{ fontSize: 10 }}>
-                {`${account.name} `}
-              </Text>
-            ) : null}
             <Text
-              color={low(account.remaining) ? colors.error : colors.onSurface}
+              color={colors.onSurface}
               maxLines={1}
-              style={{ fontSize: 10, fontWeight: "bold" }}
+              style={{ fontSize: 10 }}
+              modifiers={[width(Math.max(0, safeWidth - 12 - (showReset ? resetPillWidth : 0)))]}
             >
-              {`${account.remaining}%`}
+              {account}
             </Text>
           </Row>
         ) : null}
@@ -270,65 +257,12 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
           <Box contentAlignment="centerEnd" modifiers={[fillMaxSize(), padding(0, 0, 3, 0)]}>
             <Box modifiers={[background(colors.surface), cornerRadius(4), padding(4, 1, 4, 1)]}>
               <Text color={colors.onSurface} maxLines={1} style={{ fontSize: 9 }}>
-                {`↻ ${account.reset}`}
+                {`↻ ${window.resetClock}`}
               </Text>
             </Box>
           </Box>
         ) : null}
       </Box>
-    );
-  };
-
-  const bar = (
-    line: Extract<Line, { type: "window" }>,
-    barWidth: number,
-    barHeight: number,
-    fillWidth: boolean,
-  ) => {
-    const fallback: WidgetLimitAccount = { name: line.provider, remaining: line.window.remaining };
-    const listed = line.window.accounts ?? [];
-    // Glance rows hold at most ten children: five segments and their gaps.
-    const accounts = listed.length > 0 && listed.length <= 5 ? listed : [fallback];
-    const safeBarWidth = Math.max(0, barWidth);
-    const gap = 3;
-    const segmentWidth = Math.max(
-      0,
-      (safeBarWidth - gap * (accounts.length - 1)) / accounts.length,
-    );
-    const multi = accounts.length > 1;
-    if (!multi) {
-      const account = accounts[0] ?? fallback;
-      return segment(
-        account,
-        account.color ?? line.color,
-        safeBarWidth,
-        barHeight,
-        {
-          percent: false,
-          name: false,
-          reset: barHeight >= 16,
-        },
-        fillWidth,
-      );
-    }
-    return (
-      <Row modifiers={[size(safeBarWidth, barHeight)]}>
-        {accounts.flatMap((account, index) => [
-          index > 0 ? <Spacer key={`gap-${account.name}`} modifiers={[width(gap)]} /> : null,
-          segment(
-            account,
-            account.color ?? line.color,
-            segmentWidth,
-            barHeight,
-            {
-              percent: barHeight >= 16 && segmentWidth >= 34,
-              name: segmentWidth >= 76,
-              reset: false,
-            },
-            false,
-          ),
-        ])}
-      </Row>
     );
   };
 
@@ -342,53 +276,69 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     </Text>
   );
 
+  // Compact rows share one label column; with account names a narrow row has no room for a bar.
+  const named = providers.some((provider) => provider.account);
+  const compactBar = !(narrow && named);
+  const compactGap = 4;
+  const percentWidth = 40;
+  const compactLabelWidth = !compactBar
+    ? contentWidth - percentWidth
+    : named
+      ? 132
+      : Math.min(labelWidth, Math.floor(contentWidth * 0.45));
+
   const row = (line: Line) => {
-    const label = `${line.provider} ${line.type === "window" ? line.window.label : ""}`.trim();
     if (line.type === "note")
       return (
         <Row
-          key={`${line.provider}-note`}
+          key={`${line.title}-note`}
           verticalAlignment="center"
           modifiers={[fillMaxWidth(), height(rowHeight)]}
         >
           <Text color={colors.onSurface} maxLines={1} style={{ fontSize: 11 }}>
-            {`${line.provider}  `}
+            {`${line.title}  `}
           </Text>
           <Text color={colors.muted} maxLines={1} style={{ fontSize: 11 }}>
             {line.text}
           </Text>
         </Row>
       );
+    const fullLabel = `${line.title} ${line.window.label}`;
     if (layout === "compact") {
-      const compactGap = 4;
-      const percentWidth = 40;
-      const compactLabelWidth = Math.min(labelWidth, Math.floor(contentWidth * 0.45));
       return (
-        <Row key={label} verticalAlignment="center" modifiers={[fillMaxWidth(), height(rowHeight)]}>
+        <Row
+          key={fullLabel}
+          verticalAlignment="center"
+          modifiers={[fillMaxWidth(), height(rowHeight)]}
+        >
           <Text
             color={colors.muted}
             maxLines={1}
             style={{ fontSize: 10 }}
             modifiers={[width(compactLabelWidth)]}
           >
-            {label}
+            {fullLabel}
           </Text>
-          <Spacer modifiers={[width(compactGap)]} />
-          {bar(line, contentWidth - compactLabelWidth - compactGap - percentWidth, 6, false)}
+          {compactBar ? <Spacer modifiers={[width(compactGap)]} /> : null}
+          {compactBar
+            ? bar(line, contentWidth - compactLabelWidth - compactGap - percentWidth, 6, false)
+            : null}
           <Box contentAlignment="centerEnd" modifiers={[width(percentWidth)]}>
             {percentText(line.window.remaining, 10)}
           </Box>
         </Row>
       );
     }
+    // The taller layouts name the account inside its bar.
+    const label = `${line.provider} ${line.window.label}`;
     if (layout === "stacked") {
-      const arrow = paceArrow(line.window.accounts ?? []);
+      const arrow = paceArrow(line.window);
       const suffix = showStackedLeft ? `${text.left}${arrow}` : arrow.trim();
       const metricWidth = `${line.window.remaining}%`.length * 10 + 8 + estimateSuffixWidth(suffix);
       const stackedLabelWidth = Math.max(0, contentWidth - metricWidth - stackedHeaderGap);
       return (
         <Column
-          key={label}
+          key={fullLabel}
           verticalAlignment="center"
           modifiers={[fillMaxWidth(), height(rowHeight)]}
         >
@@ -424,7 +374,11 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
       );
     }
     return (
-      <Row key={label} verticalAlignment="center" modifiers={[fillMaxWidth(), height(rowHeight)]}>
+      <Row
+        key={fullLabel}
+        verticalAlignment="center"
+        modifiers={[fillMaxWidth(), height(rowHeight)]}
+      >
         <Column modifiers={[width(labelWidth)]}>
           <Text color={colors.muted} maxLines={1} style={{ fontSize: 10 }}>
             {label}
@@ -437,7 +391,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
               style={{ fontSize: 10 }}
               modifiers={[padding(3, 0, 0, 3)]}
             >
-              {`${text.left}${paceArrow(line.window.accounts ?? [])}`}
+              {`${text.left}${paceArrow(line.window)}`}
             </Text>
           </Row>
         </Column>

@@ -46,31 +46,29 @@ function presentation(overrides: {
 }
 
 describe("subscriptionUsageSnapshot", () => {
-  it("redacts account email addresses into initials", () => {
+  it("gives each account its own entry, named without its email address", () => {
     const checkedAt = "2026-12-01T10:00:00.000Z";
-    const resetsAt = "2026-12-01T15:00:00.000Z";
+    const claude = (email: string, remainingUsedPercent: number) =>
+      presentation({ driver: "claudeAgent", checkedAt, remainingUsedPercent, email });
     const snapshot = buildSubscriptionUsageSnapshot(
       new Map([
-        [
-          "env-1",
-          presentation({
-            driver: "claudeAgent",
-            checkedAt,
-            remainingUsedPercent: 30,
-            resetsAt,
-            email: "alice@example.com",
-          }),
-        ],
+        ["env-1", claude("alice@example.com", 30)],
+        ["env-2", claude("bob@example.com", 80)],
       ]) as never,
       "t3nitro://settings/usage?tab=limits",
     );
 
-    expect(snapshot.providers).toHaveLength(1);
-    const claude = snapshot.providers[0]!;
-    expect(claude.name).toBe("Claude");
-    expect(claude.windows[0]?.remaining).toBe(70);
-    expect(claude.windows[0]?.accounts?.[0]?.name).toBe("AE");
-    expect(JSON.stringify(snapshot)).not.toContain("alice@example.com");
+    expect(
+      snapshot.providers.map(({ name, account, windows }) => [
+        name,
+        account,
+        windows.map((window) => window.remaining),
+      ]),
+    ).toEqual([
+      ["Claude", "AE", [70]],
+      ["Claude", "BE", [20]],
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain("@");
   });
 
   it("throttles refreshes per environment by WIDGET_REFRESH_INTERVAL", async () => {
