@@ -8,9 +8,9 @@ A fake CLIProxyAPI hub that serves the Limits evidence scenarios in `scenarios.j
 | B        | one account per provider                                                 |
 | C        | six long-email Codex accounts                                            |
 | F        | xAI and Antigravity accounts that read, answer malformed, or are refused |
-| L        | named accounts (no email, so segments show the auth-file name)           |
+| L        | named accounts (no email, so headings show the auth-file name)           |
 | P        | one account per read hub provider, plus an unread Kiro account           |
-| T        | forty accounts, so pooled segments are 4px wide at 390px                 |
+| T        | forty accounts, for a long page                                          |
 
 Reset times are minute offsets from `n0`. An account's `state` of `malformed` or `refused` makes
 its usage unreadable, so Limits leaves it out.
@@ -53,12 +53,11 @@ its usage unreadable, so Limits leaves it out.
 
 5. Viewports and themes: emulate `prefers-color-scheme` light and dark, and wait a few seconds after switching theme or size so transitions and overlay scrollbars settle.
 
-   | Surface                                         | Viewport                              |
-   | ----------------------------------------------- | ------------------------------------- |
-   | Usage page                                      | 1440×900 and 390×1500                 |
-   | Scenario T                                      | 390×3100, so the page does not scroll |
-   | Composer panel, Codex thread (`gpt-6-astra`)    | 1440×900                              |
-   | Composer panel, Claude thread (Claude Opus 5.5) | 390×1300                              |
+   | Surface                                         | Viewport              |
+   | ----------------------------------------------- | --------------------- |
+   | Usage page                                      | 1440×900 and 390×1500 |
+   | Composer panel, Codex thread (`gpt-6-astra`)    | 1440×900              |
+   | Composer panel, Claude thread (Claude Opus 5.5) | 390×1300              |
 
 6. Edit `state.json` and press Refresh limits to switch scenarios.
 

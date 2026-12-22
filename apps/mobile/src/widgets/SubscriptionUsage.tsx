@@ -3,6 +3,7 @@ import {
   accessibilityElement,
   accessibilityLabel,
   containerBackground,
+  dynamicTypeSize,
   environment,
   fixedSize,
   font,
@@ -306,6 +307,10 @@ function SubscriptionUsage(
       spacing={accessory || dense ? 2 : 6}
       modifiers={[
         ...(props.url ? [widgetURL(props.url)] : []),
+        // Stacked accounts leave no height for the largest text sizes, which would clip the outer rows.
+        ...(rowCount > (accessory ? 2 : 1)
+          ? [dynamicTypeSize({ max: accessory ? "large" : "xLarge" })]
+          : []),
         ...(palette
           ? [
               containerBackground(palette.background, "widget"),

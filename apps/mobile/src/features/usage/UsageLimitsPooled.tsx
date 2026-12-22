@@ -61,6 +61,29 @@ function emailInitials(email: string) {
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
 }
 
+function accountHue(email: string) {
+  let hash = 0;
+  for (let index = 0; index < email.length; index += 1) {
+    hash = (hash * 31 + email.charCodeAt(index)) | 0;
+  }
+  return Math.abs(hash) % 360;
+}
+
+// Same hashed hue as the web account chip, so an account keeps its color across clients.
+function AccountChip({ email }: { readonly email: string }) {
+  const hue = accountHue(email);
+  return (
+    <View
+      className="size-5 items-center justify-center rounded-full"
+      style={{ backgroundColor: `hsl(${hue}, 45%, 82%)` }}
+    >
+      <Text className="text-[9px] font-t3-bold" style={{ color: `hsl(${hue}, 45%, 28%)` }}>
+        {emailInitials(email)}
+      </Text>
+    </View>
+  );
+}
+
 // Same gap-and-tick as the Limits rows: two clipped copies of the segment leave a see-through gap.
 function PaceGap({
   timeLeft,
@@ -334,7 +357,8 @@ export function UsageLimitsSection({
         const { account } = limits;
         const provider = providerClients.get(account.driver)?.label ?? account.driver;
         const name = accountName(account, m);
-        const detail = [name === provider ? null : name, limitAccountOrigin(account, selected.size)]
+        const origin = limitAccountOrigin(account, selected.size);
+        const detail = [account.displayName === provider ? null : account.displayName, origin]
           .filter(Boolean)
           .join(" · ");
         const count = account.limits.resetCredits?.availableCount ?? 0;
@@ -342,7 +366,9 @@ export function UsageLimitsSection({
           count > 0
             ? gt`${plural({ count }, { one: part`${{ count }} reset credit banked`, other: part`${{ count }} reset credits banked` })}`
             : undefined;
-        const accountLabel = [provider, detail, credits].filter(Boolean).join(", ");
+        const accountLabel = [provider, name === provider ? null : name, origin, credits]
+          .filter(Boolean)
+          .join(", ");
         const heading = (
           <View className="min-w-0 grow shrink flex-row items-center gap-2">
             <ProviderIcon provider={account.driver} size={20} />
@@ -354,6 +380,7 @@ export function UsageLimitsSection({
                 </Text>
               ) : null}
             </View>
+            {account.email ? <AccountChip email={account.email} /> : null}
             {count > 0 ? (
               <View className="flex-row items-center gap-1" accessible accessibilityLabel={credits}>
                 <SymbolView name="ticket" size={13} tintColorClassName="accent-icon" />

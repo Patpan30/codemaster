@@ -191,6 +191,9 @@ private struct SubscriptionUsageWidgetView: View {
     let grid = !stacked && rowCount > 1
     let compact = stacked || (grid && (dense || rowCount > 2))
     let limit = grid ? 2 : family == .systemExtraLarge ? 6 : family == .systemLarge ? 4 : 2
+    // Stacked accounts leave no height for the largest text sizes, which would clip the outer rows.
+    let largestText: DynamicTypeSize =
+      rowCount <= (accessory ? 2 : 1) ? .accessibility5 : accessory ? .large : .xLarge
 
     let deepLinkURL = props?.url.flatMap(URL.init(string:))
       ?? URL(string: "\(WidgetAppGroup.urlScheme)://settings/usage?tab=limits")
@@ -253,6 +256,7 @@ private struct SubscriptionUsageWidgetView: View {
       }
     }
     .widgetURL(deepLinkURL)
+    .dynamicTypeSize(...largestText)
 
     if let palette {
       content

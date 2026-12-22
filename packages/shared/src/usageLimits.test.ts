@@ -922,22 +922,26 @@ describe("limit accounts", () => {
     const [a, b, c, ...rest] = collectLimitAccounts(input);
     expect(rest).toEqual([]);
     // Once it has company, an account without a name of its own is known by its e-mail.
+    // An address given as a name counts as the e-mail, which clients mask.
     expect(
       limitsByAccount(
         [
           { ...b!, displayName: "Claude", email: "b@example.com" },
           { ...c!, displayName: "Codex", email: "c@example.com" },
           { ...a!, displayName: "Work", email: "a@example.com" },
+          { ...b!, displayName: "claude-d@example.com", email: undefined },
         ],
         now,
       ).map(({ account, windows }) => [
-        account.displayName ?? account.email,
+        account.displayName,
+        account.email,
         windows.map((row) => remainingPercent(row)),
       ]),
     ).toEqual([
-      ["b@example.com", [60]],
-      ["Work", [20, 80]],
-      ["Codex", [50]],
+      [null, "b@example.com", [60]],
+      ["Work", "a@example.com", [20, 80]],
+      [null, "claude-d@example.com", [60]],
+      ["Codex", "c@example.com", [50]],
     ]);
   });
 });

@@ -375,7 +375,13 @@ function SegmentTrigger({
   const refillIn = formatResetsIn(window, now, m, "refill");
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
+  const provider = providerClients.get(account.driver)?.label ?? String(account.driver);
+  const name =
+    account.displayName ??
+    (account.email ? gt`Account ${{ initials: accountInitials(account.email) }}` : null);
   const segmentLabel = [
+    provider,
+    name === provider ? null : name,
     showUsed
       ? gt`${{ name: label }}: ${{ used: displayed }}% used`
       : gt`${{ name: label }}: ${{ remaining }}% left`,

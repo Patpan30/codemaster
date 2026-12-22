@@ -968,18 +968,24 @@ export function limitsByAccount(
   return [...drivers].flatMap((driver) => {
     const reported = accounts.filter((account) => account.driver === driver);
     return reported.map((account) => ({
-      // Beside other accounts, the provider's default name would read as their total.
-      account:
-        reported.length > 1 &&
-        account.email &&
-        account.displayName === PROVIDER_DISPLAY_NAMES[driver]
-          ? { ...account, displayName: null }
-          : account,
+      account: withDistinctName(account, reported.length > 1),
       windows: account.limits.windows
         .map((window) => spendableWindow(account, window, now))
         .sort((left, right) => compareUsageWindows(driver, left, right)),
     }));
   });
+}
+
+function withDistinctName(account: LimitAccount, hasCompany: boolean): LimitAccount {
+  const { displayName, email } = account;
+  // Hubs name an account after its login file. Clients mask an email but print a name in full.
+  if (displayName?.includes("@")) {
+    return { ...account, displayName: null, email: email ?? displayName };
+  }
+  // Beside other accounts, the provider's default name would read as their total.
+  return hasCompany && email && displayName === PROVIDER_DISPLAY_NAMES[account.driver]
+    ? { ...account, displayName: null }
+    : account;
 }
 
 /** Tells same-named accounts apart: the hub that reported one, or its machines when several show. */
