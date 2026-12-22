@@ -169,22 +169,26 @@ describe("CustomApiService", () => {
       expect(authRes.category).toBe("auth_rejected");
 
       // 3. 404 endpoint missing -> wrong_format naming expected endpoint
-      const notFoundService = yield* CustomApiService.CustomApiService.pipe(
-        Effect.provide(
-          makeTestLayer((request) =>
-            Effect.succeed(jsonResponse(request, 404, { message: "Route not found" })),
+      for (const body of [
+        { message: "Route not found" },
+        // How Anthropic's API answers /v1/responses.
+        { type: "error", error: { type: "not_found_error", message: "Not found" } },
+      ]) {
+        const notFoundService = yield* CustomApiService.CustomApiService.pipe(
+          Effect.provide(
+            makeTestLayer((request) => Effect.succeed(jsonResponse(request, 404, body))),
           ),
-        ),
-      );
-      const wrongEndpoint = yield* notFoundService.testConnection({
-        driver: "codex",
-        baseUrl: "https://gw.example.com",
-        apiKey: "sk-key",
-        model: "m1",
-      });
-      expect(wrongEndpoint.ok).toBe(false);
-      expect(wrongEndpoint.category).toBe("wrong_format");
-      expect(wrongEndpoint.message).toContain("/v1/responses");
+        );
+        const wrongEndpoint = yield* notFoundService.testConnection({
+          driver: "codex",
+          baseUrl: "https://gw.example.com",
+          apiKey: "sk-key",
+          model: "m1",
+        });
+        expect(wrongEndpoint.ok).toBe(false);
+        expect(wrongEndpoint.category).toBe("wrong_format");
+        expect(wrongEndpoint.message).toContain("/v1/responses");
+      }
 
       // 4. 200 with Chat Completions shape instead of Responses -> wrong_format
       const wrongShapeService = yield* CustomApiService.CustomApiService.pipe(
@@ -218,11 +222,8 @@ describe("CustomApiService", () => {
               request.url.endsWith("/v1/models")
                 ? jsonResponse(request, 200, { data: [{ id: "other-model" }] })
                 : jsonResponse(request, 404, {
-                    error: {
-                      type: "not_found_error",
-                      code: "model_not_found",
-                      message: "model: nonexistent-model not found",
-                    },
+                    type: "error",
+                    error: { type: "not_found_error", message: "model: nonexistent-model" },
                   }),
             ),
           ),

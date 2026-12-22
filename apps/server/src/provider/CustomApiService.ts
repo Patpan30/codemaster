@@ -196,7 +196,8 @@ function isModelNotFoundError(
   const type = info.type?.toLowerCase() ?? "";
   const msg = info.message?.toLowerCase() ?? "";
   if (code === "model_not_found" || type === "model_not_found") return true;
-  if (type === "not_found_error") return true;
+  // Anthropic also gives a route it does not have this type.
+  if (type === "not_found_error" && msg.includes("model")) return true;
   if (
     status === 404 &&
     (msg.includes(model.toLowerCase()) ||
