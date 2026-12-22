@@ -73,6 +73,7 @@ import {
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
+import { startedThreadInstanceId } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import {
@@ -296,6 +297,7 @@ type ThreadSettingsSessionProps = {
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
+  readonly startedInstanceId?: ProviderInstanceId | undefined;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
   readonly prompt: string;
@@ -376,7 +378,7 @@ function ThreadSettingsSessionProvider(
             props.selectedModel,
             props.lockedProviderInstanceId,
             props.projectId,
-            true,
+            { includeHidden: true, startedInstanceId: props.startedInstanceId },
           ).filter((model) => !model.isHidden || isApplied(model)),
         )
       : props.providerGroups;
@@ -1316,11 +1318,13 @@ export function ExistingThreadSettingsRouteScreen({
   })
     ? undefined
     : modelSelection.instanceId;
+  const startedInstanceId = startedThreadInstanceId(selectedThread);
   const modelOptions = buildModelOptions(
     serverConfig,
     modelSelection,
     lockedProviderInstanceId,
     selectedThread.projectId,
+    { startedInstanceId },
   );
   const updateModelSelection = (selection: ModelSelection) =>
     selectThreadModel(route.params, selection, m);
@@ -1332,6 +1336,7 @@ export function ExistingThreadSettingsRouteScreen({
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
+      startedInstanceId={startedInstanceId}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
       prompt={prompt}
