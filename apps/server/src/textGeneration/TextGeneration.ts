@@ -17,7 +17,6 @@ import { TextGenerationError } from "@t3tools/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
@@ -50,23 +49,22 @@ type TextGenerationOp =
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
 
-const resolveInstance = (
+const resolveInstance = Effect.fn("TextGeneration.resolveInstance")(function* (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
   operation: TextGenerationOp,
   instanceId: ProviderInstanceId,
-): Effect.Effect<ProviderInstance["textGeneration"], TextGenerationError> =>
-  registry.getInstance(instanceId).pipe(
-    Effect.flatMap((instance) =>
-      instance
-        ? Effect.succeed(instance.textGeneration)
-        : Effect.fail(
-            new TextGenerationError({
-              operation,
-              detail: `No provider instance registered for id '${instanceId}'.`,
-            }),
-          ),
-    ),
+) {
+  const instance = yield* registry.getInstance(instanceId);
+  if (instance) return instance.textGeneration;
+  const unavailable = (yield* registry.listUnavailable).find(
+    (snapshot) => snapshot.instanceId === instanceId,
   );
+  return yield* new TextGenerationError({
+    operation,
+    detail:
+      unavailable?.unavailableReason ?? `No provider instance registered for id '${instanceId}'.`,
+  });
+});
 
 /** @public */
 export const make = Effect.gen(function* () {

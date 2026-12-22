@@ -7,6 +7,7 @@ import {
   defaultInstanceIdForDriver,
   globalIdleCompaction,
   type IdleCompactionMode,
+  isCustomApiConfig,
   isProviderAvailable,
   isProviderCheckoutInvestigationCapable,
   resolveProjectProviderInstanceEnabled,
@@ -144,7 +145,12 @@ function isTextGenerationTargetUsable(
   providers: ReadonlyArray<ServerProvider> | undefined,
   instanceId: ProviderInstanceId,
 ): boolean {
-  if (providers === undefined || textGeneratorForSelection(settings, instanceId) !== undefined) {
+  if (
+    providers === undefined ||
+    textGeneratorForSelection(settings, instanceId) !== undefined ||
+    // One that cannot run fails with its own reason; its text never moves to another account.
+    isCustomApiConfig(settings.providerInstances[instanceId]?.config)
+  ) {
     return true;
   }
   const provider = providers.find((candidate) => candidate.instanceId === instanceId);

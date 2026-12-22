@@ -380,6 +380,47 @@ describe("serverSettings helpers", () => {
     );
   });
 
+  it("keeps text tasks on a custom API that cannot run, until it is turned off", () => {
+    const instanceId = ProviderInstanceId.make("codex_gateway");
+    const driver = ProviderDriverKind.make("codex");
+    const selection = createModelSelection(instanceId, "gateway-model");
+    // As while its key is locked in a password manager.
+    const unavailable = {
+      instanceId,
+      driver,
+      enabled: false,
+      installed: false,
+      version: null,
+      status: "error",
+      auth: { status: "unknown", type: "customApi" },
+      checkedAt: "2026-07-27T00:00:00.000Z",
+      availability: "unavailable",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    } satisfies ServerProvider;
+    const targets = (enabled: boolean) => {
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [instanceId]: { driver, enabled, config: { customApiEnabled: true } },
+        },
+        sourceControlWriterModelSelection: selection,
+        reviewGuideModelSelection: selection,
+        speechPostProcessingModelSelection: selection,
+      };
+      return [
+        resolveSourceControlWriterModelSelection(settings, [unavailable], null),
+        resolveReviewGuideModelSelection(settings, [unavailable], null),
+        resolveSpeechPostProcessingModelSelection(settings, [unavailable]),
+      ];
+    };
+    const general = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
+
+    expect(targets(true)).toEqual([selection, selection, selection]);
+    expect(targets(false)).toEqual([general, general, general]);
+  });
+
   it("falls back from a writer provider a project turned off, keeping it for other projects", () => {
     const instanceId = ProviderInstanceId.make("codex_writer");
     const projectId = ProjectId.make("project-a");
