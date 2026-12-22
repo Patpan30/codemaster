@@ -3855,11 +3855,12 @@ describe("UsageService", () => {
   );
 
   it.effect(
-    "attributes custom API provider transcripts to their instance with zero cost in both shared and isolated modes",
+    "attributes custom API provider transcripts to their instance with zero cost in shared, isolated and environment-home setups",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
         const { transcript, home, settings } = yield* setup;
+        const environmentHome = NodePath.join(home, "env-home-claude");
         yield* Effect.promise(() =>
           NodeFSP.writeFile(
             transcript,
@@ -3870,6 +3871,7 @@ describe("UsageService", () => {
 
         const sharedCustomApiId = ProviderInstanceId.make("claudeAgent_shared_gateway");
         const isolatedCustomApiId = ProviderInstanceId.make("claudeAgent_isolated_gateway");
+        const environmentHomeCustomApiId = ProviderInstanceId.make("claudeAgent_env_home_gateway");
         const customSettings = {
           ...settings,
           providerInstances: {
@@ -3895,6 +3897,20 @@ describe("UsageService", () => {
                 isolationMode: "isolated" as const,
                 customApiEnabled: true,
                 customApiBaseUrl: "https://isolated.example.com/v1",
+                customModels: ["claude-fable-5"],
+              },
+            },
+            [environmentHomeCustomApiId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              displayName: "Env Home Gateway",
+              enabled: true,
+              usageAccess: "allowed" as const,
+              environment: [
+                { name: "CLAUDE_CONFIG_DIR", value: environmentHome, sensitive: false },
+              ],
+              config: {
+                customApiEnabled: true,
+                customApiBaseUrl: "https://env-home.example.com/v1",
                 customModels: ["claude-fable-5"],
               },
             },
@@ -3959,6 +3975,16 @@ describe("UsageService", () => {
               claudeLine(3, 250, "claude-fable-5", "isolated-custom-session-1"),
             ),
           );
+          const environmentHomeTranscriptDir = NodePath.join(environmentHome, "projects", "proj");
+          yield* Effect.promise(() =>
+            NodeFSP.mkdir(environmentHomeTranscriptDir, { recursive: true }),
+          );
+          yield* Effect.promise(() =>
+            NodeFSP.writeFile(
+              NodePath.join(environmentHomeTranscriptDir, "custom.jsonl"),
+              claudeLine(4, 320, "claude-fable-5", "env-home-custom-session-1"),
+            ),
+          );
 
           const service = yield* UsageService.make;
           const summary = yield* service.readSummary(WINDOW);
@@ -3992,6 +4018,14 @@ describe("UsageService", () => {
           assert.strictEqual(isolatedCustomBucket!.costUsd, 0);
           assert.strictEqual(isolatedCustomBucket!.totals.outputTokens, 250);
 
+          const environmentHomeBucket = summary.buckets.find(
+            (bucket) => bucket.providerInstanceId === environmentHomeCustomApiId,
+          );
+          assert.isDefined(environmentHomeBucket);
+          assert.strictEqual(environmentHomeBucket!.excludeFromCost, true);
+          assert.strictEqual(environmentHomeBucket!.costUsd, 0);
+          assert.strictEqual(environmentHomeBucket!.totals.outputTokens, 320);
+
           const merged = mergeUsage(
             [{ environmentId: EnvironmentId.make("env:local"), label: "Local", summary }],
             USAGE_CONTRACT_VERSION,
@@ -4000,7 +4034,7 @@ describe("UsageService", () => {
           assert.strictEqual(merged.providers.length, 1);
           assert.strictEqual(merged.providers[0]!.totalTokens, 110);
           assert.strictEqual(merged.providers[0]!.sessions, 1);
-          assert.strictEqual(merged.customApiProviders.length, 2);
+          assert.strictEqual(merged.customApiProviders.length, 3);
           const mergedShared = merged.customApiProviders.find(
             (entry) => entry.providerInstanceId === sharedCustomApiId,
           );

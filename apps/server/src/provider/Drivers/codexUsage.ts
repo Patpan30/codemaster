@@ -564,17 +564,19 @@ export const codexUsageReader: ProviderUsageReader<
     displayName,
     config,
     environment,
+    hostEnvironment,
     instanceEnvironment,
   }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig;
+    // The primary home comes from the host alone, as in UsageService's attribution guard.
     const { layout, sharesPrimaryHome } = yield* codexCustomApiUsesPrimaryHome({
       config,
       stateDir,
       instanceId,
       instanceEnvironment,
-      hostEnvironment: environment,
+      hostEnvironment: hostEnvironment ?? environment,
     });
     const sessionsDir = path.resolve(layout.sharedHomePath, "sessions");
     const transcriptDirs = [
