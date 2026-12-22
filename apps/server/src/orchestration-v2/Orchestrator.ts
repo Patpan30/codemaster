@@ -9701,28 +9701,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? yield* readHandoffItems(command.threadId, [null])
         : [];
     const isProviderSwitch =
-      (activeProviderThread !== undefined &&
-        activeProviderThread.providerInstanceId !== modelSelection.instanceId) ||
-      (projection.runs.length > 0 &&
-        projection.thread.providerInstanceId !== modelSelection.instanceId);
+      activeProviderThread !== undefined &&
+      activeProviderThread.providerInstanceId !== modelSelection.instanceId;
     // Account overlays share native history. Selection commands may already
     // have updated the app thread, so classify against the native thread's owner.
     const providerSwitchPlan = isProviderSwitch
       ? yield* providerSwitchService
           .plan({
-            projection:
-              activeProviderThread !== undefined
-                ? {
-                    ...projection,
-                    thread: {
-                      ...projection.thread,
-                      modelSelection: {
-                        ...projection.thread.modelSelection,
-                        instanceId: activeProviderThread.providerInstanceId,
-                      },
-                    },
-                  }
-                : projection,
+            projection: {
+              ...projection,
+              thread: {
+                ...projection.thread,
+                modelSelection: {
+                  ...projection.thread.modelSelection,
+                  instanceId: activeProviderThread.providerInstanceId,
+                },
+              },
+            },
             targetModelSelection: modelSelection,
           })
           .pipe(mapDispatchError(command))
@@ -9730,7 +9725,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const canResumeAcrossInstances =
       !freshContext &&
       isProviderSwitch &&
-      activeProviderThread !== undefined &&
       activeProviderThread.nativeThreadRef !== null &&
       providerSwitchPlan?.transition.type === "restart_and_resume";
     const releasableSessions = uniqueSessions([
