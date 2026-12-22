@@ -14,6 +14,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { AlertTriangleIcon, CheckCircle2Icon, DownloadIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { observeResize } from "../../lib/observeResize";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -36,6 +37,26 @@ import { SecretSourceInput, type SecretSource } from "./SecretSourceInput";
 import { SettingsRow } from "./settingsLayout";
 
 const SAME_AS_DEFAULT_MODEL = "__same_as_default__";
+/** Longer than the wizard takes to grow around a new result. */
+const WIZARD_GROWTH_MS = 300;
+
+/**
+ * Scrolls a new test result into view. The wizard clips whatever it has not grown to fit yet, so
+ * this follows that growth, then stops: later growth comes from the user editing fields above.
+ */
+function revealTestResult(result: HTMLElement | null) {
+  if (result === null) return;
+  const reveal = () => result.scrollIntoView({ block: "nearest" });
+  reveal();
+  const wizard = result.closest('[data-slot="animated-height"]');
+  if (wizard === null) return;
+  const stopFollowing = observeResize(wizard, reveal);
+  const timer = window.setTimeout(stopFollowing, WIZARD_GROWTH_MS);
+  return () => {
+    window.clearTimeout(timer);
+    stopFollowing();
+  };
+}
 
 export interface CustomApiConnectionTestState {
   readonly status: "idle" | "testing" | "passed" | "failed";
@@ -611,7 +632,11 @@ export function CustomApiSettingsForm(props: {
         }
       >
         {props.testState.message ? (
-          <div className="mt-3 pb-1">
+          <div
+            ref={revealTestResult}
+            hidden={props.testState.status === "passed" && !passedCurrent}
+            className="mt-3 scroll-mb-5 pb-1"
+          >
             <Alert
               variant={passedCurrent ? "success" : "error"}
               size="compact"
