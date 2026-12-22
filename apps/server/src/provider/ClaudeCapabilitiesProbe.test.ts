@@ -220,12 +220,18 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
     assert.isDefined(captured.settingsPath);
     assert.isFalse(yield* fileSystem.exists(captured.settingsPath!));
 
-    // Discovery would send a custom API's key to a base URL that a project's settings name.
-    const customApi = yield* probe({ customApiEnabled: true, customApiKey: "synthetic-key" });
-    assert.deepEqual(JSON.parse(customApi.settingsFile ?? ""), {
-      disableAllHooks: true,
-      env: { ...env, CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0" },
+    // Its own endpoint wins, or the key would go to a base URL that a project's settings name.
+    const customApi = yield* probe({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com",
+      customApiKey: "synthetic-key",
     });
+    assert.include(JSON.parse(customApi.settingsFile ?? "").env, {
+      ANTHROPIC_BASE_URL: "https://gateway.example.com",
+      CLAUDE_CODE_USE_BEDROCK: "",
+      CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0",
+    });
+    assert.notInclude(customApi.settingsFile, "synthetic");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

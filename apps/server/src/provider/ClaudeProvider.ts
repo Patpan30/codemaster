@@ -80,6 +80,7 @@ import {
   withUltracodeToggle,
 } from "./ClaudeModelCatalog.ts";
 import {
+  buildClaudeCustomApiLaunch,
   CUSTOM_API_MISSING_KEY_MESSAGE,
   customApiProviderModels,
   hasResolvedCustomApiKey,
@@ -566,9 +567,13 @@ const probeClaudeCapabilities = (
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
     const launchAuthEnv = yield* readClaudeLaunchArgAuthEnv(claudeSettings);
-    // Model discovery sends the key to whatever base URL a project's own settings name.
+    // As in a turn, no other settings can point a custom API's key elsewhere. A check needs no
+    // model discovery, which sends the key as the CLI starts.
     const settingsEnv = claudeSettings.customApiEnabled
-      ? { ...launchAuthEnv, CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0" }
+      ? {
+          ...buildClaudeCustomApiLaunch(claudeSettings, claudeEnvironment).flagSettingsEnv,
+          CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0",
+        }
       : launchAuthEnv;
     const executablePath = yield* resolveClaudeSdkExecutablePath(
       claudeSettings.binaryPath,
