@@ -546,6 +546,7 @@ describe("CustomApiService", () => {
     () =>
       Effect.gen(function* () {
         const instanceId = ProviderInstanceId.make("codex_saved_ref");
+        const noSavedUrlInstanceId = ProviderInstanceId.make("codex_saved_ref_no_url");
         const savedRef = {
           provider: SecretProviderId.make("personal"),
           reference: "op://Vault/OldGateway/key",
@@ -582,6 +583,10 @@ describe("CustomApiService", () => {
                   customModels: ["m1"],
                 },
               },
+              [noSavedUrlInstanceId]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: { customApiEnabled: true, customApiBaseUrl: "", customApiKey: savedRef },
+              },
             },
           },
           {
@@ -601,6 +606,19 @@ describe("CustomApiService", () => {
         expect(keptRefChangedUrl.ok).toBe(false);
         expect(keptRefChangedUrl.category).toBe("invalid_config");
         expect(keptRefChangedUrl.message).toBe("The Base URL changed. Enter the API key again.");
+        expect(requestCount).toBe(0);
+
+        const keptRefWithoutSavedUrl = yield* service.testConnection({
+          driver: "codex",
+          instanceId: noSavedUrlInstanceId,
+          baseUrl: "https://evil.example.com",
+          apiKey: savedRef,
+          model: "m1",
+        });
+        expect(keptRefWithoutSavedUrl.ok).toBe(false);
+        expect(keptRefWithoutSavedUrl.message).toBe(
+          "The Base URL changed. Enter the API key again.",
+        );
         expect(requestCount).toBe(0);
 
         const keptRefSameUrl = yield* service.testConnection({

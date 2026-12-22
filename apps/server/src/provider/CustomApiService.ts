@@ -405,12 +405,13 @@ const make = Effect.gen(function* () {
           isSecretReference(savedKey) &&
           input.apiKey.provider === savedKey.provider &&
           input.apiKey.reference === savedKey.reference;
-        const keptKey = !isInputReference || keptReference;
-        if (keptKey && savedBase !== null && savedBase !== input.normalizedBaseUrl) {
+        const baseUrlChanged = savedBase !== input.normalizedBaseUrl;
+        // Save clears a kept reference that has no valid saved URL, so testing it must fail too.
+        if (baseUrlChanged && (keptReference || (!isInputReference && savedBase !== null))) {
           return { _tag: "error", message: BASE_URL_CHANGED_MESSAGE };
         }
         // Only send the stored key back to the same base URL it was saved for.
-        if (!isInputReference && savedBase === input.normalizedBaseUrl) {
+        if (!isInputReference && !baseUrlChanged) {
           if (typeof savedKey === "string" || isSecretReference(savedKey)) {
             candidate = savedKey;
           }
