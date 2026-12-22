@@ -244,7 +244,7 @@ import {
 import {
   buildClaudeCustomApiLaunch,
   prepareClaudeCustomApiLaunch,
-  scrubCustomApiKey,
+  scrubCustomApiKeyDeep,
 } from "../../provider/CustomApiLaunch.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -1368,6 +1368,7 @@ function makeClaudeAgentSdkProtocolLogger(input: {
   readonly nativeEventLogger: ProviderEventLoggers.EventNdjsonLogger | undefined;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  readonly customApiKey?: string | undefined;
 }): ClaudeAgentSdkProtocolLogger | undefined {
   const { nativeEventLogger } = input;
   if (nativeEventLogger === undefined) {
@@ -1383,7 +1384,10 @@ function makeClaudeAgentSdkProtocolLogger(input: {
           protocol: CLAUDE_AGENT_SDK_QUERY_PROTOCOL,
           kind: "protocol",
           providerSessionId: input.providerSessionId,
-          event: boundProviderEventForLogging(event),
+          event: scrubCustomApiKeyDeep(
+            boundProviderEventForLogging(event),
+            input.customApiKey ?? "",
+          ),
         },
         input.threadId,
       )
@@ -1780,6 +1784,7 @@ export const makeClaudeQueryRunner = (
         nativeEventLogger,
         threadId: input.threadId,
         providerSessionId: input.providerSessionId,
+        customApiKey: input.options.env?.ANTHROPIC_AUTH_TOKEN,
       });
       const logProtocolEvent = (event: ClaudeAgentSdkProtocolLogEvent) =>
         protocolLogger === undefined ? Effect.void : protocolLogger(event);
@@ -3263,6 +3268,13 @@ function isClaudeGoalAcknowledgement(message: SDKMessage): boolean {
 }
 
 const providerGoalsEqual = Schema.toEquivalence(Schema.NullOr(OrchestrationV2ProviderGoal));
+
+/** Endpoint errors can quote the caller's key, and both the CLI and the model repeat them. */
+function withoutCustomApiKey<T>(frame: T, settings: ClaudeSettings): T {
+  return settings.customApiEnabled === true
+    ? scrubCustomApiKeyDeep(frame, settings.customApiKey)
+    : frame;
+}
 
 function normalizeClaudeResultText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -5571,13 +5583,10 @@ function claudeRewrittenVersion(
     : undefined;
 }
 
-function customApiRateLimitMessage(
-  detail: string | undefined,
-  customApiKey?: ClaudeSettings["customApiKey"],
-): string {
+function customApiRateLimitMessage(detail = ""): string {
   const base = "The custom API rate-limited this request (HTTP 429). Try again shortly.";
-  const scrubbed = detail ? scrubCustomApiKey(detail, customApiKey ?? "").trim() : "";
-  return scrubbed.length > 0 ? `${base}\n${scrubbed}` : base;
+  const trimmed = detail.trim();
+  return trimmed.length > 0 ? `${base}\n${trimmed}` : base;
 }
 
 function providerFailureFromResult(
@@ -5585,9 +5594,8 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
-  customApi?: { readonly key: ClaudeSettings["customApiKey"] },
+  isCustomApi = false,
 ): OrchestrationV2ProviderFailure | null {
-  const isCustomApi = customApi !== undefined;
   const gatewayResetAt =
     !isCustomApi &&
     failureHint === undefined &&
@@ -5617,10 +5625,6 @@ function providerFailureFromResult(
       ? "usage_limit"
       : "provider_error";
   const listedError = resultUserFacingError(message);
-  const scrubbedListedError =
-    listedError !== undefined && isCustomApi
-      ? scrubCustomApiKey(listedError, customApi.key)
-      : listedError;
   const apiErrorMessage =
     message.subtype === "success" &&
     message.terminal_reason === "api_error" &&
@@ -5629,24 +5633,17 @@ function providerFailureFromResult(
           makeProviderFailure({ message: message.result }).message.slice(0, 500),
         )
       : undefined;
-  const scrubbedApiErrorMessage =
-    apiErrorMessage !== undefined && isCustomApi
-      ? scrubCustomApiKey(apiErrorMessage, customApi.key)
-      : apiErrorMessage;
   const is429 = message.subtype === "success" && message.api_error_status === 429;
   const structuredError = isOverloadedResult(message)
     ? "Claude API is overloaded (529). Try again shortly."
     : is429
       ? isCustomApi
-        ? customApiRateLimitMessage(listedError ?? apiErrorMessage ?? message.result, customApi.key)
+        ? customApiRateLimitMessage(listedError ?? apiErrorMessage ?? message.result)
         : "Claude API rate limit reached. Try again later."
-      : terminalResultError(message.terminal_reason, failureHint ?? scrubbedApiErrorMessage);
+      : terminalResultError(message.terminal_reason, failureHint ?? apiErrorMessage);
   if (message.subtype !== "success") {
-    const endpointErrors = isCustomApi
-      ? scrubCustomApiKey(message.errors.join("\n"), customApi.key)
-      : message.errors.join("\n");
     return makeProviderFailure({
-      message: scrubbedListedError ?? structuredError ?? endpointErrors,
+      message: listedError ?? structuredError ?? message.errors.join("\n"),
       code: message.subtype,
       class: failureClass,
     });
@@ -5675,14 +5672,11 @@ function providerFailureFromResult(
           receivedAt,
         )
       : undefined;
-  const scrubbedResult = isCustomApi
-    ? scrubCustomApiKey(message.result, customApi.key)
-    : message.result;
   return makeProviderFailure({
     message:
       isCustomApi && is429
-        ? structuredError!
-        : (scrubbedListedError ?? structuredError ?? failureHint ?? scrubbedResult),
+        ? structuredError
+        : (listedError ?? structuredError ?? failureHint ?? message.result),
     code:
       apiErrorStatus === null
         ? (message.terminal_reason ?? "sdk_result_error")
@@ -5701,7 +5695,7 @@ function providerFailureFromApiRetry(
   return makeProviderFailure({
     message:
       isCustomApi && message.error_status === 429
-        ? customApiRateLimitMessage(undefined)
+        ? customApiRateLimitMessage()
         : `Claude API ${errorName}.`,
     code:
       message.error_status === null
@@ -6929,6 +6923,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const interruptedTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const steeredTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
+        const readAgentTranscript = (input: Parameters<typeof readWorkflowAgentTranscript>[0]) =>
+          readWorkflowAgentTranscript(input).pipe(
+            Effect.map((read) => ({
+              ...read,
+              lines: read.lines.map((line) => withoutCustomApiKey(line, adapterOptions.settings)),
+            })),
+          );
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -9189,7 +9190,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               agentId !== undefined
             ) {
               const readNext = (cursor: WorkflowAgentTranscriptCursor) =>
-                readWorkflowAgentTranscript({
+                readAgentTranscript({
                   transcriptDir,
                   agentId,
                   cursor,
@@ -9442,7 +9443,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         ) {
           let { cursor, metadata } = from;
           while (metadata.messageId === undefined) {
-            const next = yield* readWorkflowAgentTranscript({
+            const next = yield* readAgentTranscript({
               transcriptDir: located.transcriptDir,
               agentId: taskId,
               cursor,
@@ -10575,7 +10576,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (located === undefined) return;
             const { transcriptDir, configDir } = located;
             for (let drained = false; !drained;) {
-              const read = yield* readWorkflowAgentTranscript({
+              const read = yield* readAgentTranscript({
                 transcriptDir,
                 agentId: taskId,
                 cursor,
@@ -14195,7 +14196,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
-                    isCustomApi ? { key: adapterOptions.settings.customApiKey } : undefined,
+                    isCustomApi,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
@@ -15778,6 +15779,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* markOpenedNativeThread(nativeThreadId);
           }
           yield* querySession.messages.pipe(
+            Stream.map((message) => withoutCustomApiKey(message, adapterOptions.settings)),
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.gen(function* () {

@@ -345,9 +345,11 @@ describe("CodexAdapter native protocol logging", () => {
       };
       const threadId = ThreadId.make("thread-1");
       const providerSessionId = ProviderSessionId.make("provider-session-1");
+      const customApiKey = "custom-gw-token-0123456789";
       const protocolLogger = CodexAdapter.makeCodexAppServerProtocolLogger({
         nativeEventLogger: logger,
         providerSessionId,
+        customApiKey,
       });
 
       assert.notEqual(protocolLogger, undefined);
@@ -407,6 +409,7 @@ describe("CodexAdapter native protocol logging", () => {
               "X-Access-Key": "secret-access-key",
             },
             env: { AWS_ACCESS_KEY_ID: "secret-aws-key" },
+            error: { message: `401 Unauthorized: Invalid key ${customApiKey}` },
             usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
           },
         },
@@ -436,6 +439,7 @@ describe("CodexAdapter native protocol logging", () => {
               // A user MCP server's variables are hidden whatever they're called.
               http_headers: { Authorization: "[REDACTED]", "X-Access-Key": "[REDACTED]" },
               env: { AWS_ACCESS_KEY_ID: "[REDACTED]" },
+              error: { message: "401 Unauthorized: Invalid key [redacted]" },
               usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
             },
           },
@@ -597,6 +601,7 @@ describe("CodexAdapter fork boundary", () => {
 });
 
 const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
+const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const CHATGPT_SHARING_LIMIT_MESSAGE =
   "stream disconnected before completion: The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.";
 const CODEX_TEST_MODEL_SELECTION = {
@@ -649,6 +654,7 @@ const deriveCodexTurnId = (nativeTurnId: string) =>
 const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(function* (
   options: {
     readonly scenario?: string;
+    readonly settings?: Partial<CodexSettings>;
     readonly client?: FakeCodexClientOptions;
     readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
     readonly compatibility?: CodexAdapter.CodexAdapterOptions["compatibility"];
@@ -676,7 +682,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     : baseServerConfig;
   const adapter = yield* CodexAdapter.makeCodexAdapter({
     instanceId: CODEX_DEFAULT_INSTANCE_ID,
-    settings: DEFAULT_CODEX_SETTINGS,
+    settings: { ...DEFAULT_CODEX_SETTINGS, ...options.settings },
     environment: {},
     clientFactory: {
       open: () =>
@@ -5586,6 +5592,69 @@ describe("CodexAdapter background commands, Stop containment & MCP apps", () => 
 
 describe("CodexAdapter subagents, rollback, fork & unconfirmed Stop", () => {
   const childThreadId = "native-child-thread";
+
+  it.effect("keeps a custom API key quoted in the endpoint's errors out of every event", () =>
+    Effect.gen(function* () {
+      const customApiKey = "custom-gw-token-0123456789";
+      const refusal = `401 Unauthorized: Key Bearer ${customApiKey} may not use this model`;
+      const { harness, thread } = yield* openCodexHarness({
+        scenario: "codex-custom-api-key",
+        settings: { customApiEnabled: true, customApiKey },
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              const fail = (turn: { readonly threadId: string; readonly turnId: string }) =>
+                Effect.gen(function* () {
+                  yield* controller.emitError({
+                    ...turn,
+                    willRetry: true,
+                    message: "Reconnecting... 1/1",
+                    additionalDetails: refusal,
+                  });
+                  yield* controller.emitError({ ...turn, willRetry: false, message: refusal });
+                  yield* controller.completeTurn({
+                    ...turn,
+                    status: "failed",
+                    error: { message: refusal },
+                  });
+                });
+              yield* controller.emitSubagentStarted({
+                parentThreadId: threadId,
+                parentTurnId: turnId,
+                childThreadId,
+                childTurnId: "child-turn-1",
+              });
+              yield* fail({ threadId: childThreadId, turnId: "child-turn-1" });
+              yield* controller.emitItem({
+                phase: "completed",
+                threadId,
+                turnId,
+                item: {
+                  type: "collabAgentToolCall",
+                  id: "wait-1",
+                  tool: "wait",
+                  status: "completed",
+                  senderThreadId: threadId,
+                  receiverThreadIds: [childThreadId],
+                  agentsStates: { [childThreadId]: { status: "errored", message: refusal } },
+                },
+              });
+              yield* controller.emitAgentText({
+                threadId,
+                turnId,
+                text: `The helper failed: ${refusal}`,
+              });
+              yield* fail({ threadId, turnId });
+            }),
+        },
+      });
+      yield* thread.turn("Continue.");
+      assert.include(harness.subagents().at(-1)?.result, "Key Bearer [redacted] may not");
+      const events = encodeJsonString(harness.events());
+      assert.include(events, "The helper failed: 401 Unauthorized: Key Bearer [redacted]");
+      assert.notInclude(events, customApiKey);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 
   it.effect(
     "wakes the parent when a native child finishes after the parent's turn, but not during a second root turn",

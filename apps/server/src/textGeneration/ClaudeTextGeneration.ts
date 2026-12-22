@@ -40,7 +40,7 @@ import {
 } from "../provider/Drivers/ClaudeHome.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
-import { prepareClaudeCustomApiLaunch } from "../provider/CustomApiLaunch.ts";
+import { prepareClaudeCustomApiLaunch, scrubCustomApiKey } from "../provider/CustomApiLaunch.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 
@@ -474,9 +474,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         if (exitCode === 0) return Effect.succeed(stdout);
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
-        const detail =
+        const detail = scrubCustomApiKey(
           claudeErrorResult(stdoutDetail) ??
-          (stderrDetail.length > 0 ? stderrDetail : stdoutDetail);
+            (stderrDetail.length > 0 ? stderrDetail : stdoutDetail),
+          claudeSettings.customApiKey,
+        );
         return Effect.fail(
           new TextGenerationError({
             operation,

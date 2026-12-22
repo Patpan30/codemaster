@@ -32,6 +32,7 @@ import {
   CODEX_CUSTOM_API_ENV_KEY,
   CUSTOM_API_MISSING_KEY_MESSAGE,
   hasResolvedCustomApiKey,
+  scrubCustomApiKey,
 } from "../provider/CustomApiLaunch.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
@@ -470,7 +471,10 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       if (exitCode !== 0) {
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
-        const detail = stderrDetail.length > 0 ? stderrDetail : stdoutDetail;
+        const detail = scrubCustomApiKey(
+          stderrDetail.length > 0 ? stderrDetail : stdoutDetail,
+          baseConfig.customApiKey,
+        );
         return yield* new TextGenerationError({
           operation,
           detail:

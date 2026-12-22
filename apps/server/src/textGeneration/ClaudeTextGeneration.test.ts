@@ -207,7 +207,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
   );
 
   it.effect(
-    "applies custom API flag settings without leaking the key and rejects conflicting settings.json auth",
+    "applies custom API flag settings, rejects conflicting settings.json auth, and never leaks the key",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -264,31 +264,47 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           path.join(conflictHome, "settings.json"),
           JSON.stringify({ env: { ANTHROPIC_AUTH_TOKEN: "" } }),
         );
-        const failure = yield* withFakeClaudeEnv(
-          {
-            output: JSON.stringify({ structured_output: { title: "Should not run" } }),
-            claudeConfig: {
-              homePath: conflictHome,
-              customApiEnabled: true,
-              customApiBaseUrl: "https://gateway.example.com",
-              customApiKey: fakeKey,
-              customApiDefaultModel: "qwen/qwen3-coder",
-              customModels: ["qwen/qwen3-coder"],
+        const titleFailure = (homePath: string, cli: { output: string; exitCode?: number }) =>
+          withFakeClaudeEnv(
+            {
+              ...cli,
+              claudeConfig: {
+                homePath,
+                customApiEnabled: true,
+                customApiBaseUrl: "https://gateway.example.com",
+                customApiKey: fakeKey,
+                customApiDefaultModel: "qwen/qwen3-coder",
+                customModels: ["qwen/qwen3-coder"],
+              },
             },
-          },
-          (textGeneration) =>
-            textGeneration
-              .generateThreadTitle({
-                cwd: process.cwd(),
-                message: "Write a short title",
-                modelSelection: {
-                  instanceId: ProviderInstanceId.make("claudeAgent_custom"),
-                  model: "qwen/qwen3-coder",
-                },
-              })
-              .pipe(Effect.flip),
+            (textGeneration) =>
+              textGeneration
+                .generateThreadTitle({
+                  cwd: process.cwd(),
+                  message: "Write a short title",
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent_custom"),
+                    model: "qwen/qwen3-coder",
+                  },
+                })
+                .pipe(Effect.flip),
+          );
+        const conflict = yield* titleFailure(conflictHome, {
+          output: JSON.stringify({ structured_output: { title: "Should not run" } }),
+        });
+        expect(conflict.detail).toContain("env.ANTHROPIC_AUTH_TOKEN");
+
+        const refused = yield* titleFailure(cleanHome, {
+          output: JSON.stringify({
+            is_error: true,
+            api_error_status: 401,
+            result: `API Error: 401 Invalid key ${fakeKey}`,
+          }),
+          exitCode: 1,
+        });
+        expect(refused.detail).toBe(
+          "Claude CLI command failed: API Error: 401 Invalid key [redacted]",
         );
-        expect(failure.detail).toContain("env.ANTHROPIC_AUTH_TOKEN");
       }),
   );
 

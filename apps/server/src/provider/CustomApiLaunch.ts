@@ -62,17 +62,33 @@ export function hasResolvedCustomApiKey(value: ClaudeSettings["customApiKey"]): 
   return readPlainSecret(value).length > 0;
 }
 
-const MIN_SCRUBBABLE_SECRET_LENGTH = 8;
+/** Local servers take placeholders such as `lm-studio`, which model names and prose can contain. */
+function isPlaceholderKey(key: string): boolean {
+  return key.length < 8 || (key.length < 20 && !/\d/.test(key));
+}
 
 export function scrubCustomApiKey(text: string, key: ClaudeSettings["customApiKey"]): string {
   const secret = readPlainSecret(key);
-  if (secret.length < MIN_SCRUBBABLE_SECRET_LENGTH) return text;
+  if (isPlaceholderKey(secret)) return text;
   let scrubbed = text.replaceAll(secret, "[redacted]");
   const encoded = encodeURIComponent(secret);
   if (encoded !== secret) {
     scrubbed = scrubbed.replaceAll(encoded, "[redacted]");
   }
   return scrubbed;
+}
+
+/** The same JSON value with the key scrubbed from every string in it. */
+export function scrubCustomApiKeyDeep<T>(value: T, key: ClaudeSettings["customApiKey"]): T;
+export function scrubCustomApiKeyDeep(value: unknown, key: ClaudeSettings["customApiKey"]) {
+  if (isPlaceholderKey(readPlainSecret(key))) return value;
+  const scrub = (entry: unknown): unknown => {
+    if (typeof entry === "string") return scrubCustomApiKey(entry, key);
+    if (Array.isArray(entry)) return entry.map(scrub);
+    if (typeof entry !== "object" || entry === null) return entry;
+    return Object.fromEntries(Object.entries(entry).map(([name, nested]) => [name, scrub(nested)]));
+  };
+  return scrub(value);
 }
 
 export function customApiProviderModels(

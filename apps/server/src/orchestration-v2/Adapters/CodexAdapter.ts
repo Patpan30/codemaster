@@ -163,7 +163,7 @@ import {
   buildCodexCustomApiLaunch,
   CUSTOM_API_MISSING_KEY_MESSAGE,
   hasResolvedCustomApiKey,
-  scrubCustomApiKey,
+  scrubCustomApiKeyDeep,
 } from "../../provider/CustomApiLaunch.ts";
 import {
   boundProviderEventForLogging,
@@ -1512,22 +1512,35 @@ function failureResetAt(
   );
 }
 
+/** Endpoint errors can quote the caller's key, and both Codex and the model repeat them. */
+function withoutCustomApiKey(
+  client: Effect.Success<ReturnType<CodexAppServerClientFactoryShape["open"]>>,
+  settings: CodexSettings,
+): typeof client {
+  if (settings.customApiEnabled !== true) return client;
+  return {
+    ...client,
+    handleServerNotification: (method, handler) =>
+      client.handleServerNotification(method, (payload) =>
+        handler(scrubCustomApiKeyDeep(payload, settings.customApiKey)),
+      ),
+  };
+}
+
 const CODEX_CUSTOM_API_RATE_LIMIT_BASE =
   "The custom API rate-limited this request (HTTP 429). Try again shortly.";
 
 function sanitizeCodexCustomApiFailure(
   failure: OrchestrationV2ProviderFailure,
   endpointDetail: string | undefined,
-  customApiKey: CodexSettings["customApiKey"],
   isRateLimited: boolean,
 ): OrchestrationV2ProviderFailure {
-  const scrubbedDetail =
-    endpointDetail !== undefined ? scrubCustomApiKey(endpointDetail, customApiKey).trim() : "";
+  const detail = endpointDetail?.trim() ?? "";
   const message = isRateLimited
-    ? scrubbedDetail.length > 0 && !scrubbedDetail.startsWith(CODEX_CUSTOM_API_RATE_LIMIT_BASE)
-      ? `${CODEX_CUSTOM_API_RATE_LIMIT_BASE}\n${scrubbedDetail}`
-      : scrubbedDetail.startsWith(CODEX_CUSTOM_API_RATE_LIMIT_BASE)
-        ? scrubbedDetail
+    ? detail.length > 0 && !detail.startsWith(CODEX_CUSTOM_API_RATE_LIMIT_BASE)
+      ? `${CODEX_CUSTOM_API_RATE_LIMIT_BASE}\n${detail}`
+      : detail.startsWith(CODEX_CUSTOM_API_RATE_LIMIT_BASE)
+        ? detail
         : CODEX_CUSTOM_API_RATE_LIMIT_BASE
     : failure.message;
   return {
@@ -2138,6 +2151,7 @@ function makeCodexProtocolThreadRouter() {
 export function makeCodexAppServerProtocolLogger(input: {
   readonly nativeEventLogger: ProviderEventLoggers.EventNdjsonLogger | undefined;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  readonly customApiKey: CodexSettings["customApiKey"];
 }): CodexClient.CodexAppServerClientOptions["logger"] | undefined {
   const { nativeEventLogger } = input;
   if (nativeEventLogger === undefined) {
@@ -2155,7 +2169,10 @@ export function makeCodexAppServerProtocolLogger(input: {
           protocol: "codex.app-server",
           kind: "protocol",
           providerSessionId: input.providerSessionId,
-          event: redactCodexProtocolValue(boundProviderEventForLogging(event)),
+          event: scrubCustomApiKeyDeep(
+            redactCodexProtocolValue(boundProviderEventForLogging(event)),
+            input.customApiKey,
+          ),
         },
         threadId,
       )
@@ -2279,6 +2296,7 @@ export const openCodexAppServerClient: (
   const protocolLogger = makeCodexAppServerProtocolLogger({
     nativeEventLogger,
     providerSessionId: input.providerSessionId,
+    customApiKey: input.settings.customApiKey,
   });
   const clientOptions: CodexClient.CodexAppServerClientOptions =
     protocolLogger === undefined
@@ -2502,14 +2520,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             cause: new Error(CUSTOM_API_MISSING_KEY_MESSAGE),
           });
         }
-        const client = yield* clientFactory.open({
-          instanceId: adapterOptions.instanceId,
-          threadId: input.threadId,
-          providerSessionId: input.providerSessionId,
-          runtimePolicy: input.runtimePolicy,
-          settings: sessionSettings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
-        });
+        const client = withoutCustomApiKey(
+          yield* clientFactory.open({
+            instanceId: adapterOptions.instanceId,
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            runtimePolicy: input.runtimePolicy,
+            settings: sessionSettings,
+            environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          }),
+          sessionSettings,
+        );
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
@@ -6346,12 +6367,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             if (!payload.willRetry) {
               const endpointMessage =
                 payload.error.additionalDetails?.trim() || payload.error.message;
-              const scrubbedEndpointMessage = isCustomApi
-                ? scrubCustomApiKey(endpointMessage, adapterOptions.settings.customApiKey)
-                : endpointMessage;
               const rawFailure = withCodexManagedFailure(
                 makeProviderFailure({
-                  message: scrubbedEndpointMessage,
+                  message: endpointMessage,
                   code: notificationCode,
                   class: codexTerminalFailureClass(
                     payload.error.codexErrorInfo,
@@ -6368,12 +6386,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ? {}
                   : { errorInfo: payload.error.codexErrorInfo }),
                 failure: isCustomApi
-                  ? sanitizeCodexCustomApiFailure(
-                      rawFailure,
-                      endpointMessage,
-                      adapterOptions.settings.customApiKey,
-                      isRateLimited,
-                    )
+                  ? sanitizeCodexCustomApiFailure(rawFailure, endpointMessage, isRateLimited)
                   : rawFailure,
               };
               return;
@@ -6404,9 +6417,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 : additionalDetails;
             const rawRetryFailure = withCodexManagedFailure(
               makeProviderFailure({
-                message: isCustomApi
-                  ? scrubCustomApiKey(retryEndpointMessage, adapterOptions.settings.customApiKey)
-                  : retryEndpointMessage,
+                message: retryEndpointMessage,
                 code,
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
                   ? isCustomApi
@@ -6420,12 +6431,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               payload.error,
             );
             const failure = isCustomApi
-              ? sanitizeCodexCustomApiFailure(
-                  rawRetryFailure,
-                  retryEndpointMessage,
-                  adapterOptions.settings.customApiKey,
-                  isRateLimited,
-                )
+              ? sanitizeCodexCustomApiFailure(rawRetryFailure, retryEndpointMessage, isRateLimited)
               : rawRetryFailure;
             const itemOrdinal =
               previous?.itemOrdinal ??
@@ -7741,15 +7747,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   input.failureMessage === previousFailure.nativeMessage) &&
                 (failureCode === undefined || failureCode === previousFailure.nativeCode) &&
                 (!completionHasClass || previousFailure.failure.class === failureClass);
-              const scrubbedTerminalInput =
-                isCustomApi && input.failureMessage !== undefined
-                  ? scrubCustomApiKey(input.failureMessage, adapterOptions.settings.customApiKey)
-                  : input.failureMessage;
               let failure = reusedPrevious
                 ? previousFailure.failure
                 : withCodexManagedFailure(
                     makeProviderFailure({
-                      message: scrubbedTerminalInput,
+                      message: input.failureMessage,
                       code: failureCode,
                       class: failureClass,
                     }),
@@ -7794,7 +7796,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 failure = sanitizeCodexCustomApiFailure(
                   failure,
                   reusedPrevious ? failure.message : input.failureMessage,
-                  adapterOptions.settings.customApiKey,
                   isRateLimited,
                 );
               }

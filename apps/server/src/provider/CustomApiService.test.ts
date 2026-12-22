@@ -431,23 +431,25 @@ describe("CustomApiService", () => {
     }),
   );
 
-  it.effect("does not scrub short placeholder keys (< 8 chars) from model IDs or messages", () =>
+  it.effect("does not scrub placeholder keys from model IDs or messages", () =>
     Effect.gen(function* () {
-      const layer = makeTestLayer((request) =>
-        Effect.succeed(
-          jsonResponse(request, 200, {
-            data: [{ id: "ollama/qwen3", display_name: "Ollama Qwen3" }],
-          }),
-        ),
-      );
-      const service = yield* CustomApiService.CustomApiService.pipe(Effect.provide(layer));
-      const res = yield* service.listModels({
-        driver: "claudeAgent",
-        baseUrl: "http://127.0.0.1:11434",
-        apiKey: "ollama",
-      });
-      expect(res.ok).toBe(true);
-      expect(res.models).toEqual([{ id: "ollama/qwen3", name: "Ollama Qwen3" }]);
+      for (const apiKey of ["ollama", "lm-studio"]) {
+        const layer = makeTestLayer((request) =>
+          Effect.succeed(
+            jsonResponse(request, 200, {
+              data: [{ id: `${apiKey}/qwen3`, display_name: "Qwen3" }],
+            }),
+          ),
+        );
+        const service = yield* CustomApiService.CustomApiService.pipe(Effect.provide(layer));
+        const res = yield* service.listModels({
+          driver: "claudeAgent",
+          baseUrl: "http://127.0.0.1:11434",
+          apiKey,
+        });
+        expect(res.ok).toBe(true);
+        expect(res.models).toEqual([{ id: `${apiKey}/qwen3`, name: "Qwen3" }]);
+      }
 
       const singleCharLayer = makeTestLayer((request) =>
         Effect.succeed(jsonResponse(request, 401, { error: { message: "bad auth" } })),
@@ -707,7 +709,7 @@ describe("CustomApiService", () => {
             ? jsonResponse(request, 404, { message: "not found" })
             : jsonResponse(request, 200, {
                 type: "error",
-                error: { type: "overloaded_error", message: "Upstream failed for sk-fake-key" },
+                error: { type: "overloaded_error", message: "Upstream failed for sk-fake-key-01" },
               }),
         ),
       );
@@ -717,13 +719,13 @@ describe("CustomApiService", () => {
       const claudeErr = yield* claudeErrService.testConnection({
         driver: "claudeAgent",
         baseUrl: "https://gw.example.com",
-        apiKey: "sk-fake-key",
+        apiKey: "sk-fake-key-01",
         model: "m1",
       });
       expect(claudeErr.ok).toBe(false);
       expect(claudeErr.category).toBe("api_error");
       expect(claudeErr.message).toContain("[redacted]");
-      expect(claudeErr.message).not.toContain("sk-fake-key");
+      expect(claudeErr.message).not.toContain("sk-fake-key-01");
 
       // Codex 200 body with status: "failed" fails.
       const codexFailedLayer = makeTestLayer((request) =>
