@@ -566,6 +566,10 @@ const probeClaudeCapabilities = (
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
     const launchAuthEnv = yield* readClaudeLaunchArgAuthEnv(claudeSettings);
+    // Model discovery sends the key to whatever base URL a project's own settings name.
+    const settingsEnv = claudeSettings.customApiEnabled
+      ? { ...launchAuthEnv, CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0" }
+      : launchAuthEnv;
     const executablePath = yield* resolveClaudeSdkExecutablePath(
       claudeSettings.binaryPath,
       claudeEnvironment,
@@ -576,12 +580,12 @@ const probeClaudeCapabilities = (
       ? claudeGatewayDiscoveryGraceMs({
           ...claudeEnvironment,
           ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
-          ...launchAuthEnv,
+          ...settingsEnv,
         })
       : 0;
     // A private file keeps launch credentials off argv and at --settings precedence, as in chat.
     let settingsFile: string | undefined;
-    if (Object.keys(launchAuthEnv).length > 0) {
+    if (Object.keys(settingsEnv).length > 0) {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       settingsFile = path.join(
@@ -592,7 +596,7 @@ const probeClaudeCapabilities = (
         settingsFile,
         yield* encodeClaudeProbeSettingsFile({
           ...CLAUDE_CAPABILITIES_PROBE_SETTINGS,
-          env: launchAuthEnv,
+          env: settingsEnv,
         }),
         { mode: 0o600 },
       );
@@ -734,6 +738,10 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   return yield* spawnAndCollect(claudeSettings.binaryPath, command);
 });
 
+/** Without its key, a custom API's CLI would use an OAuth login in the same folder. */
+const lacksCustomApiKey = (settings: ClaudeSettings) =>
+  settings.customApiEnabled && !hasResolvedCustomApiKey(settings.customApiKey);
+
 export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnapshot")(function* (
   claudeSettings: ClaudeSettings,
   machineSnapshot: ServerProvider,
@@ -744,7 +752,7 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
-  if (!claudeSettings.enabled) return machineSnapshot;
+  if (!claudeSettings.enabled || lacksCustomApiKey(claudeSettings)) return machineSnapshot;
   const skills = yield* discoverClaudeSkills(claudeSettings, cwd, environment);
   const fileSystem = yield* FileSystem.FileSystem;
   // A deleted worktree can never answer the probe. Pending would make clients rescan it forever.
@@ -889,9 +897,11 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     ? undefined
     : formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
 
-  const probeResult = resolveCapabilities
-    ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
-    : undefined;
+  const lacksKey = lacksCustomApiKey(claudeSettings);
+  const probeResult =
+    resolveCapabilities && !lacksKey
+      ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
+      : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
@@ -903,7 +913,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 
   if (claudeSettings.customApiEnabled) {
     const endpoint = customApiEndpointOrigin(claudeSettings.customApiBaseUrl) ?? undefined;
-    const hasKey = hasResolvedCustomApiKey(claudeSettings.customApiKey);
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
       enabled: claudeSettings.enabled,
@@ -914,10 +923,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       probe: {
         installed: true,
         version: parsedVersion,
-        status: hasKey ? "ready" : "error",
-        ...(hasKey ? {} : { message: CUSTOM_API_MISSING_KEY_MESSAGE }),
+        status: lacksKey ? "error" : "ready",
+        ...(lacksKey ? { message: CUSTOM_API_MISSING_KEY_MESSAGE } : {}),
         auth: {
-          status: hasKey ? "authenticated" : "unauthenticated",
+          status: lacksKey ? "unauthenticated" : "authenticated",
           type: "customApi",
           label: "Custom API",
           ...(endpoint ? { endpoint } : {}),
