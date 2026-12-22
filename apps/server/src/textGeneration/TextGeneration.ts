@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import {
+  isCustomApiConfig,
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
@@ -133,7 +134,8 @@ export const make = Effect.gen(function* () {
           (instanceId, _driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
+              (instanceId === rejected.instanceId) === sameInstance &&
+              (!sameInstance || model !== rejected.model) &&
               provider?.enabled === true &&
               resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
               provider.installed &&
@@ -149,8 +151,14 @@ export const make = Effect.gen(function* () {
           },
           { defaultModelSelection: settings.defaultModelSelection },
         );
+      // The user may have picked a custom API to keep this text off other services, so one that
+      // is on but not working reports why instead.
+      const keepsInstance =
+        !selectedDisabled &&
+        isCustomApiConfig(settings.providerInstances[rejected.instanceId]?.config);
       // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+      selection =
+        (keepsInstance ? undefined : fallbackWhere(false)) ?? fallbackWhere(true) ?? selection;
     }
     if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
