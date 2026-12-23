@@ -1,6 +1,7 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 import { mSource, getMessages, msg, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -550,6 +551,7 @@ export function resolveComposerProviderSelection(input: {
   entries: ReadonlyArray<ProviderInstanceEntry>;
   candidateInstanceIds: ReadonlyArray<ProviderInstanceId | null | undefined>;
   lockedProvider: ProviderDriverKind | null;
+  /** The account a started thread runs on. */
   lockedInstanceId: ProviderInstanceId | null | undefined;
 }) {
   const requestedInstanceId = input.candidateInstanceIds.find(
@@ -560,9 +562,9 @@ export function resolveComposerProviderSelection(input: {
     input.entries.find((entry) => entry.instanceId === requestedInstanceId)?.driverKind ??
     input.entries[0]?.driverKind ??
     ProviderDriverKind.make("unconfigured");
+  const lockedEntry = input.entries.find((entry) => entry.instanceId === input.lockedInstanceId);
   const lockedContinuationGroupKey = input.lockedProvider
-    ? (input.entries.find((entry) => entry.instanceId === input.lockedInstanceId)
-        ?.continuationGroupKey ?? null)
+    ? (lockedEntry?.continuationGroupKey ?? null)
     : null;
   // Missing metadata must not move Antigravity history into another Google profile.
   const requiresExactInstance =
@@ -573,6 +575,8 @@ export function resolveComposerProviderSelection(input: {
     (entry) =>
       (!input.lockedProvider || entry.driverKind === input.lockedProvider) &&
       (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey) &&
+      (!lockedEntry ||
+        areAuthTypesSwitchCompatible(lockedEntry.snapshot.auth, entry.snapshot.auth)) &&
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
   const selectedProviderEntry =
@@ -983,6 +987,7 @@ export function getStartedThreadModelChangeBlockReason(
     currentModelSelection: ModelSelection;
     currentProviderInstanceId?: ModelSelection["instanceId"] | null | undefined;
     nextModelSelection: ModelSelection;
+    providers?: ReadonlyArray<Pick<ServerProvider, "instanceId" | "auth">> | undefined;
   },
   resolve: MessageResolver = mSource,
 ): { title: string; description: string } | null {
@@ -993,10 +998,28 @@ export function getStartedThreadModelChangeBlockReason(
     ...input.currentModelSelection,
     instanceId: input.currentProviderInstanceId ?? input.currentModelSelection.instanceId,
   };
+  if (currentModelSelection.instanceId === input.nextModelSelection.instanceId) {
+    return null;
+  }
+  const currentProvider = input.providers?.find(
+    (provider) => provider.instanceId === currentModelSelection.instanceId,
+  );
+  const nextProvider = input.providers?.find(
+    (provider) => provider.instanceId === input.nextModelSelection.instanceId,
+  );
   if (
-    currentModelSelection.instanceId === input.nextModelSelection.instanceId ||
-    input.supportsProviderSwitchingViaHandoff === true
+    currentProvider !== undefined &&
+    nextProvider !== undefined &&
+    !areAuthTypesSwitchCompatible(currentProvider.auth, nextProvider.auth)
   ) {
+    return {
+      title: resolve(msg("Start a new chat to switch accounts")),
+      description: resolve(
+        msg("Threads cannot switch between a custom API provider and an OAuth account."),
+      ),
+    };
+  }
+  if (input.supportsProviderSwitchingViaHandoff === true) {
     return null;
   }
   return {

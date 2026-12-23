@@ -2429,10 +2429,16 @@
   "4763a31cc2958f08": "Wątki, które zarchiwizujesz, pojawią się tutaj.",
   "14e2cedff2cdec36": ["Nie udało się zapisać konta ", ["provider"], "."],
   "2b2a670d42a82cb0": "Wyłączone",
+  "65549e7ced7c3dde": "Niestandardowe API",
   "2c5ad3233c3687d6": "Zalogowano",
   "2da10feda785e931": "Nie zalogowano",
   "0ff2465b58b32b0c": "Niezainstalowane",
   "9b8cb359d2026cd5": ["Usunąć ", ["account"], "?"],
+  "fa42fa2d5b81cf8d": [
+    "Zniknie z selektora modeli na ",
+    ["environment"],
+    ". Klucz API zostanie usunięty z serwera."
+  ],
   "bf97ec2bcc7c633a": [
     "Pozostawia to selektor modeli na ",
     ["environment"],
@@ -3463,6 +3469,7 @@
     ["provider"],
     ", z którym to konto jest zalogowane."
   ],
+  "766592e11b700bf3": "Dostawców niestandardowego API można edytować tylko w aplikacji komputerowej lub w przeglądarce.",
   "5b811fe10c8da6b8": "Not available yet",
   "fc230b458d2e6847": ["Nie znaleziono wydania ", ["channel"], "."],
   "eef2e73fa6620cea": "pinned by the markdown fork",
@@ -4256,6 +4263,7 @@
   "3ef8f53ea80006dd": [["accounts"], ". Open ChatGPT with the account you connected."],
   "1970dd579f8318a4": "Przetworzone tokeny",
   "4564e9e5b4079c9a": "Brak aktywności w tym oknie.",
+  "962f96a02b1421e8": "Tylko tokeny",
   "09babaefe414c995": [["tokens"], " na aktywną godzinę"],
   "e21525aaf4d46f6c": [["tokens"], " na aktywny dzień"],
   "3871b65032981a52": "Oszczędności cache",

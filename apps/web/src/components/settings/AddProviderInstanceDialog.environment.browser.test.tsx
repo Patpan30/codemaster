@@ -10,6 +10,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
 
+const customApiMocks = vi.hoisted(() => ({
+  listModels: vi.fn(),
+  testConnection: vi.fn(),
+}));
 const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
@@ -45,12 +49,25 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
   useEnvironmentSettings: settingsHooks.read as never,
   usePersistEnvironmentProviderInstanceMutation: settingsHooks.useMutation as never,
 }));
+vi.mock(import("../../state/use-atom-command"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useAtomCommand: ((command: unknown) => {
+      if (command === "mock:listCustomApiModels") return customApiMocks.listModels;
+      if (command === "mock:testCustomApiConnection") return customApiMocks.testConnection;
+      return actual.useAtomCommand(command as never);
+    }) as typeof actual.useAtomCommand,
+  };
+});
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      listCustomApiModels: "mock:listCustomApiModels" as never,
+      testCustomApiConnection: "mock:testCustomApiConnection" as never,
       configValueAtom: (() =>
         Atom.make({
           environment: {
@@ -166,6 +183,8 @@ function setup() {
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
   settingsHooks.mutate.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
   settingsHooks.useMutation.mockReset().mockReturnValue(settingsHooks.mutate);
+  customApiMocks.listModels.mockReset();
+  customApiMocks.testConnection.mockReset();
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
@@ -366,5 +385,134 @@ describe("AddProviderInstanceDialog environment routing", () => {
     });
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
     expect(signInStep()).toBeNull();
+  });
+
+  it("configures a Claude Custom API provider with Fetch models, Test connection states, and blocks Save on failure", async () => {
+    setup();
+    customApiMocks.listModels.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        ok: true,
+        normalizedBaseUrl: "https://openrouter.ai/api",
+        models: [{ id: "anthropic/claude-sonnet-4" }, { id: "anthropic/claude-haiku-4" }],
+      },
+    });
+    customApiMocks.testConnection.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        ok: false,
+        normalizedBaseUrl: "https://openrouter.ai/api",
+        category: "auth_rejected",
+        message: "API key rejected (HTTP 401).",
+      },
+    });
+
+    await using _screen = await render(dialog());
+    // Choose Claude Code on step 0, then enter Custom API mode.
+    const claudeOption = [...document.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Claude"),
+    );
+    expect(claudeOption).toBeDefined();
+    await act(async () => (claudeOption as HTMLElement).click());
+    await click("Custom API");
+
+    // Display name is required before advancing.
+    await click("Next");
+    expect(document.body.textContent).toContain("Display name is required.");
+
+    await type("#add-provider-label", "OpenRouter");
+    await click("Next");
+
+    await type("#add-provider-claudeAgent-custom-api-base-url", "https://openrouter.ai/api/v1");
+    await type("#add-provider-claudeAgent-custom-api-key", "sk-or-test");
+
+    await click("Fetch models");
+    expect(customApiMocks.listModels).toHaveBeenCalledWith({
+      environmentId: remoteEnvironmentId,
+      input: {
+        driver: "claudeAgent",
+        baseUrl: "https://openrouter.ai/api",
+        apiKey: "sk-or-test",
+      },
+    });
+
+    await click("anthropic/claude-sonnet-4");
+    await type("#add-provider-claudeAgent-custom-api-add-model", "deepseek/r1");
+    await click("Add model");
+
+    // Failing test shows the error and blocks Save.
+    await click("Test connection");
+    expect(document.body.textContent).toContain("API key rejected (HTTP 401).");
+    await click("Save");
+    expect(settingsHooks.mutate).not.toHaveBeenCalled();
+
+    // Passing test allows Save without re-testing and persists normalized config.
+    customApiMocks.testConnection.mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        ok: true,
+        normalizedBaseUrl: "https://openrouter.ai/api",
+        testedModel: "anthropic/claude-sonnet-4",
+        message: "Connected to https://openrouter.ai/api using anthropic/claude-sonnet-4.",
+      },
+    });
+    await click("Test connection");
+    expect(document.body.textContent).toContain(
+      "Connected to https://openrouter.ai/api using anthropic/claude-sonnet-4.",
+    );
+
+    const callsBeforeSave = customApiMocks.testConnection.mock.calls.length;
+    await click("Save");
+    expect(customApiMocks.testConnection.mock.calls.length).toBe(callsBeforeSave);
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_openrouter",
+      instance: {
+        driver: "claudeAgent",
+        enabled: true,
+        usageAccess: "allowed",
+        displayName: "OpenRouter",
+        accentColor: expect.any(String),
+        config: {
+          isolationMode: "shared",
+          customApiEnabled: true,
+          customApiBaseUrl: "https://openrouter.ai/api",
+          customApiKey: "sk-or-test",
+          customModels: ["anthropic/claude-sonnet-4", "deepseek/r1"],
+          customApiDefaultModel: "anthropic/claude-sonnet-4",
+          customApiBackgroundModel: "",
+        },
+      },
+    });
+    expect(actions.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("resets Custom API mode when returning Back to step 0 so Sign in runs the non-custom flow", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    const claudeOption = [...document.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Claude"),
+    );
+    expect(claudeOption).toBeDefined();
+    await act(async () => (claudeOption as HTMLElement).click());
+    await click("Custom API");
+
+    // Return to step 0 and click Sign in to Claude.
+    await click("Back");
+    await click("Sign in to Claude");
+
+    expect(customApiMocks.testConnection).not.toHaveBeenCalled();
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_2",
+      instance: {
+        driver: "claudeAgent",
+        enabled: true,
+        accentColor: "#2563eb",
+        config: {
+          isolationMode: "shared",
+        },
+      },
+    });
   });
 });

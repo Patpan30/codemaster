@@ -2,7 +2,10 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
+import {
+  resolveUnstartedThreadModelSelection,
+  startedThreadInstanceId,
+} from "@t3tools/client-runtime/state/unstarted-thread-model";
 import {
   DEFAULT_SERVER_SETTINGS,
   managedRuntimeModeDenial,
@@ -138,7 +141,12 @@ export function useThreadPicks(ref: ThreadRef | null) {
         )
       : null) ??
     (draftProjectId ? defaultNewThreadModel(config, project) : null);
-  const options = buildModelOptions(config, selection, projectId);
+  const options = buildModelOptions(
+    config,
+    selection,
+    projectId,
+    shell ? startedThreadInstanceId(shell) : undefined,
+  );
   const current = findModelOption(config, options, selection);
   return {
     config,

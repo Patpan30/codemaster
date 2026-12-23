@@ -127,6 +127,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           supportsProviderSwitchingViaHandoff,
           currentModelSelection,
           currentProviderInstanceId: runtimeProviderInstanceId,
+          providers: providerStatuses,
         }
       : null,
     messages,
@@ -230,6 +231,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         currentModelSelection: activeThread.modelSelection,
         currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
         nextModelSelection,
+        providers: providerStatuses,
       },
       messages,
     );

@@ -13,13 +13,15 @@ import {
   COMPACTION_SUGGESTION_MIN_TOKENS,
   isClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
+import { isCustomApiAuth } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../handoff.ts";
 import type { ThreadStructure, ThreadStructureTurnItem } from "./models.ts";
 
-// Fallback TTL: Claude's 1h cache plus slack.
+// Fallback TTL: Claude's 1h subscription cache plus slack, or 5m for API-key/custom API auth.
 const CLAUDE_RESUME_COMPACTION_FALLBACK_MS = 70 * 60_000;
+const CLAUDE_API_RESUME_COMPACTION_FALLBACK_MS = 5 * 60_000;
 
 // A typed `/compact`, with or without instructions, is already the compaction. Queueing a
 // bare one ahead of it would run an uninstructed compaction first and charge for two.
@@ -282,6 +284,7 @@ export function resumeCompactionAvailableAtMs(input: {
   readonly usedTokens: number | null | undefined;
   readonly updatedAt: string | null | undefined;
   readonly promptCacheTtlMs?: number | undefined;
+  readonly isCustomApi?: boolean | undefined;
 }): number | null {
   if (
     input.provider !== "claudeAgent" ||
@@ -292,7 +295,10 @@ export function resumeCompactionAvailableAtMs(input: {
 
   const updatedAt = Date.parse(input.updatedAt ?? "");
   if (!Number.isFinite(updatedAt)) return null;
-  return updatedAt + (input.promptCacheTtlMs ?? CLAUDE_RESUME_COMPACTION_FALLBACK_MS);
+  const fallbackMs = input.isCustomApi
+    ? CLAUDE_API_RESUME_COMPACTION_FALLBACK_MS
+    : CLAUDE_RESUME_COMPACTION_FALLBACK_MS;
+  return updatedAt + (input.promptCacheTtlMs ?? fallbackMs);
 }
 
 export function shouldOfferResumeCompaction(input: {
@@ -300,6 +306,7 @@ export function shouldOfferResumeCompaction(input: {
   readonly usedTokens: number | null | undefined;
   readonly updatedAt: string | null | undefined;
   readonly promptCacheTtlMs?: number | undefined;
+  readonly isCustomApi?: boolean | undefined;
   readonly now: string;
 }): boolean {
   const availableAt = resumeCompactionAvailableAtMs(input);
@@ -384,12 +391,14 @@ export function compactBeforeSendTokens(input: {
     liveUsage,
     providerThread,
   );
+  const isCustomApi = isCustomApiAuth(provider.auth);
   return contextWindow !== null &&
     shouldOfferResumeCompaction({
       provider: provider.driver,
       usedTokens: contextWindow.usedTokens,
       updatedAt: contextWindow.updatedAt,
       promptCacheTtlMs: liveUsage?.promptCacheTtlMs,
+      isCustomApi,
       now: input.now,
     })
     ? contextWindow.usedTokens

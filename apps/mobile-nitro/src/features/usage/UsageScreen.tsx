@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import { usageProgress } from "@t3tools/client-runtime/state/usage-progress";
-import { type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProviderInstanceId,
+  type UsageProviderKind,
+} from "@t3tools/contracts";
 import {
   enumerateDays,
   enumerateHourStarts,
@@ -18,6 +23,7 @@ import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
 import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
 import {
   isModelCostUnknown,
+  resolveCustomApiSeriesColors,
   splitOutputTokens,
   type DailyTotals,
   type MergedUsage,
@@ -145,6 +151,25 @@ export function UsageScreen() {
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
+  const presentationsWithProviders = useAtomValue(
+    environmentPresentations.presentationsWithProvidersAtom,
+  );
+  const providerColors = useProviderColors();
+  const customApiAccentColors = new Map<ProviderInstanceId, string>();
+  for (const [id, presentation] of presentationsWithProviders) {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) continue;
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const accentColor = normalizeProviderAccentColor(provider.accentColor);
+      if (accentColor && !customApiAccentColors.has(provider.instanceId)) {
+        customApiAccentColors.set(provider.instanceId, accentColor);
+      }
+    }
+  }
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: merged.customApiProviders,
+    usedColors: merged.providers.map((entry) => providerColors[entry.provider]),
+    accentColors: customApiAccentColors,
+  });
   const progress = showingLimits
     ? { label: null, dimmed: false }
     : usageProgress(
@@ -196,6 +221,7 @@ export function UsageScreen() {
         costUsd: hour.costUsd,
         totalTokens: hour.totalTokens,
         byProvider: hour.byProvider,
+        ...(hour.byCustomApiProvider ? { byCustomApiProvider: hour.byCustomApiProvider } : {}),
       }))
     : merged.daily;
 
@@ -344,6 +370,7 @@ export function UsageScreen() {
     } else if (
       hiddenProviders.size > 0 &&
       merged.providers.length === 0 &&
+      merged.customApiProviders.length === 0 &&
       sourceMessages.length === 0 &&
       progress.label === null
     ) {
@@ -365,6 +392,7 @@ export function UsageScreen() {
         dim(
           <ChartCard
             merged={merged}
+            customApiColors={customApiColors}
             days={chartDays}
             daily={chartTotals}
             metric={metric}
@@ -544,6 +572,7 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
 
 function ChartCard(props: {
   readonly merged: MergedUsage;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
   readonly metric: UsageChartMetric;
@@ -563,7 +592,12 @@ function ChartCard(props: {
       ? formatHourShort(props.days[index] ?? "", props.timeZone)
       : formatDayShort(day, locale);
 
-  const chartDays = buildChartDays(props.days, props.daily, props.metric);
+  const chartDays = buildChartDays(
+    props.days,
+    props.daily,
+    props.metric,
+    props.merged.customApiProviders,
+  );
   const scrubbed =
     scrubIndex !== null && scrubIndex >= 0 && scrubIndex < chartDays.length
       ? chartDays[scrubIndex]!
@@ -593,7 +627,7 @@ function ChartCard(props: {
                   ? scrubbed.values
                       .map(
                         (entry) =>
-                          `${PROVIDER_LABEL[entry.provider]} ${
+                          `${entry.label ?? PROVIDER_LABEL[entry.provider]} ${
                             props.metric === "cost"
                               ? formatUsd(entry.value, locale)
                               : formatTokens(entry.value, locale)
@@ -623,6 +657,8 @@ function ChartCard(props: {
         <UsageDailyChart
           days={props.days}
           daily={props.daily}
+          customApiProviders={props.merged.customApiProviders}
+          customApiColors={props.customApiColors}
           metric={props.metric}
           height={CHART_HEIGHT}
           onSelectIndex={setScrubIndex}
@@ -645,6 +681,65 @@ function ChartCard(props: {
       {props.merged.providers.length > 0 ? (
         <UsageRows entries={props.merged.providers} metric={props.metric} />
       ) : null}
+      {props.merged.customApiProviders.length > 0 ? (
+        <CustomApiUsageRows
+          entries={props.merged.customApiProviders}
+          customApiColors={props.customApiColors}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function CustomApiUsageRows(props: {
+  readonly entries: MergedUsage["customApiProviders"];
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const colors = useProviderColors();
+  const locale = useFormattingLocale();
+  return (
+    <View layout={{ gap: 12 }}>
+      {props.entries.map((entry) => {
+        const tokens = formatTokens(entry.totalTokens, locale);
+        return (
+          <View
+            key={entry.providerInstanceId}
+            layout={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+          >
+            <ProviderIcon
+              driver={entry.provider === "claude" ? "claudeAgent" : entry.provider}
+              size={20}
+            />
+            <View layout={{ flex: 1, gap: 2 }}>
+              <Text fontSize={15} color={theme.foreground} numberOfLines={2}>
+                {entry.displayName}
+              </Text>
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <ColorKey
+                  color={
+                    props.customApiColors.get(entry.providerInstanceId) ?? colors[entry.provider]
+                  }
+                />
+                <Text fontSize={12} color={theme.secondary} numberOfLines={2} layout={{ flex: 1 }}>
+                  {[entry.endpointHost, sessionLabel(entry.sessions, locale, m)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </View>
+            </View>
+            <View layout={{ alignItems: "flex-end", gap: 2 }}>
+              <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
+                {tokens}
+              </Text>
+              <Text fontSize={12} color={theme.secondary}>
+                {m(msg("Tokens only"))}
+              </Text>
+            </View>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -668,18 +763,31 @@ function UsageRows(props: {
       {ordered.map((entry) => {
         const { provider } = entry;
         const model = "model" in entry;
+        const customApiModel = model && entry.excludeFromCost === true;
         const unpriced = model && isModelCostUnknown(entry);
-        const amount = unpriced
-          ? m(msg({ context: "model with no known price" })`Unpriced`)
-          : formatUsd(entry.costUsd, locale);
+        const amount = customApiModel
+          ? m(msg("Tokens only"))
+          : unpriced
+            ? m(msg({ context: "model with no known price" })`Unpriced`)
+            : formatUsd(entry.costUsd, locale);
         const tokens = formatTokens(entry.totalTokens, locale);
         const share =
           cost && unpriced
             ? null
             : formatPercent(cost ? entry.costShare : entry.tokenShare, undefined, locale);
+        const modelDetail =
+          model && customApiModel && entry.providerDisplayName
+            ? [entry.providerDisplayName, entry.customApiEndpointHost].filter(Boolean).join(" · ")
+            : PROVIDER_LABEL[provider];
         return (
           <View
-            key={model ? `${provider}:${entry.model}` : provider}
+            key={
+              model
+                ? entry.providerInstanceId
+                  ? `${provider}:${entry.providerInstanceId}:${entry.model}`
+                  : `${provider}:${entry.model}`
+                : provider
+            }
             layout={{ flexDirection: "row", alignItems: "center", gap: 10 }}
           >
             <ProviderIcon driver={provider === "claude" ? "claudeAgent" : provider} size={20} />
@@ -692,7 +800,7 @@ function UsageRows(props: {
                 <Text fontSize={12} color={theme.secondary} numberOfLines={2} layout={{ flex: 1 }}>
                   {[
                     share && (cost ? m(msg`${{ share }} of cost`) : m(msg`${{ share }} of tokens`)),
-                    model ? PROVIDER_LABEL[provider] : sessionLabel(entry.sessions, locale, m),
+                    model ? modelDetail : sessionLabel(entry.sessions, locale, m),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -701,10 +809,10 @@ function UsageRows(props: {
             </View>
             <View layout={{ alignItems: "flex-end", gap: 2 }}>
               <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
-                {cost ? amount : tokens}
+                {cost && !customApiModel ? amount : tokens}
               </Text>
               <Text fontSize={12} color={theme.secondary}>
-                {cost
+                {cost && !customApiModel
                   ? m(
                       msg`${plural({ count: Math.round(entry.totalTokens) }, { one: part`${{ tokens }} token`, other: part`${{ tokens }} tokens` })}`,
                     )
@@ -752,6 +860,7 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
   const observedInput = merged.uncachedInputTokens + merged.cachedInputTokens;
   const cachedShare = observedInput === 0 ? 0 : merged.cachedInputTokens / observedInput;
   const { thinking } = splitOutputTokens(merged);
+  const hasCostInSelection = merged.costUsd > 0 || merged.costQuality.cacheSavingsUsd > 0;
   const cells = [
     {
       label: m(msg("Processed tokens")),
@@ -760,25 +869,30 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
         ? m(msg`${{ tokens: formatTokens(periodAverage, locale) }} per active hour`)
         : m(msg`${{ tokens: formatTokens(periodAverage, locale) }} per active day`),
     },
-    {
-      label: m(msg("Cache savings")),
-      value: formatUsd(merged.costQuality.cacheSavingsUsd, locale),
-      detail:
-        merged.costUsd > 0
-          ? m(
-              msg`${{
-                ratio: new Intl.NumberFormat(locale, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
-              }}x the raw cost`,
-            )
-          : m(
-              msg({
-                context: "detail under the cache savings amount, compared with full input prices",
-              })`vs full input rates`,
-            ),
-    },
+    ...(hasCostInSelection
+      ? [
+          {
+            label: m(msg("Cache savings")),
+            value: formatUsd(merged.costQuality.cacheSavingsUsd, locale),
+            detail:
+              merged.costUsd > 0
+                ? m(
+                    msg`${{
+                      ratio: new Intl.NumberFormat(locale, {
+                        minimumFractionDigits: 1,
+                        maximumFractionDigits: 1,
+                      }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
+                    }}x the raw cost`,
+                  )
+                : m(
+                    msg({
+                      context:
+                        "detail under the cache savings amount, compared with full input prices",
+                    })`vs full input rates`,
+                  ),
+          },
+        ]
+      : []),
     {
       label: m(msg("Cached input")),
       value: formatTokens(merged.cachedInputTokens, locale),
@@ -805,7 +919,9 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
       ),
     },
   ];
-  const pairs = [cells.slice(0, 2), cells.slice(2, 4), cells.slice(4, 6)];
+  const pairs = Array.from({ length: Math.ceil(cells.length / 2) }, (_, index) =>
+    cells.slice(index * 2, index * 2 + 2),
+  );
   return (
     <SectionCard title={m(msg("Totals"))}>
       <View
@@ -816,6 +932,7 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
             {pair.map((cell) => (
               <MetricCell key={cell.label} {...cell} />
             ))}
+            {pair.length === 1 ? <View layout={{ flex: 1 }} /> : null}
           </View>
         ))}
       </View>

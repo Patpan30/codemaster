@@ -5,7 +5,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  defaultInstanceIdForDriver,
   isManagedSettingPath,
+  PROVIDER_DISPLAY_NAMES,
   type ProviderInstanceId,
   type ProviderInstanceMutation,
   type ServerProvider,
@@ -26,13 +28,14 @@ import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { EllipsisMenu } from "./EllipsisMenu.tsx";
 import {
   claudeConfigDir,
-  DEFAULT_CLAUDE_INSTANCE_ID,
+  customApiAccountHost,
+  isCustomApiAccount,
   planClaudeAccountSave,
   type ClaudeAccountDraft,
 } from "./claudeAccounts.ts";
 import type { SettingsTarget } from "./EnvironmentPicker.tsx";
 
-function useProviderInstanceMutation(environment: SettingsTarget) {
+function useProviderInstanceMutation(environment: SettingsTarget, providerName: string) {
   const m = useMessages();
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
@@ -56,7 +59,7 @@ function useProviderInstanceMutation(environment: SettingsTarget) {
       setError(
         failure instanceof Error
           ? (errorDisplayMessage(failure, m) ?? failure.message)
-          : m(msg`Could not save the ${{ provider: "Claude" }} account.`),
+          : m(msg`Could not save the ${{ provider: providerName }} account.`),
       );
     }
     return false;
@@ -64,7 +67,8 @@ function useProviderInstanceMutation(environment: SettingsTarget) {
   return { run, pending, error, setError };
 }
 
-export function ClaudeAccount(props: {
+/** An account without in-app sign-in: a custom API, or a Claude config folder on an older server. */
+export function InstanceAccount(props: {
   readonly environment: SettingsTarget;
   readonly provider: ServerProvider;
 }) {
@@ -72,31 +76,52 @@ export function ClaudeAccount(props: {
   const m = useMessages();
   const theme = useTheme();
   const [editing, setEditing] = useState(false);
-  const { run, pending, error } = useProviderInstanceMutation(environment);
+  const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  const { run, pending, error } = useProviderInstanceMutation(environment, providerName);
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
+  const isCustomApi = isCustomApiAccount(instance, provider);
   const configDir = claudeConfigDir(instance);
-  const name = provider.displayName ?? "Claude";
+  const name = provider.displayName ?? providerName;
   const status = !provider.enabled
     ? m(msg("Turned off"))
-    : provider.auth.status === "authenticated"
-      ? m(msg("Signed in"))
-      : provider.auth.status === "unauthenticated"
-        ? m(msg("Not signed in"))
-        : !provider.installed
-          ? m(msg("Not installed"))
-          : null;
+    : isCustomApi
+      ? m(msg("Custom API"))
+      : provider.auth.status === "authenticated"
+        ? m(msg("Signed in"))
+        : provider.auth.status === "unauthenticated"
+          ? m(msg("Not signed in"))
+          : !provider.installed
+            ? m(msg("Not installed"))
+            : null;
   const removable =
-    provider.instanceId !== DEFAULT_CLAUDE_INSTANCE_ID &&
+    provider.instanceId !== defaultInstanceIdForDriver(provider.driver) &&
     !isManagedSettingPath(
       environment.serverConfig.managedPolicy,
       `providerInstances.${provider.instanceId}`,
     );
+  const menuItems = [
+    ...(isCustomApi ? [] : [{ id: "edit", title: m(msg("Edit")), systemImage: "pencil" }]),
+    ...(removable
+      ? [
+          {
+            id: "remove",
+            title: m(msg("Remove")),
+            systemImage: "trash",
+            destructive: true,
+          },
+        ]
+      : []),
+  ];
   const remove = async () => {
     const choice = await showAlert(
       m(msg`Remove ${{ account: name }}?`),
-      m(
-        msg`It leaves the model picker on ${{ environment: environment.label }}. The config folder and its sign-in stay on the server.`,
-      ),
+      isCustomApi
+        ? m(
+            msg`It leaves the model picker on ${{ environment: environment.label }}. Its API key is deleted from the server.`,
+          )
+        : m(
+            msg`It leaves the model picker on ${{ environment: environment.label }}. The config folder and its sign-in stay on the server.`,
+          ),
       [
         { title: m(msg("Cancel")), style: "cancel" },
         { title: m(msg("Remove")), style: "destructive" },
@@ -125,32 +150,22 @@ export function ClaudeAccount(props: {
           </Text>
           <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
             {[
-              name === "Claude" ? null : "Claude",
+              name === providerName ? null : providerName,
               status,
-              configDir || m(msg("Default config folder")),
+              isCustomApi
+                ? customApiAccountHost(instance, provider)
+                : configDir || m(msg("Default config folder")),
             ]
               .filter(Boolean)
               .join(" · ")}
           </Text>
         </View>
-        {editing ? null : (
+        {editing || menuItems.length === 0 ? null : (
           <EllipsisMenu
             pill
             accessibilityTitle={m(msg`${{ account: name }} options`)}
             disabled={pending}
-            items={[
-              { id: "edit", title: m(msg("Edit")), systemImage: "pencil" },
-              ...(removable
-                ? [
-                    {
-                      id: "remove",
-                      title: m(msg("Remove")),
-                      systemImage: "trash",
-                      destructive: true,
-                    },
-                  ]
-                : []),
-            ]}
+            items={menuItems}
             onSelect={(id) => {
               if (pending) return;
               if (id === "edit") setEditing(true);
@@ -253,7 +268,7 @@ function ClaudeAccountForm(props: {
   const m = useMessages();
   const theme = useTheme();
   const [draft, setDraft] = useState(props.initial);
-  const { run, pending, error, setError } = useProviderInstanceMutation(environment);
+  const { run, pending, error, setError } = useProviderInstanceMutation(environment, "Claude");
   const save = () => {
     const plan = planClaudeAccountSave(
       {

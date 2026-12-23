@@ -5,7 +5,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import {
@@ -54,17 +54,31 @@ import { WizardPanel, WizardPopup, WizardHeader, WizardFooter } from "../ui/wiza
 import {
   ADD_PROVIDER_WIZARD_STEPS,
   ACP_REGISTRY_WIZARD_STEPS,
+  CUSTOM_API_WIZARD_STEPS,
   LOCAL_ACP_WIZARD_STEPS,
   buildInitialProviderInstanceConfig,
   pickUnusedProviderAccentColor,
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
+  supportsCustomApiSetup,
   supportsDirectWizardSignIn,
   supportsManagedAccountIsolation,
   updateProviderIdentityDraft,
   type ProviderIdentityDraft,
   type WizardNavigation,
 } from "./AddProviderInstanceDialog.logic";
+import {
+  CustomApiSettingsForm,
+  INITIAL_CUSTOM_API_TEST_STATE,
+  useCustomApiConnectionActions,
+  type CustomApiConnectionTestState,
+} from "./CustomApiSettingsForm";
+import {
+  buildCustomApiConfigBlob,
+  emptyCustomApiFormDraft,
+  needsCustomApiConnectionTest,
+  type CustomApiFormDraft,
+} from "./CustomApiSettingsForm.logic";
 import { AddProviderInstanceWizardSteps } from "./AddProviderInstanceWizardSteps";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
 import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
@@ -228,10 +242,25 @@ export function AddProviderInstanceDialog({
     ReadonlyArray<ProviderInstanceEnvironmentVariable>
   >([]);
   const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(false);
+  const [isCustomApiMode, setIsCustomApiMode] = useState(false);
+  const [customApiDraftByDriver, setCustomApiDraftByDriver] = useState<
+    Record<string, CustomApiFormDraft>
+  >({});
+  const [customApiTestByDriver, setCustomApiTestByDriver] = useState<
+    Record<string, CustomApiConnectionTestState>
+  >({});
   const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const mounted = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a pending connection test has to know whether the dialog is still open, and browser Back closes it without an event
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [createdInstanceId, setCreatedInstanceId] = useState<ProviderInstanceId | null>(null);
 
   // Reserve Codex/Claude default ids because they run before configuration; other unconfigured slots are
@@ -270,7 +299,29 @@ export function AddProviderInstanceDialog({
       existingIds,
     );
   const driverSettingsFields = deriveProviderSettingsFields(driverOption, undefined, m);
+  const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
+  const customApiLocked = Boolean(driverLocks?.configKeys.has("customApiEnabled"));
+  const canUseCustomApi = supportsCustomApiSetup(driver) && !customApiLocked;
+  const isCustomApiFlow = isCustomApiMode && canUseCustomApi;
+  const customApiDriver = supportsCustomApiSetup(driver) ? driver : "claudeAgent";
+  const customApiDraft = customApiDraftByDriver[customApiDriver] ?? emptyCustomApiFormDraft();
+  const customApiTestState =
+    customApiTestByDriver[customApiDriver] ?? INITIAL_CUSTOM_API_TEST_STATE;
+  const setCustomApiDraft = (next: CustomApiFormDraft) => {
+    setCustomApiDraftByDriver((existing) => ({ ...existing, [customApiDriver]: next }));
+  };
+  const setCustomApiTestState = (next: CustomApiConnectionTestState) => {
+    setCustomApiTestByDriver((existing) => ({ ...existing, [customApiDriver]: next }));
+  };
+  const customApiActions = useCustomApiConnectionActions({
+    environmentId,
+    driver: customApiDriver,
+  });
+  const displayNameError =
+    isCustomApiFlow && label.trim().length === 0 ? gt`Display name is required.` : null;
+  const showDisplayNameError = hasAttemptedSubmit && displayNameError !== null;
   const instanceIdError = validateInstanceId(instanceId, existingIds, m);
+  const identityError = displayNameError ?? instanceIdError;
   const showInstanceIdError = hasAttemptedSubmit && instanceIdError !== null;
   const identityStep = 1;
   const previewLabel = label.trim() || gt`${{ provider: driverOption.label }} Workspace`;
@@ -308,7 +359,28 @@ export function AddProviderInstanceDialog({
   const selectDriver = (value: string) => {
     setDriver(ProviderDriverKind.make(value));
     setIsManualAcpConfiguration(false);
+    setIsCustomApiMode(false);
     setHasAttemptedSubmit(false);
+  };
+  const enterCustomApiFlow = () => {
+    if (!canUseCustomApi) return;
+    setIsCustomApiMode(true);
+    setHasAttemptedSubmit(false);
+    setIdentityByDriver((existing) => {
+      const current = existing[driver];
+      const nextAccent =
+        current?.accentColor ||
+        pickUnusedProviderAccentColor(settings.providerInstances ?? {}, driver);
+      return {
+        ...existing,
+        [driver]: {
+          label: current?.label === driverOption.label ? "" : (current?.label ?? ""),
+          accentColor: nextAccent,
+          instanceIdOverride: current?.instanceIdOverride ?? null,
+        },
+      };
+    });
+    setWizardStep(1);
   };
   const setIdentityDraft = (update: Partial<ProviderIdentityDraft>) => {
     setIdentityByDriver((existing) => ({
@@ -323,8 +395,11 @@ export function AddProviderInstanceDialog({
       setHasAttemptedSubmit(true);
     }
     if (isAcpRegistry && !isLocalAcp && navigation.kind === "navigate" && navigation.step === 2) {
-      void handleSave();
+      void handleSave({ customApi: false });
       return;
+    }
+    if (navigation.kind === "navigate" && navigation.step === 0) {
+      setIsCustomApiMode(false);
     }
     setWizardStep(navigation.step);
   };
@@ -341,9 +416,14 @@ export function AddProviderInstanceDialog({
               instanceIdError,
               selectionError: acpSelectionError,
             })
-        : resolveWizardNavigation(wizardStep, requestedStep, ADD_PROVIDER_WIZARD_STEPS.length, {
-            instanceIdError,
-          }),
+        : resolveWizardNavigation(
+            wizardStep,
+            requestedStep,
+            isCustomApiFlow ? CUSTOM_API_WIZARD_STEPS.length : ADD_PROVIDER_WIZARD_STEPS.length,
+            {
+              instanceIdError: identityError,
+            },
+          ),
     );
   };
 
@@ -413,7 +493,6 @@ export function AddProviderInstanceDialog({
   };
 
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
-  const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
   const isolationLocked = Boolean(driverLocks?.configKeys.has("isolationMode"));
   const canUseManagedIsolation =
     supportsManagedAccountIsolation(driver) && supportsManagedIsolation && !isolationLocked;
@@ -423,16 +502,69 @@ export function AddProviderInstanceDialog({
   const hiddenSettingsKeys = supportsManagedIsolation ? undefined : new Set(["isolationMode"]);
 
   // `signIn` moves on to the new instance's sign-in instead of closing, as Sign in to Codex does.
-  const handleSave = async ({ signIn = false } = {}) => {
+  const handleSave = async ({
+    signIn = false,
+    customApi,
+  }: { readonly signIn?: boolean; readonly customApi?: boolean } = {}) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving || createdInstanceId) return;
+    const saveAsCustomApi = (customApi ?? isCustomApiFlow) && supportsCustomApiSetup(driver);
     setHasAttemptedSubmit(true);
-    if (instanceIdError !== null || (isAcpRegistry && acpSelectionError !== null)) return;
+    if (
+      (saveAsCustomApi && label.trim().length === 0) ||
+      instanceIdError !== null ||
+      (isAcpRegistry && acpSelectionError !== null)
+    ) {
+      return;
+    }
 
-    const config = buildInitialProviderInstanceConfig(driver, configByDriver[driver], {
+    const rawConfigDraft = saveAsCustomApi
+      ? configByDriver[driver]?.isolationMode !== undefined
+        ? { isolationMode: configByDriver[driver].isolationMode }
+        : undefined
+      : configByDriver[driver];
+    let config = buildInitialProviderInstanceConfig(driver, rawConfigDraft, {
       supportsManagedIsolation,
       isolationLocked,
     });
+    if (saveAsCustomApi) {
+      if (
+        needsCustomApiConnectionTest({
+          draft: customApiDraft,
+          savedDraft: null,
+          lastPassedSignature: customApiTestState.passedSignature,
+        })
+      ) {
+        setIsSaving(true);
+        setCustomApiTestState({
+          status: "testing",
+          message: null,
+          passedSignature: customApiTestState.passedSignature,
+        });
+        const check = await customApiActions.testConnection(customApiDraft);
+        // Leaving the dialog during the test cancels the save.
+        if (!mounted.current) return;
+        if (!check.ok) {
+          setCustomApiTestState({
+            status: "failed",
+            message: check.message,
+            passedSignature: null,
+          });
+          setIsSaving(false);
+          return;
+        }
+        setCustomApiTestState({
+          status: "passed",
+          message: check.message,
+          passedSignature: check.signature,
+        });
+      }
+      config = buildCustomApiConfigBlob({
+        driver: customApiDriver,
+        draft: customApiDraft,
+        existingConfig: config,
+      });
+    }
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
     const resolvedLabel =
@@ -445,10 +577,13 @@ export function AddProviderInstanceDialog({
     const nextInstance: ProviderInstanceConfig = {
       driver,
       enabled: true,
+      ...(saveAsCustomApi ? { usageAccess: "allowed" as const } : {}),
       ...(resolvedLabel.length > 0 ? { displayName: resolvedLabel } : {}),
       ...(normalizedAccentColor ? { accentColor: normalizedAccentColor } : {}),
       ...(hasConfig ? { config } : {}),
-      ...(isLocalAcp && localEnvironment.length > 0 ? { environment: localEnvironment } : {}),
+      ...(!saveAsCustomApi && isLocalAcp && localEnvironment.length > 0
+        ? { environment: localEnvironment }
+        : {}),
     };
     const brandedId = ProviderInstanceId.make(instanceId);
     setIsSaving(true);
@@ -532,7 +667,8 @@ export function AddProviderInstanceDialog({
             <AddProviderInstanceWizardSteps
               currentStep={wizardStep}
               summaries={wizardStepSummaries}
-              instanceIdError={instanceIdError}
+              instanceIdError={identityError}
+              steps={isCustomApiFlow ? CUSTOM_API_WIZARD_STEPS : ADD_PROVIDER_WIZARD_STEPS}
               disabled={isSaving || isPreparingRegistryAgent}
               onNavigation={applyWizardNavigation}
             />
@@ -718,22 +854,40 @@ export function AddProviderInstanceDialog({
                 <SettingsRow
                   title={
                     <label htmlFor="add-provider-label">
-                      {gt({ context: "noun, display name" })`Label`}
+                      {isCustomApiFlow
+                        ? gt`Display name`
+                        : gt({ context: "noun, display name" })`Label`}
                     </label>
                   }
                   description={
                     <span id="add-provider-label-description">
-                      <T>Shown in the provider list.</T>
+                      {isCustomApiFlow ? (
+                        <T>Shown in the model picker and provider list.</T>
+                      ) : (
+                        <T>Shown in the provider list.</T>
+                      )}
                     </span>
+                  }
+                  status={
+                    showDisplayNameError ? (
+                      <span id="add-provider-label-error" role="alert" className="text-destructive">
+                        {displayNameError}
+                      </span>
+                    ) : undefined
                   }
                   control={
                     <Input
                       id="add-provider-label"
                       dir="auto"
-                      aria-describedby="add-provider-label-description"
+                      aria-describedby={
+                        showDisplayNameError
+                          ? "add-provider-label-description add-provider-label-error"
+                          : "add-provider-label-description"
+                      }
+                      aria-invalid={showDisplayNameError}
                       size="sm"
                       className="w-full @min-[32rem]/settings-row:w-56"
-                      placeholder={gt`e.g. Work`}
+                      placeholder={isCustomApiFlow ? gt`e.g. OpenRouter` : gt`e.g. Work`}
                       value={label}
                       onChange={(event) => setIdentityDraft({ label: event.target.value })}
                       onKeyDown={handleIdentityKeyDown}
@@ -797,7 +951,11 @@ export function AddProviderInstanceDialog({
                 {canUseManagedIsolation ? (
                   <SettingsRow
                     title={gt`Profile sharing`}
-                    description={gt`Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.`}
+                    description={
+                      isCustomApiFlow
+                        ? gt`Share your skills, settings, and thread history with the primary profile, or start with a clean isolated profile.`
+                        : gt`Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.`
+                    }
                     control={
                       <Select
                         value={
@@ -838,7 +996,21 @@ export function AddProviderInstanceDialog({
                 ) : null}
               </SettingsGroup>
 
-              {!isAcpRegistry && driverSettingsFields.length > 0 ? (
+              {isCustomApiFlow ? (
+                <SettingsGroup variant="plain" className={cn(wizardStep !== 2 && "hidden")}>
+                  <CustomApiSettingsForm
+                    idPrefix={`add-provider-${driver}`}
+                    environmentId={environmentId}
+                    driver={customApiDriver}
+                    draft={customApiDraft}
+                    onChange={setCustomApiDraft}
+                    testState={customApiTestState}
+                    onTestStateChange={setCustomApiTestState}
+                    secretSources={secretSources}
+                    isSaving={isSaving}
+                  />
+                </SettingsGroup>
+              ) : !isAcpRegistry && driverSettingsFields.length > 0 ? (
                 <SettingsGroup variant="plain" className={cn(wizardStep !== 2 && "hidden")}>
                   <ProviderSettingsForm
                     definition={driverOption}
@@ -872,7 +1044,11 @@ export function AddProviderInstanceDialog({
                     onOpenChange(false);
                     return;
                   }
-                  setWizardStep((step) => Math.max(0, step - 1));
+                  const nextStep = Math.max(0, wizardStep - 1);
+                  if (nextStep === 0) {
+                    setIsCustomApiMode(false);
+                  }
+                  setWizardStep(nextStep);
                 }}
               >
                 {wizardStep === 0 ? gt`Cancel` : gt`Back`}
@@ -881,13 +1057,25 @@ export function AddProviderInstanceDialog({
               (driver === "codex" || driver === "claudeAgent") &&
               canDirectSignInWithoutConfig ? (
                 <>
-                  <Button variant="outline" size="sm" onClick={() => navigateToStep(1)}>
+                  {canUseCustomApi ? (
+                    <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
+                      <T>Custom API</T>
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setIsCustomApiMode(false);
+                      navigateToStep(1);
+                    }}
+                  >
                     <T>Configure manually</T>
                   </Button>
                   <Button
                     size="sm"
                     disabled={isSaving || !canManageProviders || instanceIdError !== null}
-                    onClick={() => void handleSave({ signIn: true })}
+                    onClick={() => void handleSave({ signIn: true, customApi: false })}
                   >
                     {isSaving
                       ? gt`Adding...`
@@ -896,17 +1084,39 @@ export function AddProviderInstanceDialog({
                         : gt`Sign in to Claude`}
                   </Button>
                 </>
+              ) : wizardStep === 0 && canUseCustomApi ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
+                    <T>Custom API</T>
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={isPreparingRegistryAgent}
+                    onClick={() => {
+                      setIsCustomApiMode(false);
+                      navigateToStep(wizardStep + 1);
+                    }}
+                  >
+                    <T>Next</T>
+                  </Button>
+                </>
               ) : wizardStep === 1 &&
+                !isCustomApiFlow &&
                 initialAllowedDriver !== undefined &&
                 canDirectSignInWithoutConfig ? (
                 <>
+                  {canUseCustomApi ? (
+                    <Button variant="outline" size="sm" onClick={enterCustomApiFlow}>
+                      <T>Custom API</T>
+                    </Button>
+                  ) : null}
                   <Button variant="outline" size="sm" onClick={() => navigateToStep(2)}>
                     <T>Configure manually</T>
                   </Button>
                   <Button
                     size="sm"
                     disabled={isSaving || !canManageProviders || instanceIdError !== null}
-                    onClick={() => void handleSave({ signIn: true })}
+                    onClick={() => void handleSave({ signIn: true, customApi: false })}
                   >
                     {isSaving ? gt`Adding...` : gt`Continue to sign-in`}
                   </Button>
@@ -919,6 +1129,16 @@ export function AddProviderInstanceDialog({
                 >
                   <T>Next</T>
                 </Button>
+              ) : isCustomApiFlow ? (
+                <Button
+                  size="sm"
+                  disabled={
+                    isSaving || customApiTestState.status === "testing" || !canManageProviders
+                  }
+                  onClick={() => void handleSave({ customApi: true })}
+                >
+                  {isSaving ? gt`Saving...` : gt`Save`}
+                </Button>
               ) : (
                 <>
                   {!isAcpRegistry && supportsDirectWizardSignIn(driver) ? (
@@ -926,7 +1146,7 @@ export function AddProviderInstanceDialog({
                       variant="outline"
                       size="sm"
                       disabled={isSaving || !canManageProviders}
-                      onClick={() => void handleSave()}
+                      onClick={() => void handleSave({ customApi: false })}
                     >
                       {isSaving ? gt`Adding...` : gt`Add instance`}
                     </Button>
@@ -937,6 +1157,7 @@ export function AddProviderInstanceDialog({
                     onClick={() =>
                       void handleSave({
                         signIn: !isAcpRegistry && supportsDirectWizardSignIn(driver),
+                        customApi: false,
                       })
                     }
                   >

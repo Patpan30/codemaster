@@ -7341,6 +7341,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Rozpocznij nowy czat, aby przełączyć konto",
+  "ec2e101c811b7dc9": "Wątki nie mogą przełączać się między dostawcą niestandardowego API a kontem OAuth.",
   "145baffff9aafcf6": "Rozpocznij nowy czat, aby zmienić dostawcę",
   "7b703205a4518826": "Ten wątek nie obsługuje zmiany dostawców po uruchomieniu.",
   "7b4c5b2f6a7cacd3": "Wątek się zmienił. Wybierz wiadomość, aby cofnąć ponownie.",
@@ -17223,10 +17225,12 @@
   "f52bb55b43d2db0c": "Tożsamość",
   "13b83d289879b6f2": "Konfiguracja",
   "9a31e29d56f5ffe8": "Zaloguj się",
+  "a81b218e863a7b76": "Niestandardowe API",
   "0e8544b32529eff2": "Identyfikator instancji jest wymagany.",
   "2769938afa6ea521": "Identyfikator instancji musi mieć nie więcej niż 64 znaki.",
   "26be4b5c77d7d068": "Identyfikator instancji musi zaczynać się od litery i używać tylko liter, cyfr, \\\"-\\\" lub \\\"_\\\".",
   "1353c99d1abbf66b": ["Instancja o nazwie '", ["id"], "' już istnieje."],
+  "2e585ce8552387bb": "Nazwa wyświetlana jest wymagana.",
   "b32fc56bbecf4451": ["Obszar roboczy ", ["provider"]],
   "a9985abc10c7d5b5": "Plik wykonywalny jest wymagany.",
   "6d514bae93eaa6c6": "Wybierz ACP albo skonfiguruj go ręcznie.",
@@ -17247,10 +17251,12 @@
   "9d8cb9dccddedf93": ["Otwórz kod źródłowy ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Źródło",
   "b4f559305d53abfa": "Etykieta",
+  "8a42e48fe41f6d04": "np. OpenRouter",
   "f127c8501fcc93c3": "np. Praca",
   "92dc35c84197a455": "Kolor akcentu",
   "a32bedfa7112003e": "Opcjonalny znacznik wyświetlany w selektorze.",
   "8f10b4ace2ff6666": "Udostępnianie profilu",
+  "13c37f7f77aeffda": "Współdziel swoje umiejętności, ustawienia i historię wątków z profilem głównym lub zacznij z czystym, izolowanym profilem.",
   "d83bdd439b255aec": "Zachowaj osobne logowanie, współdzieląc umiejętności, ustawienia i historię wątków, lub zacznij z czystym, izolowanym profilem.",
   "5df28152090c9e1f": "Profil izolowany",
   "b8745ca2ac5141fb": "Współdziel umiejętności i historię",
@@ -17271,10 +17277,12 @@
   "87885e38700e366f": "Albo wybierz z rejestru ACP",
   "2b69552f9e747c4e": "Szukaj w rejestrze",
   "9588289bb956e0d6": "Dokumentacja",
+  "3848b68234c38bca": "Wyświetlana w wyborze modelu i na liście dostawców.",
   "100e99f08fd3ab4b": "Wyświetlane na liście dostawców.",
   "e628a0c1626b11b1": "Identyfikator instancji",
   "dc87902396b8ade4": "Litery, cyfry, \\\"-\\\" lub \\\"_\\\".",
   "251dfec07b7c3612": "Ten sterownik nie ma wymaganej konfiguracji. Możesz teraz dodać instancję.",
+  "bc376a8f59ae3452": "Niestandardowe API",
   "08fe32f007e788f1": "Skonfiguruj ręcznie",
   "bc6f486ec0d07be1": "Token Bearer (opcjonalnie)",
   "31effb8eda96d61c": "Klucz zarządzania",
@@ -19747,6 +19755,8 @@
   "d756b352c0ab8b98": "Niekompatybilny",
   "cefb1c0307768675": "Nieobsługiwany",
   "bd07ccc79ad985fc": "Ograniczona obsługa",
+  "29ad835db1c5398b": ["Niestandardowe API · ", ["host"]],
+  "65549e7ced7c3dde": "Niestandardowe API",
   "99bf362c59c64097": [["status"], ", zobacz szczegóły"],
   "2e8d6bb7d3ab294e": ["Wybierz ", ["provider"]],
   "18e3d04a9ccf0009": ["Aktualizowanie · ", ["progress"]],
@@ -19897,6 +19907,7 @@
   "100e50358fc96dc1": "Lokalne polecenie",
   "f22bc7b2110bce2c": "Plik wykonywalny",
   "b3cc9547be2143e3": "Nazwa lub ścieżka pliku wykonywalnego na tym środowisku.",
+  "27229556a1ed2b07": "Współdziel umiejętności, ustawienia i historię wątków z profilem głównym lub użyj czystego, izolowanego folderu.",
   "179f379d4573d10f": "np. dsh",
   "f01602eaa3509e7f": "Argumenty",
   "ae7447aa55b1f564": "Jeden dosłowny argument na wiersz, w kolejności uruchamiania.",
@@ -19927,6 +19938,7 @@
   "f3d22b20bb1626fd": "Nie udało się uruchomić polecenia aktualizacji dostawcy.",
   "bf8dc75bfb03ff52": "Nie udało się zaktualizować instancji dostawcy",
   "5d881b1da35dc7e6": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim Multitasking.",
+  "5130b358e05689a3": "Jego zarządzany folder profilu oraz zapisany klucz API również zostaną trwale usunięte.",
   "f4eb47274d0f596e": "Wszystkie zapisane zarządzane pliki logowania oraz odizolowana natywna historia sesji tego konta zostaną również trwale usunięte.",
   "169deb753849aaea": ["Usunąć instancję dostawcy ", ["provider"], "?"],
   "c7cbf68c5346e288": "Nie udało się usunąć instancji dostawcy",
@@ -20521,6 +20533,55 @@
   "a6163bffd6001d73": "Dodaj dostawcę 1Password",
   "bb3d45845cb2f870": "Osobiste",
   "bfea440b9c1f4c9d": "Zapisz zmiany",
+  "f7886bfcdaa06c71": [
+    "Punkt końcowy Anthropic Messages API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). Końcowe",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " jest normalizowane automatycznie."
+  ],
+  "8438376cd7672888": [
+    "Punkt końcowy OpenAI Responses API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). Końcowe",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " jest normalizowane automatycznie."
+  ],
+  "238919a1f4b44873": "Dostępne z punktu końcowego (kliknij, aby dodać lub usunąć)",
+  "d76f635ed9a84ba4": "Dodaj model",
+  "973a8fda8936c1d5": "Nie wybrano jeszcze żadnych modeli.",
+  "da3f094d112e08b6": [
+    "Weryfikuje",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "z serwera uruchamiającego agenta."
+  ],
   "8fce5b783b71ed3f": [
     "Zmienne dostawcy w ",
     {
@@ -22863,6 +22924,13 @@
   "7044ba9a74911be1": "Przegląd projektu",
   "cb8537abe04821da": "nazwa ikona emoji obraz checkout usuń usuwanie",
   "6a8eb002d70c2a5f": "Domyślny model",
+  "854782914058a308": "Używany dla nowych wątków i testów połączenia.",
+  "d79f7f6b7880dac3": "Model w tle",
+  "1c0d19b1b418b366": "Używany dla wbudowanych podagentów Explore i podsumowań zamiast Haiku. Domyślnie model domyślny.",
+  "d0fe45e4df152e6d": ["Taki sam jak domyślny (", ["model"], ")"],
+  "4b600395ccdec9fc": "Połączenie",
+  "d6c57201cc3bb0b6": "Testowanie...",
+  "044b2cc9f591b198": "Testuj połączenie",
   "467875da50db85b7": "nowy wątek projekt dostawca wnioskowanie wysiłek",
   "7faaa0f1c83fec5b": "zapasowy agent dostawca wyczerpany limit użycia nowe wątki",
   "6d8e3d01a4c7a48f": "nowy wątek domyślny tryb Nadzorowany Automatyczne akceptowanie zmian Auto Pełny dostęp",
@@ -23916,6 +23984,7 @@
   "4299e7ceb0667efc": "Multitasking odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "d0eb90f0a42166b7": "Nie zezwalaj",
   "c23c1f8ee3808edb": "Zezwól",
+  "a13bf3906b45be0e": "Odczytuje historię sesji, aby zliczać tokeny.",
   "bdce0ad68690fdc1": "Odczytuje historię sesji oraz dane logowania, aby przypisać limity do Twojego konta i zapytać Anthropic o Twoje kredyty resetu.",
   "693a46777fff9c2c": "Odczytuje bazę danych użycia oraz klucz Go, aby zapytać OpenCode o Twoje limity Go.",
   "642b2fc0473884a4": "Odczytuje historię konwersacji oraz dane logowania, aby zapytać Google o Twoje limity.",
@@ -23997,6 +24066,7 @@
   "f22f04439026c7a9": "Tokeny",
   "ccc3d1ee721610e0": "Za 1M tokenów",
   "d2ab31a194e6bdba": "Trafienie w cache",
+  "962f96a02b1421e8": "Tylko tokeny",
   "b8edb943bfbbf168": [["share"], " kosztu"],
   "3a736de489f995bd": "Koszt według typu",
   "9be2f7b6831b596e": "Tokeny według typu",
@@ -24058,6 +24128,28 @@
     ]
   ],
   "537e46319d96bb6d": [["share"], " tokenów · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokenów"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " wej. · ",
+    ["cached"],
+    " cache · ",
+    ["cacheWrite"],
+    " zapis cache · ",
+    ["output"],
+    " wyj."
+  ],
   "68fe54fc4a6d82fb": "Godzinowo przetworzone tokeny",
   "f1c45cccbcfd7a51": "Koszt godzinowy",
   "0c581a229e4b9f18": "Dziennie przetworzone tokeny",
@@ -24121,6 +24213,7 @@
   "fc41173bcd7495a4": "Udział",
   "b4ae29a86f8a6ade": "Tokeny",
   "49c4cd88ca4d260a": "Brak aktywności w tym oknie.",
+  "002e9f5b4b7e732f": "Tylko tokeny",
   "0a492183a4c7bb3d": "Bez ceny",
   "7853bd9e23f25bb6": "Razem",
   "873ae13250e5bc5c": "Wszystkie środowiska",
@@ -24901,6 +24994,25 @@
   "a0264063c718257f": "Przypnij",
   "3f48a92617b7e6ce": "Przypięte",
   "f505b62311ba6476": "Pozostałe środowiska",
+  "7677b91d231fd7d5": "Bazowy adres URL jest wymagany.",
+  "145dea0a4d3d2aed": "Wpisz prawidłowy bazowy adres URL http:// lub https:// bez parametrów zapytania.",
+  "f26985c1979e3a7e": "Bazowy adres URL uległ zmianie. Wpisz klucz API ponownie.",
+  "91795bac269f76ef": "Wpisz klucz API. Jeśli punkt końcowy nie sprawdza kluczy, wpisz dowolną wartość.",
+  "ace5c51d8d8ff937": "Dodaj co najmniej jeden identyfikator modelu.",
+  "fdee18903e22703c": "Najpierw wpisz bazowy adres URL.",
+  "ca153b07b8d733c4": "Nie udało się pobrać modeli z tego punktu końcowego.",
+  "cdcca2e25876a418": "Ten punkt końcowy nie zwrócił listy modeli.",
+  "aa03bb2667a43532": "Test połączenia nie powiódł się.",
+  "0da3e450002baf99": "Ten punkt końcowy nie zwrócił żadnych modeli. Dodaj identyfikatory modeli ręcznie poniżej.",
+  "e49918b37679f2a3": "Bazowy URL",
+  "9e416fd6379f60ba": ["Znormalizowany: ", ["url"]],
+  "a117c8344a58f7c1": "Przechowywany bezpiecznie na serwerze i nigdy nie jest zwracany do klientów.",
+  "28bec552910cb0ea": "Pobierz modele z punktu końcowego lub wpisz ich identyfikatory ręcznie. Tylko te modele pojawią się w listach wyboru.",
+  "af3840bbedf3f1b8": "Pobieranie...",
+  "6f5b987e562ee37f": "Pobierz modele",
+  "356283f5ac032271": "Wybrane modele",
+  "8c6b6554b00ce27d": "domyślny",
+  "927ad58400635723": ["Usuń model ", ["model"]],
   "36fe056f9e13d36f": ["Odepnij ", ["label"]],
   "b71568956ab7ff02": ["Przypnij ", ["label"]],
   "4b3c32488aeb6888": ["Sesja tego urządzenia na ", ["host"], " wygasła"],

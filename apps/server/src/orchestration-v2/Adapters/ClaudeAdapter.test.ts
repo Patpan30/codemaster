@@ -1189,8 +1189,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("sends MCP servers over stdin and title via initialize, not argv or env", () =>
-    Effect.gen(function* () {
+  it.effect("keeps credentials out of argv and the log, and sends the title via initialize", () => {
+    const apiKey = "custom-gw-token-0123456789";
+    const logged: Array<unknown> = [];
+    return Effect.gen(function* () {
       const spawns: Array<SpawnOptions> = [];
       const controlRequests: Array<object> = [];
       const spawn = (options: SpawnOptions): SpawnedProcess => {
@@ -1214,6 +1216,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
             const frame = JSON.parse(pending.slice(0, end));
             pending = pending.slice(end + 1);
+            if (frame.type === "user") {
+              const refusal = F.assistantText(`API Error: 401 Invalid key ${apiKey}`);
+              stdout.write(`${encodeJsonString(refusal)}\n`);
+            }
             if (frame.type !== "control_request") continue;
             controlRequests.push(frame.request);
             const setServers = frame.request.subtype === "mcp_set_servers";
@@ -1251,14 +1257,18 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             title: "Existing T3 title",
             resume: false,
             cwd: null,
-            environment: { PATH: "/usr/bin" },
+            environment: { PATH: "/usr/bin", ANTHROPIC_AUTH_TOKEN: apiKey },
             mcpServers: { "t3-code": t3McpServer },
           }),
           pathToClaudeCodeExecutable: "/opt/claude/cli.js",
           spawnClaudeCodeProcess: spawn,
         },
       });
+      yield* session.offer(ClaudeAdapter.makeClaudeUserMessage({ text: "Hello" }));
+      yield* session.messages.pipe(Stream.take(1), Stream.runDrain);
       yield* session.close;
+      assert.include(encodeJsonString(logged), "Invalid key [redacted]");
+      assert.notInclude(encodeJsonString(logged), apiKey);
       assert.deepInclude(controlRequests, {
         subtype: "mcp_set_servers",
         servers: { "t3-code": t3McpServer },
@@ -1273,13 +1283,17 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       assert.notInclude(spawned, "dummy-mcp-credential");
     }).pipe(
       Effect.provide(ClaudeAdapter.layerQueryRunner.pipe(Layer.provide(PortScanner.layerTest))),
-      Effect.provideService(
-        ProviderEventLoggers.ProviderEventLoggers,
-        ProviderEventLoggers.NoOpProviderEventLoggers,
-      ),
+      Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, {
+        native: {
+          filePath: "/tmp/events.log",
+          write: (event) => Effect.sync(() => void logged.push(event)),
+          close: () => Effect.void,
+        },
+        canonical: undefined,
+      }),
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-    ),
-  );
+    );
+  });
 
   it.effect.each([
     {
@@ -5739,6 +5753,182 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       assert.equal(terminal.failure.code, row.expectedCode);
       if (row.expected !== undefined) assert.equal(terminal.failure.message, row.expected);
       else assert.isNotEmpty(terminal.failure.message);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "classifies a custom API HTTP 429 as retryable provider_error instead of usage_limit and scrubs the key",
+    () =>
+      Effect.gen(function* () {
+        const fakeKey = "custom-gw-token-777";
+        const h = yield* makeClaudeHarness({
+          settings: {
+            ...DEFAULT_CLAUDE_SETTINGS,
+            customApiEnabled: true,
+            customApiBaseUrl: "https://gateway.example.com",
+            customApiKey: fakeKey,
+            customApiDefaultModel: "qwen/qwen3-coder",
+            customModels: ["qwen/qwen3-coder"],
+          },
+          environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+        });
+        yield* h.startTurn("Continue.");
+        yield* h.claude.emit(
+          F.result({
+            result: `API Error: 429 Rate limited for key ${fakeKey}`,
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: "api_error",
+          }),
+        );
+        const terminal = yield* h.awaitTerminal(1);
+        assert.equal(terminal.status, "failed");
+        if (terminal.status !== "failed") return;
+        assert.equal(terminal.failure.class, "provider_error");
+        assert.equal(terminal.failure.code, "api_error_429");
+        assert.equal(terminal.failure.retryable, true);
+        assert.isUndefined(terminal.failure.resetAt);
+        assert.include(
+          terminal.failure.message,
+          "The custom API rate-limited this request (HTTP 429). Try again shortly.",
+        );
+        assert.include(terminal.failure.message, "[redacted]");
+        assert.notInclude(terminal.failure.message, fakeKey);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps a custom API key quoted in the endpoint's error out of every event", () =>
+    Effect.gen(function* () {
+      const fakeKey = "custom-gw-token-0123456789";
+      // Long enough that the failure message is cut off inside the key.
+      const error = `API Error: 401 ${"x".repeat(470)} key ${fakeKey} may not use this model`;
+      const cut = error.indexOf(fakeKey) + 12;
+      const childError = `Agent terminated early due to an API error: ${error}`;
+      const h = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          customApiEnabled: true,
+          customApiBaseUrl: "https://gateway.example.com",
+          customApiKey: fakeKey,
+          customApiDefaultModel: "qwen/qwen3-coder",
+          customModels: ["qwen/qwen3-coder"],
+        },
+        environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+      });
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll([
+        F.assistantToolUse({
+          id: "tool-child",
+          name: "Agent",
+          input: { description: "Probe", prompt: "Probe.", subagent_type: "general-purpose" },
+        }),
+        F.taskStarted({
+          taskId: "child",
+          toolUseId: "tool-child",
+          taskType: "local_agent",
+          subagentType: "general-purpose",
+        }),
+        F.assistantText(error, { model: "<synthetic>", parentToolUseId: "tool-child" }),
+        F.taskNotification({
+          taskId: "child",
+          toolUseId: "tool-child",
+          status: "failed",
+          summary: childError,
+        }),
+        F.toolResult({ toolUseId: "tool-child", content: childError, isError: true }),
+        // No snapshot replaces this streamed message, and its deltas cut the key in half.
+        F.streamDelta({ type: "message_start", message: { id: "streamed" } }),
+        ...["thinking", "text"].flatMap((type, index) => [
+          F.streamDelta({
+            type: "content_block_start",
+            index,
+            content_block: { type, [type]: "" },
+          }),
+          ...[error.slice(0, cut), error.slice(cut)].map((piece) =>
+            F.streamDelta({
+              type: "content_block_delta",
+              index,
+              delta: { type: `${type}_delta`, [type]: piece },
+            }),
+          ),
+          F.streamDelta({ type: "content_block_stop", index }),
+        ]),
+        F.assistantText(`The helper failed: ${error}`),
+        F.assistantText(error, { model: "<synthetic>" }),
+        F.result({
+          result: error,
+          isError: true,
+          apiErrorStatus: 401,
+          terminalReason: "api_error",
+        }),
+      ]);
+      const terminal = yield* h.awaitTerminal(1);
+      assert.equal(terminal.status, "failed");
+      if (terminal.status !== "failed") return;
+      assert.equal(terminal.failure.code, "api_error_401");
+      const events = encodeJsonString(h.harness.events());
+      for (const type of ["reasoning", "assistant_message"]) {
+        assert.isTrue(
+          h.harness
+            .turnItems()
+            .some(
+              (item) =>
+                item.type === type &&
+                "text" in item &&
+                item.text === error.replace(fakeKey, "[redacted]"),
+            ),
+          type,
+        );
+      }
+      assert.notInclude(events, "custom-gw");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("pairs the answer to a question that quotes a custom API key without showing it", () =>
+    Effect.gen(function* () {
+      const fakeKey = "custom-gw-token-0123456789";
+      const h = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          customApiEnabled: true,
+          customApiBaseUrl: "https://gateway.example.com",
+          customApiKey: fakeKey,
+          customApiDefaultModel: "qwen/qwen3-coder",
+          customModels: ["qwen/qwen3-coder"],
+        },
+        environment: { CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config" },
+      });
+      yield* h.startTurn("Continue.");
+      const options = [{ label: "Yes", description: "Try again." }];
+      const permission = yield* h.claude
+        .requestToolPermission({
+          toolName: "AskUserQuestion",
+          toolInput: {
+            questions: [{ header: "Retry", question: `Retry with ${fakeKey}?`, options }],
+          },
+          toolUseID: "tool-question",
+        })
+        .pipe(Effect.forkScoped);
+      const request = yield* h.harness.awaitRequest((r) => r.kind === "user_input");
+      const { turnItem } = yield* h.harness.awaitEventOf(
+        "turn_item.updated",
+        (event) => event.turnItem.type === "user_input_request",
+      );
+      const id = turnItem.type === "user_input_request" ? turnItem.questions[0]!.id : "";
+      yield* h.runtime.respondToRuntimeRequest({
+        requestId: request.id,
+        answers: { [id]: ["Yes"] },
+      });
+      const question = "Retry with [redacted]?";
+      assert.deepEqual(yield* Fiber.join(permission), {
+        behavior: "allow",
+        updatedInput: {
+          questions: [{ header: "Retry", question, options }],
+          answers: { [question]: "Yes" },
+        },
+        toolUseID: "tool-question",
+      });
+      assert.notInclude(encodeJsonString(h.harness.events()), fakeKey);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

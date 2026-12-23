@@ -231,7 +231,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
-  claudeLocalSettingsDirectory,
+  claudeSettingsFilesByPrecedence,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -241,6 +241,11 @@ import {
   materializeClaudeHomeLayout,
   resolveInstanceClaudeHomeLayout,
 } from "../../provider/Drivers/ClaudeHomeLayout.ts";
+import {
+  buildClaudeCustomApiLaunch,
+  prepareClaudeCustomApiLaunch,
+  scrubCustomApiKeyDeep,
+} from "../../provider/CustomApiLaunch.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   resolveClaudeCatalogContextWindowTokens,
@@ -1363,6 +1368,7 @@ function makeClaudeAgentSdkProtocolLogger(input: {
   readonly nativeEventLogger: ProviderEventLoggers.EventNdjsonLogger | undefined;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  readonly customApiKey?: string | undefined;
 }): ClaudeAgentSdkProtocolLogger | undefined {
   const { nativeEventLogger } = input;
   if (nativeEventLogger === undefined) {
@@ -1378,7 +1384,10 @@ function makeClaudeAgentSdkProtocolLogger(input: {
           protocol: CLAUDE_AGENT_SDK_QUERY_PROTOCOL,
           kind: "protocol",
           providerSessionId: input.providerSessionId,
-          event: boundProviderEventForLogging(event),
+          event: scrubCustomApiKeyDeep(
+            boundProviderEventForLogging(event),
+            input.customApiKey ?? "",
+          ),
         },
         input.threadId,
       )
@@ -1775,6 +1784,7 @@ export const makeClaudeQueryRunner = (
         nativeEventLogger,
         threadId: input.threadId,
         providerSessionId: input.providerSessionId,
+        customApiKey: input.options.env?.ANTHROPIC_AUTH_TOKEN,
       });
       const logProtocolEvent = (event: ClaudeAgentSdkProtocolLogEvent) =>
         protocolLogger === undefined ? Effect.void : protocolLogger(event);
@@ -2743,6 +2753,7 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  readonly customApiFlagEnv?: Readonly<Record<string, string>>;
   /**
    * The adapter found Claude in Chrome and no explicit choice, so the process starts with
    * CLAUDE_CODE_ENABLE_CFC=1. Claude Code still lets user and managed settings turn it off.
@@ -2808,7 +2819,8 @@ export function makeClaudeQueryOptions(input: {
           autoCompactWindow: Number(autoCompactWindow),
         } as ClaudeSdkSettings);
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
-  // pins the alias to itself.
+  // pins the alias to itself. Custom API providers also map non-secret base URL and model aliases
+  // via flag settings so user settings.json env cannot override them.
   const aliasOverrideEnv =
     compiledSelection.pinnedAlias === undefined
       ? undefined
@@ -2820,6 +2832,7 @@ export function makeClaudeQueryOptions(input: {
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
+      input.customApiFlagEnv === undefined &&
       autoCompactWindow === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
@@ -2827,6 +2840,7 @@ export function makeClaudeQueryOptions(input: {
           ...compactQuerySettings,
           env: {
             ...compactQuerySettings?.env,
+            ...input.customApiFlagEnv,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
@@ -3249,6 +3263,13 @@ function isClaudeGoalAcknowledgement(message: SDKMessage): boolean {
 }
 
 const providerGoalsEqual = Schema.toEquivalence(Schema.NullOr(OrchestrationV2ProviderGoal));
+
+/** Endpoint errors can quote the caller's key, and both the CLI and the model repeat them. */
+function withoutCustomApiKey<T>(frame: T, settings: ClaudeSettings): T {
+  return settings.customApiEnabled === true
+    ? scrubCustomApiKeyDeep(frame, settings.customApiKey)
+    : frame;
+}
 
 function normalizeClaudeResultText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -5557,13 +5578,21 @@ function claudeRewrittenVersion(
     : undefined;
 }
 
+function customApiRateLimitMessage(detail = ""): string {
+  const base = "The custom API rate-limited this request (HTTP 429). Try again shortly.";
+  const trimmed = detail.trim();
+  return trimmed.length > 0 ? `${base}\n${trimmed}` : base;
+}
+
 function providerFailureFromResult(
   message: SDKResultMessage,
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  isCustomApi = false,
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
+    !isCustomApi &&
     failureHint === undefined &&
     message.subtype === "success" &&
     message.is_error &&
@@ -5586,7 +5615,8 @@ function providerFailureFromResult(
     });
   }
   const failureClass =
-    (message.subtype === "success" && message.api_error_status === 429) || usageLimited
+    !isCustomApi &&
+    ((message.subtype === "success" && message.api_error_status === 429) || usageLimited)
       ? "usage_limit"
       : "provider_error";
   const listedError = resultUserFacingError(message);
@@ -5598,10 +5628,13 @@ function providerFailureFromResult(
           makeProviderFailure({ message: message.result }).message.slice(0, 500),
         )
       : undefined;
+  const is429 = message.subtype === "success" && message.api_error_status === 429;
   const structuredError = isOverloadedResult(message)
     ? "Claude API is overloaded (529). Try again shortly."
-    : message.subtype === "success" && message.api_error_status === 429
-      ? "Claude API rate limit reached. Try again later."
+    : is429
+      ? isCustomApi
+        ? customApiRateLimitMessage(listedError ?? apiErrorMessage ?? message.result)
+        : "Claude API rate limit reached. Try again later."
       : terminalResultError(message.terminal_reason, failureHint ?? apiErrorMessage);
   if (message.subtype !== "success") {
     return makeProviderFailure({
@@ -5616,7 +5649,7 @@ function providerFailureFromResult(
   const apiErrorStatus = message.api_error_status ?? null;
   // API-key sessions get no rate_limit_info, so a gateway's 429 carries its reset only as text.
   const resetAt =
-    apiErrorStatus === 429 && message.result.startsWith("API Error:")
+    !isCustomApi && apiErrorStatus === 429 && message.result.startsWith("API Error:")
       ? gatewayCooldownResetAt(
           // CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.
           message.result.startsWith(
@@ -5635,7 +5668,10 @@ function providerFailureFromResult(
         )
       : undefined;
   return makeProviderFailure({
-    message: listedError ?? structuredError ?? failureHint ?? message.result,
+    message:
+      isCustomApi && is429
+        ? structuredError
+        : (listedError ?? structuredError ?? failureHint ?? message.result),
     code:
       apiErrorStatus === null
         ? (message.terminal_reason ?? "sdk_result_error")
@@ -5646,17 +5682,25 @@ function providerFailureFromResult(
   });
 }
 
-function providerFailureFromApiRetry(message: SDKAPIRetryMessage): OrchestrationV2ProviderFailure {
+function providerFailureFromApiRetry(
+  message: SDKAPIRetryMessage,
+  isCustomApi = false,
+): OrchestrationV2ProviderFailure {
   const errorName = message.error.replaceAll("_", " ");
   return makeProviderFailure({
-    message: `Claude API ${errorName}.`,
+    message:
+      isCustomApi && message.error_status === 429
+        ? customApiRateLimitMessage()
+        : `Claude API ${errorName}.`,
     code:
       message.error_status === null
         ? message.error
         : `api_error_${Math.trunc(message.error_status)}`,
     class:
       message.error_status === 429
-        ? "usage_limit"
+        ? isCustomApi
+          ? "provider_error"
+          : "usage_limit"
         : message.error_status === null
           ? "transport_error"
           : "provider_error",
@@ -6614,23 +6658,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const settingsFilesByPrecedence = Effect.fn("ClaudeAdapter.settingsFilesByPrecedence")(function* (
     cwd: string | null,
   ) {
-    const localDirectory =
-      cwd === null
-        ? null
-        : yield* claudeLocalSettingsDirectory(cwd).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-          );
-    return [
-      ...(cwd === null || localDirectory === null
-        ? []
-        : [
-            path.join(localDirectory, ".claude", "settings.local.json"),
-            ...(localDirectory === cwd ? [] : [path.join(cwd, ".claude", "settings.local.json")]),
-            path.join(cwd, ".claude", "settings.json"),
-          ]),
-      path.join(homePath, "settings.json"),
-    ];
+    return yield* claudeSettingsFilesByPrecedence({ homePath, cwd }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
   });
   // Read a fresh snapshot per turn; settings can change while the SDK process stays alive.
   // Precedence: --settings > root local > cwd local > project > user > process environment.
@@ -6672,6 +6703,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   // running Claude has the extension. User and managed settings env still win over it in Claude.
   const resolveClaudeInChrome = Effect.fn("ClaudeAdapter.resolveClaudeInChrome")(
     function* (browserToolsAvailable: boolean, cwd: string | null) {
+      if (adapterOptions.settings.customApiEnabled === true) return false;
       // Windows env names ignore case, so an existing Claude_Code_Enable_Cfc is still a choice.
       // Node's Windows spawn keeps the first case-insensitive match in sorted key order.
       const instanceEnv = (name: string) => {
@@ -6886,6 +6918,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const interruptedTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const steeredTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
+        const readAgentTranscript = (input: Parameters<typeof readWorkflowAgentTranscript>[0]) =>
+          readWorkflowAgentTranscript(input).pipe(
+            Effect.map((read) => ({
+              ...read,
+              lines: read.lines.map((line) => withoutCustomApiKey(line, adapterOptions.settings)),
+            })),
+          );
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -7571,7 +7610,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             };
           }
-          return Queue.offer(events, event).pipe(Effect.asVoid);
+          // Permission callbacks and questions bypass the cleaned message stream.
+          return Queue.offer(events, withoutCustomApiKey(event, adapterOptions.settings)).pipe(
+            Effect.asVoid,
+          );
         };
 
         // `launch` describes the next turn, so an open turn (one being stopped too) never shows it.
@@ -9146,7 +9188,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               agentId !== undefined
             ) {
               const readNext = (cursor: WorkflowAgentTranscriptCursor) =>
-                readWorkflowAgentTranscript({
+                readAgentTranscript({
                   transcriptDir,
                   agentId,
                   cursor,
@@ -9399,7 +9441,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         ) {
           let { cursor, metadata } = from;
           while (metadata.messageId === undefined) {
-            const next = yield* readWorkflowAgentTranscript({
+            const next = yield* readAgentTranscript({
               transcriptDir: located.transcriptDir,
               agentId: taskId,
               cursor,
@@ -10532,7 +10574,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (located === undefined) return;
             const { transcriptDir, configDir } = located;
             for (let drained = false; !drained;) {
-              const read = yield* readWorkflowAgentTranscript({
+              const read = yield* readAgentTranscript({
                 transcriptDir,
                 agentId: taskId,
                 cursor,
@@ -10762,6 +10804,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         });
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
+          customApiKey: adapterOptions.settings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -10856,6 +10899,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const assistantDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
+          customApiKey: adapterOptions.settings.customApiKey,
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -12519,6 +12563,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
           }
           if (message.type === "rate_limit_event") {
+            if (adapterOptions.settings.customApiEnabled === true) return;
             const rateLimitInfo = message.rate_limit_info;
             if (!rateLimitInfo) return;
             const names = adapterOptions.scopedLimitNames
@@ -13013,7 +13058,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   };
                 }
               }
-              if (message.error === "authentication_failed") {
+              if (
+                message.error === "authentication_failed" &&
+                adapterOptions.settings.customApiEnabled !== true
+              ) {
                 context.authenticationFailureMessage = claudeSignedOutMessage({
                   configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
                   cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
@@ -13263,7 +13311,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               maxAttempts: Math.max(1, Math.trunc(message.max_retries)),
               retryDelayMs: Math.max(0, Math.trunc(message.retry_delay_ms)),
             };
-            const failure = providerFailureFromApiRetry(message);
+            const failure = providerFailureFromApiRetry(
+              message,
+              adapterOptions.settings.customApiEnabled === true,
+            );
             const itemOrdinal =
               previous?.itemOrdinal ??
               (yield* resolveItemOrdinal(context, `terminal-failure:${context.providerTurnId}`));
@@ -14088,7 +14139,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (!isClaudeProviderContinuationTurn(context.input)) {
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
+            const isCustomApi = adapterOptions.settings.customApiEnabled === true;
             const usageLimited =
+              !isCustomApi &&
               context.authenticationFailureMessage === undefined &&
               (context.rejectedRateLimitTypes.size > 0 ||
                 context.latestAssistantRateLimit !== null) &&
@@ -14143,6 +14196,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    isCustomApi,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
@@ -14616,7 +14670,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : ({
                   behavior: "allow",
                   updatedInput: {
-                    questions: toolInput.questions,
+                    // Claude pairs answers by question text, and the user answered the scrubbed one.
+                    questions: withoutCustomApiKey(toolInput.questions, adapterOptions.settings),
                     answers: claudeSdkUserInputAnswers(resolvedAnswers),
                   },
                   toolUseID: callbackOptions.toolUseID,
@@ -15513,6 +15568,32 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const baseQueryEnvironment = {
+            ...adapterOptions.environment,
+            ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
+          };
+          const preparedCustomApi =
+            adapterOptions.settings.customApiEnabled === true
+              ? yield* prepareClaudeCustomApiLaunch({
+                  settings: adapterOptions.settings,
+                  baseEnvironment: baseQueryEnvironment,
+                  cwd: turnInput.runtimePolicy.cwd,
+                  launchArgSettings,
+                  windows: hostPlatform === "win32",
+                }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                )
+              : null;
+          if (preparedCustomApi !== null && preparedCustomApi._tag !== "ok") {
+            return yield* new ClaudeAgentSdkQueryRunnerError({
+              method:
+                preparedCustomApi._tag === "missing_key"
+                  ? "customApiMissingKey"
+                  : "customApiSettingsConflict",
+              cause: new Error(preparedCustomApi.message),
+            });
+          }
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -15531,11 +15612,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
+            ...(preparedCustomApi !== null
+              ? { customApiFlagEnv: preparedCustomApi.launch.flagSettingsEnv }
+              : {}),
             environment: claudeQueryEnvironment(
-              {
-                ...adapterOptions.environment,
-                ...ProviderAdapter.runtimePolicyEnvironment(turnInput.runtimePolicy),
-              },
+              preparedCustomApi !== null ? preparedCustomApi.launch.env : baseQueryEnvironment,
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
@@ -15699,6 +15780,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* markOpenedNativeThread(nativeThreadId);
           }
           yield* querySession.messages.pipe(
+            Stream.map((message) => withoutCustomApiKey(message, adapterOptions.settings)),
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.gen(function* () {
@@ -18040,13 +18122,18 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       homeLayout.effectiveHomePath !== undefined
         ? { ...config, homePath: homeLayout.effectiveHomePath }
         : config;
+    const isCustomApi = config.customApiEnabled === true;
+    const windows = yield* HostProcess.isWindows;
     const baseEnvironment = yield* mergeClaudeProcessEnvironment(
       { ...resolvedConfig, enabled },
       environment,
       hostEnvironment,
-      { stripAmbientAuth: homeLayout.isManagedDirectory },
+      { stripAmbientAuth: homeLayout.isManagedDirectory, isCustomApi },
     );
-    const claudeEnvironment = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
+    const mergedClaudeEnv = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
+    const claudeEnvironment = isCustomApi
+      ? buildClaudeCustomApiLaunch(resolvedConfig, mergedClaudeEnv, { windows }).env
+      : mergedClaudeEnv;
     const random = yield* SecureRandom.SecureRandom;
     const binaryPath = yield* resolveClaudeSdkExecutablePath(
       expandHomePath(resolvedConfig.binaryPath, yield* HostProcess.HomeDirectory),

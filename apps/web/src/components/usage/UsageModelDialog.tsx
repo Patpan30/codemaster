@@ -1,3 +1,4 @@
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { isModelCostUnknown, type ModelTotals } from "@t3tools/shared/usageMerge";
@@ -42,6 +43,7 @@ export function UsageModelDialog({
   environments,
   metric,
   chartWindow,
+  customApiColors,
   onSetPrice,
   onClose,
 }: {
@@ -49,28 +51,44 @@ export function UsageModelDialog({
   readonly environments: readonly EnvironmentUsageStatus[];
   readonly metric: UsageChartMetric;
   readonly chartWindow: UsageChartWindow;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly onSetPrice: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const locale = useLocale();
+  const isCustomApiModel = model.excludeFromCost === true;
   const usage = mergeAnsweredUsage(
     environments,
-    (bucket) => bucket.provider === model.provider && bucket.model === model.model,
+    (bucket) =>
+      bucket.provider === model.provider &&
+      bucket.model === model.model &&
+      (isCustomApiModel
+        ? bucket.excludeFromCost === true && bucket.providerInstanceId === model.providerInstanceId
+        : bucket.excludeFromCost !== true),
   );
   const providers = [model.provider];
   const presentation = PROVIDER_PRESENTATION[model.provider];
   const costUnknown = isModelCostUnknown(model);
   const hitRate = cacheHitRate(model);
-  const perMillion = costPerMillionTokens(model);
+  const perMillion = isCustomApiModel ? null : costPerMillionTokens(model);
   const stats = [
-    { label: gt`Cost`, value: costUnknown ? gt`Unpriced` : formatUsd(model.costUsd, locale) },
+    isCustomApiModel
+      ? null
+      : { label: gt`Cost`, value: costUnknown ? gt`Unpriced` : formatUsd(model.costUsd, locale) },
     { label: gt`Tokens`, value: formatTokens(model.totalTokens, locale) },
     perMillion === null ? null : { label: gt`Per 1M tokens`, value: formatUsd(perMillion, locale) },
     hitRate === null
       ? null
       : { label: gt`Cache hit`, value: formatPercent(hitRate, undefined, locale) },
   ].filter((stat) => stat !== null);
+  const providerSubtitle = isCustomApiModel
+    ? model.providerDisplayName
+      ? model.customApiEndpointHost
+        ? `${model.providerDisplayName} · ${model.customApiEndpointHost}`
+        : model.providerDisplayName
+      : presentation.label
+    : presentation.label;
 
   return (
     <Dialog
@@ -90,10 +108,12 @@ export function UsageModelDialog({
             <DialogTitle>{model.model}</DialogTitle>
           </div>
           <DialogDescription>
-            {presentation.label}
-            {costUnknown
-              ? ""
-              : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
+            {providerSubtitle}
+            {isCustomApiModel
+              ? ` · ${gt`Tokens only`}`
+              : costUnknown
+                ? ""
+                : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -109,7 +129,9 @@ export function UsageModelDialog({
 
             {/* Unpriced cost is unknown, not zero, so its trend shows tokens. */}
             <UsageProviderChart
-              providers={providers}
+              providers={isCustomApiModel ? [] : providers}
+              customApiProviders={usage.customApiProviders}
+              customApiColors={customApiColors}
               days={chartWindow.days}
               daily={usage.daily}
               hours={chartWindow.hours}
@@ -145,7 +167,7 @@ export function UsageModelDialog({
             </div>
           </div>
         </DialogPanel>
-        {model.unpricedTokens > 0 ? (
+        {!isCustomApiModel && model.unpricedTokens > 0 ? (
           <DialogFooter variant="bare" className="items-center sm:justify-between">
             <span className="text-xs text-muted-foreground sm:flex-1">
               {gt`${plural(

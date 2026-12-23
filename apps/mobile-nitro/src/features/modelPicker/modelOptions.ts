@@ -12,6 +12,7 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 
 export type ModelOption = {
   readonly key: string;
@@ -70,23 +71,30 @@ export function findModelOption(
 /**
  * The models a thread may switch to, as apps/mobile's buildModelOptions lists them: providers the
  * policy allows, enabled for the project, installed and signed in; hidden models left out unless
- * selected; each provider's saved order. The current selection is always listed.
+ * selected; each provider's saved order. The current selection is always listed. The server won't
+ * move a started thread, on account `startedInstanceId`, between a custom API and other accounts.
  */
 export function buildModelOptions(
   config: ServerConfig | null,
   current: ModelSelection | null,
   projectId: ProjectId | null,
+  startedInstanceId?: ModelSelection["instanceId"],
 ): ReadonlyArray<ModelOption> {
-  if (config === null) return computeModelOptions(config, current, projectId);
+  if (config === null) return computeModelOptions(config, current, projectId, startedInstanceId);
   let byArguments = modelOptionsCache.get(config);
   if (!byArguments) {
     byArguments = new Map();
     modelOptionsCache.set(config, byArguments);
   }
-  const key = JSON.stringify([current?.instanceId ?? null, current?.model ?? null, projectId]);
+  const key = JSON.stringify([
+    current?.instanceId ?? null,
+    current?.model ?? null,
+    projectId,
+    startedInstanceId ?? null,
+  ]);
   let options = byArguments.get(key);
   if (!options) {
-    options = computeModelOptions(config, current, projectId);
+    options = computeModelOptions(config, current, projectId, startedInstanceId);
     byArguments.set(key, options);
   }
   return options;
@@ -101,9 +109,14 @@ function computeModelOptions(
   config: ServerConfig | null,
   current: ModelSelection | null,
   projectId: ProjectId | null,
+  startedInstanceId: ModelSelection["instanceId"] | undefined,
 ): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
+  const threadProvider = config?.providers.find(
+    (provider) => provider.instanceId === startedInstanceId,
+  );
   const usable = (provider: Provider) =>
+    (!threadProvider || areAuthTypesSwitchCompatible(threadProvider.auth, provider.auth)) &&
     (!isProviderDriverKind(provider.driver) ||
       isManagedDriverAllowed(config?.managedPolicy, provider.driver)) &&
     (config?.settings

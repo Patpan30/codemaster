@@ -1,9 +1,13 @@
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { ProviderInstanceId, UsageProviderKind } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import type { DailyTotals, HourlyTotals } from "@t3tools/shared/usageMerge";
+import type {
+  CustomApiProviderTotals,
+  DailyTotals,
+  HourlyTotals,
+} from "@t3tools/shared/usageMerge";
 import {
   formatDayShort,
   formatHourShort,
@@ -12,7 +16,7 @@ import {
 } from "@t3tools/shared/usageFormat";
 import { formatRelativeHourShort } from "@t3tools/shared/usageFormatCopy";
 import { cn } from "~/lib/utils";
-import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
+import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { observeResize } from "~/lib/observeResize";
 
 const VIEW_WIDTH = 960;
@@ -20,11 +24,14 @@ const VIEW_HEIGHT = 260;
 const TICK_COUNT = 4;
 const PLOT_TOP = 8;
 const NONE_LOADING: ReadonlySet<UsageProviderKind> = new Set();
+const NO_CUSTOM_API_PROVIDERS: readonly CustomApiProviderTotals[] = [];
 
 export type UsageChartMetric = "tokens" | "cost";
 
 interface UsageProviderChartProps {
   readonly providers: readonly UsageProviderKind[];
+  readonly customApiProviders?: readonly CustomApiProviderTotals[];
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly loadingProviders?: ReadonlySet<UsageProviderKind>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
@@ -37,9 +44,28 @@ interface UsageProviderChartProps {
   readonly hour12: boolean;
 }
 
+type ChartSeries =
+  | {
+      readonly key: string;
+      readonly kind: "provider";
+      readonly provider: UsageProviderKind;
+      readonly label: string;
+      readonly color: string;
+      readonly loading: boolean;
+    }
+  | {
+      readonly key: string;
+      readonly kind: "customApi";
+      readonly provider: UsageProviderKind;
+      readonly providerInstanceId: ProviderInstanceId;
+      readonly label: string;
+      readonly color: string;
+      readonly loading: boolean;
+    };
+
 export interface DayColumn {
   readonly bands: readonly {
-    readonly provider: UsageProviderKind;
+    readonly key: string;
     readonly value: number;
   }[];
   readonly total: number;
@@ -50,12 +76,46 @@ interface Point {
   readonly y: number;
 }
 
+function buildChartSeries(
+  providers: readonly UsageProviderKind[],
+  customApiProviders: readonly CustomApiProviderTotals[],
+  metric: UsageChartMetric,
+  loadingProviders: ReadonlySet<UsageProviderKind>,
+  customApiColors: ReadonlyMap<ProviderInstanceId, string>,
+): readonly ChartSeries[] {
+  const providerSeries: ChartSeries[] = providers.map((provider) => ({
+    key: `provider:${provider}`,
+    kind: "provider",
+    provider,
+    label: PROVIDER_PRESENTATION[provider].label,
+    color: PROVIDER_PRESENTATION[provider].color,
+    loading: loadingProviders.has(provider),
+  }));
+  if (metric !== "tokens") return providerSeries;
+  const customSeries: ChartSeries[] = customApiProviders.map((entry) => ({
+    key: `customApi:${entry.providerInstanceId}`,
+    kind: "customApi",
+    provider: entry.provider,
+    providerInstanceId: entry.providerInstanceId,
+    label: entry.displayName,
+    color:
+      customApiColors.get(entry.providerInstanceId) ?? PROVIDER_PRESENTATION[entry.provider].color,
+    loading: loadingProviders.has(entry.provider),
+  }));
+  return [...providerSeries, ...customSeries];
+}
+
 function valueFor(
   totals: DailyTotals | HourlyTotals | undefined,
-  provider: UsageProviderKind,
+  series: ChartSeries,
   metric: UsageChartMetric,
 ): number {
-  const entry = totals?.byProvider.get(provider);
+  if (series.kind === "customApi") {
+    return metric === "tokens"
+      ? (totals?.byCustomApiProvider?.get(series.providerInstanceId)?.totalTokens ?? 0)
+      : 0;
+  }
+  const entry = totals?.byProvider.get(series.provider);
   if (entry === undefined) return 0;
   return metric === "tokens" ? entry.totalTokens : entry.costUsd;
 }
@@ -63,13 +123,14 @@ function valueFor(
 function buildPeriodColumns(
   periods: readonly string[],
   byPeriod: ReadonlyMap<string, DailyTotals | HourlyTotals>,
+  series: readonly ChartSeries[],
   metric: UsageChartMetric,
 ): readonly DayColumn[] {
   return periods.map((period) => {
     const entry = byPeriod.get(period);
-    const bands = PROVIDER_ORDER.map((provider) => ({
-      provider,
-      value: valueFor(entry, provider, metric),
+    const bands = series.map((item) => ({
+      key: item.key,
+      value: valueFor(entry, item, metric),
     }));
     return { bands, total: bands.reduce((sum, band) => sum + band.value, 0) };
   });
@@ -179,17 +240,13 @@ function niceScale(
 
 const PLACEHOLDER_TICKS = Array.from({ length: TICK_COUNT + 1 }, (_, index) => index);
 
-function chartScale(
-  columns: readonly DayColumn[],
-  loadingProviders: ReadonlySet<UsageProviderKind>,
-  minStep: number,
-) {
+function chartScale(columns: readonly DayColumn[], hasLoadingSeries: boolean, minStep: number) {
   // Layered series each start at zero; summing peaks would waste plot height.
   const peak = columns.reduce(
     (max, column) => column.bands.reduce((inner, band) => Math.max(inner, band.value), max),
     0,
   );
-  return peak === 0 && loadingProviders.size > 0
+  return peak === 0 && hasLoadingSeries
     ? { max: TICK_COUNT, ticks: PLACEHOLDER_TICKS, labeled: false }
     : { ...niceScale(peak, TICK_COUNT, minStep), labeled: true };
 }
@@ -202,15 +259,17 @@ function buildChart(
   periods: readonly string[],
   byPeriod: ReadonlyMap<string, DailyTotals | HourlyTotals>,
   metric: UsageChartMetric,
-  providers: readonly UsageProviderKind[],
-  loadingProviders: ReadonlySet<UsageProviderKind>,
+  series: readonly ChartSeries[],
 ) {
-  const columns = buildPeriodColumns(periods, byPeriod, metric);
+  const columns = buildPeriodColumns(periods, byPeriod, series, metric);
   // Labels show whole tokens or whole cents, so finer steps would repeat a label.
-  const scale = chartScale(columns, loadingProviders, metric === "tokens" ? 1 : 0.01);
+  const scale = chartScale(
+    columns,
+    series.some((item) => item.loading),
+    metric === "tokens" ? 1 : 0.01,
+  );
   const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
-  const paths = providers.map((provider) => {
-    const slot = PROVIDER_ORDER.indexOf(provider);
+  const paths = series.map((item, slot) => {
     const line = curvePath(
       smoothCurve(
         columns.map((column, periodIndex) => ({
@@ -220,8 +279,9 @@ function buildChart(
       ),
     );
     return {
-      provider,
-      loading: loadingProviders.has(provider),
+      key: item.key,
+      color: item.color,
+      loading: item.loading,
       total: columns.reduce((sum, column) => sum + (column.bands[slot]?.value ?? 0), 0),
       line,
       area: areaPath(line),
@@ -235,18 +295,16 @@ function UsageChartTooltip({
   tooltipRef,
   label,
   column,
-  providers,
-  loadingProviders,
+  series,
   format,
 }: {
   readonly tooltipRef: React.Ref<HTMLDivElement>;
   readonly label: string;
   readonly column: DayColumn | undefined;
-  readonly providers: readonly UsageProviderKind[];
-  readonly loadingProviders: ReadonlySet<UsageProviderKind>;
+  readonly series: readonly ChartSeries[];
   readonly format: (value: number) => string;
 }) {
-  const partial = providers.some((provider) => loadingProviders.has(provider));
+  const partial = series.some((item) => item.loading);
   return (
     <div
       ref={tooltipRef}
@@ -257,25 +315,32 @@ function UsageChartTooltip({
       }}
     >
       <div className="mb-1 text-muted-foreground">{label}</div>
-      {providers.map((provider) => {
-        const { label: providerLabel, driverKind } = PROVIDER_PRESENTATION[provider];
+      {series.map((item) => {
+        const { driverKind } = PROVIDER_PRESENTATION[item.provider];
         return (
-          <div key={provider} className="flex items-center justify-between gap-3">
+          <div key={item.key} className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-1.5 text-muted-foreground">
+              {item.kind === "customApi" ? (
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+              ) : null}
               <ProviderInstanceIcon
                 driverKind={driverKind}
-                displayName={providerLabel}
+                displayName={item.label}
                 iconClassName="size-3"
               />
-              {providerLabel}
+              {item.label}
             </span>
             <span
               className={cn(
                 "tabular-nums",
-                loadingProviders.has(provider) ? "text-muted-foreground" : "text-foreground",
+                item.loading ? "text-muted-foreground" : "text-foreground",
               )}
             >
-              {format(column?.bands.find((band) => band.provider === provider)?.value ?? 0)}
+              {format(column?.bands.find((band) => band.key === item.key)?.value ?? 0)}
             </span>
           </div>
         );
@@ -296,8 +361,7 @@ function UsageChartPlot({
   periods,
   columns,
   stepX,
-  providers,
-  loadingProviders,
+  series,
   format,
   formatTooltipPeriod,
   children,
@@ -305,8 +369,7 @@ function UsageChartPlot({
   readonly periods: readonly string[];
   readonly columns: readonly DayColumn[];
   readonly stepX: number;
-  readonly providers: readonly UsageProviderKind[];
-  readonly loadingProviders: ReadonlySet<UsageProviderKind>;
+  readonly series: readonly ChartSeries[];
   readonly format: (value: number) => string;
   readonly formatTooltipPeriod: (period: string) => string;
   readonly children: React.ReactNode;
@@ -408,8 +471,7 @@ function UsageChartPlot({
           tooltipRef={tooltipRef}
           label={formatTooltipPeriod(hoveredPeriod)}
           column={columns[hoverIndex]}
-          providers={providers}
-          loadingProviders={loadingProviders}
+          series={series}
           format={format}
         />
       )}
@@ -419,6 +481,8 @@ function UsageChartPlot({
 
 export function UsageProviderChart({
   providers,
+  customApiProviders = NO_CUSTOM_API_PROVIDERS,
+  customApiColors,
   loadingProviders = NONE_LOADING,
   days,
   daily,
@@ -438,13 +502,14 @@ export function UsageProviderChart({
   const byPeriod = new Map(
     totals.map((entry) => ["hourStart" in entry ? entry.hourStart : entry.day, entry]),
   );
-  const { columns, scale, paths, stepX } = buildChart(
-    periods,
-    byPeriod,
-    metric,
+  const series = buildChartSeries(
     providers,
+    customApiProviders,
+    metric,
     loadingProviders,
+    customApiColors,
   );
+  const { columns, scale, paths, stepX } = buildChart(periods, byPeriod, metric, series);
 
   const toY = (value: number) => valueToY(value, scale.max);
   const seriesClassName = (loading: boolean) =>
@@ -481,8 +546,7 @@ export function UsageProviderChart({
           periods={periods}
           columns={columns}
           stepX={stepX}
-          providers={providers}
-          loadingProviders={loadingProviders}
+          series={series}
           format={format}
           formatTooltipPeriod={formatTooltipPeriod}
         >
@@ -503,22 +567,22 @@ export function UsageProviderChart({
             );
           })}
 
-          {paths.map(({ provider, loading, area }) => (
+          {paths.map(({ key, color, loading, area }) => (
             <path
-              key={provider}
+              key={key}
               d={area}
               className={seriesClassName(loading)}
-              fill={PROVIDER_PRESENTATION[provider].color}
+              fill={color}
               fillOpacity={0.12}
             />
           ))}
-          {paths.map(({ provider, loading, line }) => (
+          {paths.map(({ key, color, loading, line }) => (
             <path
-              key={provider}
+              key={key}
               d={line}
               className={seriesClassName(loading)}
               fill="none"
-              stroke={PROVIDER_PRESENTATION[provider].color}
+              stroke={color}
               strokeWidth={2}
               vectorEffect="non-scaling-stroke"
             />
@@ -559,12 +623,12 @@ export function UsageProviderChart({
           <thead>
             <tr>
               <th scope="col">{resolution === "hour" ? gt`Hour` : gt`Day`}</th>
-              {providers.map((provider) => (
-                <th key={provider} scope="col">
-                  {PROVIDER_PRESENTATION[provider].label}
+              {series.map((item) => (
+                <th key={item.key} scope="col">
+                  {item.label}
                 </th>
               ))}
-              {providers.length > 1 ? (
+              {series.length > 1 ? (
                 <th scope="col">
                   <T>Total</T>
                 </th>
@@ -577,12 +641,12 @@ export function UsageProviderChart({
               return (
                 <tr key={period}>
                   <th scope="row">{formatTooltipPeriod(period)}</th>
-                  {providers.map((provider) => (
-                    <td key={provider}>
-                      {format(column?.bands.find((band) => band.provider === provider)?.value ?? 0)}
+                  {series.map((item) => (
+                    <td key={item.key}>
+                      {format(column?.bands.find((band) => band.key === item.key)?.value ?? 0)}
                     </td>
                   ))}
-                  {providers.length > 1 ? <td>{format(column?.total ?? 0)}</td> : null}
+                  {series.length > 1 ? <td>{format(column?.total ?? 0)}</td> : null}
                 </tr>
               );
             })}

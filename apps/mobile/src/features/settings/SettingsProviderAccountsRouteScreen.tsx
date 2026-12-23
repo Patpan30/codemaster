@@ -13,6 +13,7 @@ import {
   type ProviderAuthResponse,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { isCustomApiAuth } from "@t3tools/shared/usageLimits";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
@@ -36,7 +37,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
-import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
+import { AddClaudeAccount, InstanceAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
@@ -93,9 +94,11 @@ function EnvironmentProviders({
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
   const accounts = providers.filter(canManageProvider);
-  // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
-  const claudeAccounts = providers.filter(
-    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+  // A custom API has no in-app sign-in. Neither has Claude on an older server; each account is its own instance on a signed-in config folder.
+  const instanceAccounts = providers.filter(
+    (provider) =>
+      (provider.driver === CLAUDE_DRIVER || isCustomApiAuth(provider.auth)) &&
+      !canManageProvider(provider),
   );
   const canAddClaude = isManagedDriverAllowed(
     environment.serverConfig.managedPolicy,
@@ -111,13 +114,13 @@ function EnvironmentProviders({
           divider={index > 0}
         />
       ))}
-      {accounts.length === 0 && claudeAccounts.length === 0 ? (
+      {accounts.length === 0 && instanceAccounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
           <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
         </Text>
       ) : null}
-      {claudeAccounts.map((provider, index) => (
-        <ClaudeAccount
+      {instanceAccounts.map((provider, index) => (
+        <InstanceAccount
           key={provider.instanceId}
           environment={environment}
           provider={provider}

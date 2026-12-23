@@ -6,7 +6,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  defaultInstanceIdForDriver,
   isManagedSettingPath,
+  PROVIDER_DISPLAY_NAMES,
   type ProviderInstanceId,
   type ProviderInstanceMutation,
   type ServerProvider,
@@ -24,13 +26,14 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   claudeConfigDir,
-  DEFAULT_CLAUDE_INSTANCE_ID,
+  customApiAccountHost,
+  isCustomApiAccount,
   planClaudeAccountSave,
   type ClaudeAccountDraft,
 } from "./claude-accounts";
 import type { SettingsTarget } from "./settings-environment-filter";
 
-function useProviderInstanceMutation(environment: SettingsTarget) {
+function useProviderInstanceMutation(environment: SettingsTarget, providerName: string) {
   const m = useMessages();
   const gt = useGT();
   const mutate = useAtomCommand(serverEnvironment.mutateProviderInstance, {
@@ -57,7 +60,7 @@ function useProviderInstanceMutation(environment: SettingsTarget) {
       setError(
         failure instanceof Error
           ? (errorDisplayMessage(failure, m) ?? failure.message)
-          : gt`Could not save the ${{ provider: "Claude" }} account.`,
+          : gt`Could not save the ${{ provider: providerName }} account.`,
       );
     }
     return false;
@@ -65,7 +68,8 @@ function useProviderInstanceMutation(environment: SettingsTarget) {
   return { run, pending, error, setError };
 }
 
-export function ClaudeAccount({
+/** An account without in-app sign-in: a custom API, or a Claude config folder on an older server. */
+export function InstanceAccount({
   environment,
   provider,
   divider,
@@ -76,27 +80,31 @@ export function ClaudeAccount({
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState(false);
-  const { run, pending, error } = useProviderInstanceMutation(environment);
+  const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  const { run, pending, error } = useProviderInstanceMutation(environment, providerName);
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
+  const isCustomApi = isCustomApiAccount(instance, provider);
   const configDir = claudeConfigDir(instance);
-  const name = provider.displayName ?? "Claude";
+  const name = provider.displayName ?? providerName;
   const status = !provider.enabled
     ? gt`Turned off`
-    : provider.auth.status === "authenticated"
-      ? gt`Signed in`
-      : provider.auth.status === "unauthenticated"
-        ? gt`Not signed in`
-        : !provider.installed
-          ? gt`Not installed`
-          : null;
+    : isCustomApi
+      ? gt`Custom API`
+      : provider.auth.status === "authenticated"
+        ? gt`Signed in`
+        : provider.auth.status === "unauthenticated"
+          ? gt`Not signed in`
+          : !provider.installed
+            ? gt`Not installed`
+            : null;
   const removable =
-    provider.instanceId !== DEFAULT_CLAUDE_INSTANCE_ID &&
+    provider.instanceId !== defaultInstanceIdForDriver(provider.driver) &&
     !isManagedSettingPath(
       environment.serverConfig.managedPolicy,
       `providerInstances.${provider.instanceId}`,
     );
   const actions: MenuAction[] = [
-    { id: "edit", title: gt`Edit`, image: "pencil" },
+    ...(isCustomApi ? [] : [{ id: "edit", title: gt`Edit`, image: "pencil" } satisfies MenuAction]),
     ...(removable
       ? [
           {
@@ -111,7 +119,9 @@ export function ClaudeAccount({
   function remove() {
     Dialog.alert(
       gt`Remove ${{ account: name }}?`,
-      gt`It leaves the model picker on ${{ environment: environment.label }}. The config folder and its sign-in stay on the server.`,
+      isCustomApi
+        ? gt`It leaves the model picker on ${{ environment: environment.label }}. Its API key is deleted from the server.`
+        : gt`It leaves the model picker on ${{ environment: environment.label }}. The config folder and its sign-in stay on the server.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {
@@ -133,12 +143,18 @@ export function ClaudeAccount({
             {name}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted" numberOfLines={2}>
-            {[name === "Claude" ? null : "Claude", status, configDir || gt`Default config folder`]
+            {[
+              name === providerName ? null : providerName,
+              status,
+              isCustomApi
+                ? customApiAccountHost(instance, provider)
+                : configDir || gt`Default config folder`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </Text>
         </View>
-        {editing ? null : (
+        {editing || actions.length === 0 ? null : (
           <Menu
             accessible
             accessibilityRole="button"
@@ -213,7 +229,7 @@ function ClaudeAccountForm({
   const m = useMessages();
   const gt = useGT();
   const [draft, setDraft] = useState(initial);
-  const { run, pending, error, setError } = useProviderInstanceMutation(environment);
+  const { run, pending, error, setError } = useProviderInstanceMutation(environment, "Claude");
   function save() {
     const plan = planClaudeAccountSave(
       {

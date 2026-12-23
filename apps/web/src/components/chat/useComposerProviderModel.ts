@@ -67,7 +67,7 @@ export function useComposerProviderModel(
       ...candidateInstanceIds,
     ],
     lockedProvider,
-    lockedInstanceId,
+    lockedInstanceId: threadStarted ? lockedInstanceId : null,
   });
   const selectedInstanceId =
     selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;

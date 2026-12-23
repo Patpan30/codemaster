@@ -33,6 +33,8 @@ export class ProviderSwitchPlanError extends Schema.TaggedError<ProviderSwitchPl
   },
 ) {}
 
+const isProviderSwitchPlanError = Schema.is(ProviderSwitchPlanError);
+
 export interface ProviderSwitchServiceV2Shape {
   readonly plan: (input: {
     readonly projection: Pick<
@@ -75,6 +77,7 @@ export const layer: Layer.Layer<
                         driver: adapter.driver,
                         continuationKey: `${adapter.driver}:instance:${instanceId}`,
                         enabled: true,
+                        isCustomApi: false,
                         capabilities,
                       })),
                     ),
@@ -117,42 +120,66 @@ export const layer: Layer.Layer<
           // workspace of whichever thread opened it, not a move of this thread.
           const workspace =
             projection.thread.worktreePath ?? currentSession?.cwd ?? "<unresolved-workspace>";
+          const hasThreadHistory =
+            currentSession !== undefined ||
+            currentProviderThread !== undefined ||
+            projection.providerSessions.length > 0 ||
+            projection.providerThreads.length > 0 ||
+            projection.thread.activeProviderThreadId != null;
+          const currentIsCustomApi = Option.isSome(currentInstance)
+            ? Boolean(currentInstance.value.isCustomApi)
+            : yield* adapters.isCustomApi?.(current.instanceId) ?? Effect.undefined;
+          const isCrossCustomApiSwitch =
+            hasThreadHistory &&
+            currentIsCustomApi !== undefined &&
+            Option.isSome(targetInstance) &&
+            currentIsCustomApi !== Boolean(targetInstance.value.isCustomApi);
           const transition =
             Option.isNone(targetInstance) || Option.isNone(targetAdapter)
               ? ({
                   type: "reject",
                   reason: "The target provider instance is unavailable.",
                 } as const)
-              : decideProviderSessionTransition({
-                  current:
-                    Option.isNone(currentInstance) ||
-                    (currentSession === undefined && currentProviderThread === undefined)
-                      ? null
-                      : {
-                          driver: currentInstance.value.driver,
-                          continuationIdentity: {
-                            driverKind: currentInstance.value.driver,
-                            continuationKey: currentInstance.value.continuationKey,
+              : isCrossCustomApiSwitch
+                ? ({
+                    type: "reject",
+                    reason:
+                      "Threads cannot switch between a custom API provider and an OAuth account. Start a new thread instead.",
+                  } as const)
+                : decideProviderSessionTransition({
+                    current:
+                      Option.isNone(currentInstance) ||
+                      (currentSession === undefined && currentProviderThread === undefined)
+                        ? null
+                        : {
+                            driver: currentInstance.value.driver,
+                            continuationIdentity: {
+                              driverKind: currentInstance.value.driver,
+                              continuationKey: currentInstance.value.continuationKey,
+                            },
+                            ...(currentInstance.value.isCustomApi === true
+                              ? { isCustomApi: true }
+                              : {}),
+                            modelSelection: current,
+                            runtimeMode: projection.thread.runtimeMode,
+                            interactionMode: projection.thread.interactionMode,
+                            workspace,
                           },
-                          modelSelection: current,
-                          runtimeMode: projection.thread.runtimeMode,
-                          interactionMode: projection.thread.interactionMode,
-                          workspace,
-                        },
-                  target: {
-                    driver: targetInstance.value.driver,
-                    continuationIdentity: {
-                      driverKind: targetInstance.value.driver,
-                      continuationKey: targetInstance.value.continuationKey,
+                    target: {
+                      driver: targetInstance.value.driver,
+                      continuationIdentity: {
+                        driverKind: targetInstance.value.driver,
+                        continuationKey: targetInstance.value.continuationKey,
+                      },
+                      ...(targetInstance.value.isCustomApi === true ? { isCustomApi: true } : {}),
+                      modelSelection: targetModelSelection,
+                      runtimeMode: projection.thread.runtimeMode,
+                      interactionMode: projection.thread.interactionMode,
+                      workspace,
+                      available: targetInstance.value.enabled,
                     },
-                    modelSelection: targetModelSelection,
-                    runtimeMode: projection.thread.runtimeMode,
-                    interactionMode: projection.thread.interactionMode,
-                    workspace,
-                    available: targetInstance.value.enabled,
-                  },
-                  ...(selectionTransition === undefined ? {} : { selectionTransition }),
-                });
+                    ...(selectionTransition === undefined ? {} : { selectionTransition }),
+                  });
           if (transition.type === "reject") {
             return yield* new ProviderSwitchPlanError({
               threadId: projection.thread.id,
@@ -181,13 +208,14 @@ export const layer: Layer.Layer<
         },
         (effect, { projection, targetModelSelection }) =>
           effect.pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderSwitchPlanError({
-                  threadId: projection.thread.id,
-                  targetProviderInstanceId: targetModelSelection.instanceId,
-                  cause,
-                }),
+            Effect.mapError((cause) =>
+              isProviderSwitchPlanError(cause)
+                ? cause
+                : new ProviderSwitchPlanError({
+                    threadId: projection.thread.id,
+                    targetProviderInstanceId: targetModelSelection.instanceId,
+                    cause,
+                  }),
             ),
           ),
       ),

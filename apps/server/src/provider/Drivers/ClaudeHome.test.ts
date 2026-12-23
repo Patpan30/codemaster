@@ -134,6 +134,16 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           ANTHROPIC_AUTH_TOKEN: "instance-token",
           KEEP: "1",
         });
+
+        // Headers meant for another endpoint can carry its credentials.
+        const withHeaders = { ...host, ANTHROPIC_CUSTOM_HEADERS: "X-Router-Key: host" };
+        const own = { name: "ANTHROPIC_CUSTOM_HEADERS", value: "X-Team: a", sensitive: false };
+        const headersFor = (instance: ReadonlyArray<typeof own>) =>
+          mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, withHeaders, {
+            isCustomApi: true,
+          }).pipe(Effect.map((environment) => environment.ANTHROPIC_CUSTOM_HEADERS));
+        expect(yield* headersFor([])).toBeUndefined();
+        expect(yield* headersFor([own])).toBe("X-Team: a");
       }),
   );
 });

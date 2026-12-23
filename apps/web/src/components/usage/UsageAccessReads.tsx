@@ -2,7 +2,16 @@ import type { ProviderDriverKind } from "@t3tools/contracts";
 import { T } from "gt-react";
 
 /** What turning on usage access lets T3 Code read for this agent. Keep in step with its usage reader. */
-export function UsageAccessReads({ driver }: { readonly driver: ProviderDriverKind }) {
+export function UsageAccessReads({
+  driver,
+  isCustomApi = false,
+}: {
+  readonly driver: ProviderDriverKind;
+  readonly isCustomApi?: boolean | undefined;
+}) {
+  if (isCustomApi) {
+    return <T>Reads its session history to count tokens.</T>;
+  }
   switch (driver) {
     case "claudeAgent":
       return (

@@ -6477,6 +6477,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Start a new chat to switch accounts",
+  "ec2e101c811b7dc9": "Threads cannot switch between a custom API provider and an OAuth account.",
   "145baffff9aafcf6": "Start a new chat to switch providers",
   "7b703205a4518826": "This thread does not support switching providers after it has started.",
   "7b4c5b2f6a7cacd3": "The thread has changed. Select a message to rewind again.",
@@ -15641,10 +15643,12 @@
   "f52bb55b43d2db0c": "Identity",
   "13b83d289879b6f2": "Config",
   "9a31e29d56f5ffe8": "Sign in",
+  "a81b218e863a7b76": "Custom API",
   "0e8544b32529eff2": "Instance ID is required.",
   "2769938afa6ea521": "Instance ID must be 64 characters or fewer.",
   "26be4b5c77d7d068": "Instance ID must start with a letter and use only letters, digits, '-', or '_'.",
   "1353c99d1abbf66b": ["An instance named '", ["id"], "' already exists."],
+  "2e585ce8552387bb": "Display name is required.",
   "b32fc56bbecf4451": [["provider"], " Workspace"],
   "a9985abc10c7d5b5": "Executable is required.",
   "6d514bae93eaa6c6": "Select an ACP or configure one manually.",
@@ -15665,10 +15669,12 @@
   "9d8cb9dccddedf93": ["Open source for ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Source",
   "b4f559305d53abfa": "Label",
+  "8a42e48fe41f6d04": "e.g. OpenRouter",
   "f127c8501fcc93c3": "e.g. Work",
   "92dc35c84197a455": "Accent color",
   "a32bedfa7112003e": "Optional marker shown in the picker.",
   "8f10b4ace2ff6666": "Profile sharing",
+  "13c37f7f77aeffda": "Share your skills, settings, and thread history with the primary profile, or start with a clean isolated profile.",
   "d83bdd439b255aec": "Keep sign-in separate while sharing your skills, settings, and thread history, or start with a clean isolated profile.",
   "5df28152090c9e1f": "Isolated profile",
   "b8745ca2ac5141fb": "Share skills & history",
@@ -15689,10 +15695,12 @@
   "87885e38700e366f": "Or choose from ACP Registry",
   "2b69552f9e747c4e": "Search registry",
   "9588289bb956e0d6": "Docs",
+  "3848b68234c38bca": "Shown in the model picker and provider list.",
   "100e99f08fd3ab4b": "Shown in the provider list.",
   "e628a0c1626b11b1": "Instance ID",
   "dc87902396b8ade4": "Letters, digits, '-', or '_'.",
   "251dfec07b7c3612": "This driver has no required configuration. You can add the instance now.",
+  "bc376a8f59ae3452": "Custom API",
   "08fe32f007e788f1": "Configure manually",
   "bc6f486ec0d07be1": "Bearer token (optional)",
   "31effb8eda96d61c": "Management key",
@@ -18062,6 +18070,8 @@
   "d756b352c0ab8b98": "Incompatible",
   "cefb1c0307768675": "Unsupported",
   "bd07ccc79ad985fc": "Limited support",
+  "29ad835db1c5398b": ["Custom API · ", ["host"]],
+  "65549e7ced7c3dde": "Custom API",
   "99bf362c59c64097": [["status"], ", view details"],
   "2e8d6bb7d3ab294e": ["Select ", ["provider"]],
   "18e3d04a9ccf0009": ["Updating · ", ["progress"]],
@@ -18208,6 +18218,7 @@
   "100e50358fc96dc1": "Local command",
   "f22bc7b2110bce2c": "Executable",
   "b3cc9547be2143e3": "Executable name or path on this environment.",
+  "27229556a1ed2b07": "Share skills, settings, and thread history with the primary profile, or use a clean isolated folder.",
   "179f379d4573d10f": "e.g. dsh",
   "f01602eaa3509e7f": "Arguments",
   "ae7447aa55b1f564": "One literal argument per row, in launch order.",
@@ -18238,6 +18249,7 @@
   "f3d22b20bb1626fd": "The provider update command could not be started.",
   "bf8dc75bfb03ff52": "Could not update provider instance",
   "5d881b1da35dc7e6": "This environment does not support this setting. Update Multitasking on it.",
+  "5130b358e05689a3": "Its managed profile folder and stored API key will also be permanently deleted.",
   "f4eb47274d0f596e": "Any saved managed sign-in files and isolated native session history for this account will also be permanently deleted.",
   "169deb753849aaea": ["Remove the ", ["provider"], " provider instance?"],
   "c7cbf68c5346e288": "Could not delete provider instance",
@@ -18818,6 +18830,55 @@
   "a6163bffd6001d73": "Add a 1Password provider",
   "bb3d45845cb2f870": "Personal",
   "bfea440b9c1f4c9d": "Save changes",
+  "f7886bfcdaa06c71": [
+    "Anthropic Messages API endpoint (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). A trailing",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " is normalized automatically."
+  ],
+  "8438376cd7672888": [
+    "OpenAI Responses API endpoint (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). A trailing",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " is normalized automatically."
+  ],
+  "238919a1f4b44873": "Available from endpoint (click to add or remove)",
+  "d76f635ed9a84ba4": "Add model",
+  "973a8fda8936c1d5": "No models selected yet.",
+  "da3f094d112e08b6": [
+    "Verifies",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "from the server hosting the agent."
+  ],
   "8fce5b783b71ed3f": [
     "Provider variables on ",
     {
@@ -21053,6 +21114,13 @@
   "7044ba9a74911be1": "Project overview",
   "cb8537abe04821da": "name icon emoji image checkout remove delete",
   "6a8eb002d70c2a5f": "Default model",
+  "854782914058a308": "Used for new threads and connection checks.",
+  "d79f7f6b7880dac3": "Background model",
+  "1c0d19b1b418b366": "Used for built-in Explore subagents and summaries instead of Haiku. Defaults to the default model.",
+  "d0fe45e4df152e6d": ["Same as default (", ["model"], ")"],
+  "4b600395ccdec9fc": "Connection",
+  "d6c57201cc3bb0b6": "Testing...",
+  "044b2cc9f591b198": "Test connection",
   "467875da50db85b7": "new thread project provider reasoning effort",
   "7faaa0f1c83fec5b": "fallback agent provider out of usage new threads",
   "6d8e3d01a4c7a48f": "new thread default runtime mode supervised approvals auto accept edits full access",
@@ -21950,6 +22018,7 @@
   "4299e7ceb0667efc": "Multitasking reads these from each agent, system-wide. Pick which agents to allow.",
   "d0eb90f0a42166b7": "Don't allow",
   "c23c1f8ee3808edb": "Allow",
+  "a13bf3906b45be0e": "Reads its session history to count tokens.",
   "bdce0ad68690fdc1": "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.",
   "693a46777fff9c2c": "Reads its usage database, and its Go key to ask OpenCode for your Go limits.",
   "642b2fc0473884a4": "Reads its conversation history, and its sign-in to ask Google for your limits.",
@@ -22031,6 +22100,7 @@
   "f22f04439026c7a9": "Tokens",
   "ccc3d1ee721610e0": "Per 1M tokens",
   "d2ab31a194e6bdba": "Cache hit",
+  "962f96a02b1421e8": "Tokens only",
   "b8edb943bfbbf168": [["share"], " of cost"],
   "3a736de489f995bd": "Cost by type",
   "9be2f7b6831b596e": "Tokens by type",
@@ -22097,6 +22167,28 @@
     ]
   ],
   "537e46319d96bb6d": [["share"], " of tokens · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " in · ",
+    ["cached"],
+    " cached · ",
+    ["cacheWrite"],
+    " cache write · ",
+    ["output"],
+    " out"
+  ],
   "68fe54fc4a6d82fb": "Hourly processed tokens",
   "f1c45cccbcfd7a51": "Hourly cost",
   "0c581a229e4b9f18": "Daily processed tokens",
@@ -22156,6 +22248,7 @@
   "fc41173bcd7495a4": "Share",
   "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "No activity in this window.",
+  "002e9f5b4b7e732f": "Tokens only",
   "0a492183a4c7bb3d": "Unpriced",
   "7853bd9e23f25bb6": "Total",
   "873ae13250e5bc5c": "All environments",
@@ -22915,6 +23008,25 @@
   "a0264063c718257f": "Pin",
   "3f48a92617b7e6ce": "Pinned",
   "f505b62311ba6476": "Other environments",
+  "7677b91d231fd7d5": "Base URL is required.",
+  "145dea0a4d3d2aed": "Enter a valid http:// or https:// Base URL without query parameters.",
+  "f26985c1979e3a7e": "The Base URL changed. Enter the API key again.",
+  "91795bac269f76ef": "Enter an API key. If your endpoint doesn't check keys, enter any value.",
+  "ace5c51d8d8ff937": "Add at least one model ID.",
+  "fdee18903e22703c": "Enter a Base URL first.",
+  "ca153b07b8d733c4": "Could not fetch models from this endpoint.",
+  "cdcca2e25876a418": "This endpoint did not return a model list.",
+  "aa03bb2667a43532": "Connection test failed.",
+  "0da3e450002baf99": "This endpoint returned no models. Add model IDs manually below.",
+  "e49918b37679f2a3": "Base URL",
+  "9e416fd6379f60ba": ["Normalized: ", ["url"]],
+  "a117c8344a58f7c1": "Stored securely on the server and never sent back to clients.",
+  "28bec552910cb0ea": "Fetch models from the endpoint or enter model IDs manually. Only these models will appear in pickers.",
+  "af3840bbedf3f1b8": "Fetching...",
+  "6f5b987e562ee37f": "Fetch models",
+  "356283f5ac032271": "Selected models",
+  "8c6b6554b00ce27d": "default",
+  "927ad58400635723": ["Remove model ", ["model"]],
   "36fe056f9e13d36f": ["Unpin ", ["label"]],
   "b71568956ab7ff02": ["Pin ", ["label"]],
   "4b3c32488aeb6888": ["This device's session on ", ["host"], " expired"],

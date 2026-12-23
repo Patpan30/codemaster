@@ -102,6 +102,7 @@ const PREFLIGHT_PRIMARY_STATES = [
   "disabled",
   "disabled, thread default model cannot generate text",
   "disabled, fallback disabled for project",
+  "custom API without its key",
 ] as const;
 
 it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (primaryState) =>
@@ -154,6 +155,9 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
               ],
             }
           : {}),
+        ...(primaryState === "custom API without its key" && instanceId === primary
+          ? { status: "error", auth: { status: "unauthenticated", type: "customApi" } }
+          : {}),
         ...(primaryState.startsWith("disabled") && instanceId === primary
           ? { enabled: false, status: "disabled" }
           : {}),
@@ -186,6 +190,14 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           driver: ProviderDriverKind.make("claudeAgent"),
           config: { customModels: [threadDefault.model] },
         },
+        ...(primaryState === "custom API without its key"
+          ? {
+              [primary]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: { customApiEnabled: true, customApiDefaultModel: selection.model },
+              },
+            }
+          : {}),
       },
       defaultModelSelection: threadDefault,
       ...(primaryState === "disabled, fallback disabled for project"
@@ -233,8 +245,12 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+    // The custom API may have been chosen to keep this text off other services, so it is asked
+    // anyway and says what is wrong.
     expect(calls).toEqual([
-      primaryState === "ready" || primaryState === "pending"
+      primaryState === "ready" ||
+      primaryState === "pending" ||
+      primaryState === "custom API without its key"
         ? selection
         : primaryState === "disabled, thread default model cannot generate text"
           ? {

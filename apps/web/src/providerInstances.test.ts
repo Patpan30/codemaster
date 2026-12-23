@@ -5,6 +5,7 @@ import {
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
   isProviderInstancePickerReady,
+  resolveCycleAccountTarget,
   resolveDefaultProviderModelSelection,
   resolveProviderInstanceInitials,
   resolveSelectableProviderInstance,
@@ -18,6 +19,7 @@ function provider(input: {
   displayName?: string;
   accentColor?: string;
   status?: ServerProvider["status"];
+  auth?: ServerProvider["auth"];
   models?: ServerProvider["models"];
   supportsTextGeneration?: boolean;
 }): ServerProvider {
@@ -34,7 +36,7 @@ function provider(input: {
     version: null,
     status: input.status ?? "ready",
     ...(input.availability ? { availability: input.availability } : {}),
-    auth: { status: "authenticated" },
+    auth: input.auth ?? { status: "authenticated" },
     checkedAt: "2026-01-01T00:00:00.000Z",
     models: input.models ?? [],
     slashCommands: [],
@@ -374,5 +376,89 @@ describe("resolveProviderInstanceInitials", () => {
       "BO",
       "BA",
     ]);
+  });
+});
+
+describe("resolveCycleAccountTarget", () => {
+  it("never cycles between an OAuth account and a custom API provider", () => {
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const oauthId = ProviderInstanceId.make("claudeAgent");
+    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: claudeDriver,
+        instanceId: oauthId,
+        displayName: "Claude",
+        auth: { status: "authenticated", type: "claudeai", email: "user@example.com" },
+      }),
+      provider({
+        provider: claudeDriver,
+        instanceId: customApiId,
+        displayName: "OpenRouter",
+        auth: {
+          status: "authenticated",
+          type: "customApi",
+          label: "Custom API",
+          endpoint: "https://openrouter.ai",
+        },
+      }),
+    ]);
+
+    expect(
+      resolveCycleAccountTarget({
+        entries,
+        currentInstanceId: oauthId,
+        lockedProvider: claudeDriver,
+        lockedContinuationGroupKey: undefined,
+        hasMultipleSelections: false,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveCycleAccountTarget({
+        entries,
+        currentInstanceId: customApiId,
+        lockedProvider: claudeDriver,
+        lockedContinuationGroupKey: undefined,
+        hasMultipleSelections: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("cycles among OAuth siblings while excluding custom API providers", () => {
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const oauth1 = ProviderInstanceId.make("claudeAgent");
+    const oauth2 = ProviderInstanceId.make("claudeAgent_work");
+    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: claudeDriver,
+        instanceId: oauth1,
+        auth: { status: "authenticated", type: "claudeai" },
+      }),
+      provider({
+        provider: claudeDriver,
+        instanceId: customApiId,
+        auth: {
+          status: "authenticated",
+          type: "customApi",
+          endpoint: "https://openrouter.ai",
+        },
+      }),
+      provider({
+        provider: claudeDriver,
+        instanceId: oauth2,
+        auth: { status: "authenticated", type: "claudeai" },
+      }),
+    ]);
+
+    const target = resolveCycleAccountTarget({
+      entries,
+      currentInstanceId: oauth1,
+      lockedProvider: claudeDriver,
+      lockedContinuationGroupKey: undefined,
+      hasMultipleSelections: false,
+    });
+    expect(target?.next.instanceId).toBe(oauth2);
   });
 });

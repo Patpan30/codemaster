@@ -1,4 +1,5 @@
 import {
+  isCustomApiConfig,
   PROVIDER_DISPLAY_NAMES,
   providerInstanceConfigEnabledFlag,
   ProviderInstanceId,
@@ -32,6 +33,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import { buildUnavailableProviderSnapshot } from "./unavailableProviderSnapshot.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { withCustomApiAuth } from "@t3tools/provider-core/server/instanceIdentity";
 import { ProviderAdapterOpenSessionError } from "@t3tools/provider-core/server/ProviderAdapter";
 
 export class ProviderInstanceRegistry extends Context.Service<
@@ -646,7 +648,10 @@ const makeReconcile = <R>(input: {
         if (result.kind === "live") {
           builtEntries.set(instanceId, result.live);
         } else {
-          builtUnavailable.set(instanceId, result.snapshot);
+          builtUnavailable.set(
+            instanceId,
+            isCustomApiConfig(entry.config) ? withCustomApiAuth(result.snapshot) : result.snapshot,
+          );
           if (result.secretsUnreadable) builtSecretsUnreadable.set(instanceId, entry);
           if (result.secrets) failedSecrets.set(instanceId, result.secrets);
         }

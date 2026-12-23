@@ -7,9 +7,11 @@ import { Atom } from "effect/reactivity";
 import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
+  type ProviderInstanceId,
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -26,6 +28,7 @@ import {
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,
+  resolveCustomApiSeriesColors,
   type DailyTotals,
   type HourlyTotals,
   type MergedUsage,
@@ -155,6 +158,14 @@ function selectUsageModel(key: string | null): void {
   appAtomRegistry.set(selectedUsageModelKeyAtom, key);
 }
 
+function usageModelKey(
+  model: Pick<MergedUsage["models"][number], "provider" | "model" | "providerInstanceId">,
+): string {
+  return model.providerInstanceId
+    ? `${model.provider}:${model.providerInstanceId}:${model.model}`
+    : `${model.provider}:${model.model}`;
+}
+
 function UsageModelDialogHost({
   models,
   onSetPrice,
@@ -169,7 +180,7 @@ function UsageModelDialogHost({
   const model =
     selectedKey === null
       ? undefined
-      : models.find((candidate) => `${candidate.provider}:${candidate.model}` === selectedKey);
+      : models.find((candidate) => usageModelKey(candidate) === selectedKey);
   if (model === undefined) return null;
   return (
     <UsageModelDialog
@@ -384,6 +395,23 @@ export function UsagePage() {
         (selectedEnvironmentIds === null || selectedEnvironmentIds.has(id)) &&
         (presentation.serverConfig?.providers ?? []).some(usesChatGptSharing),
     );
+  const customApiAccentColors = new Map<ProviderInstanceId, string>();
+  for (const [id, presentation] of presentationsWithProviders) {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) continue;
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const accentColor = normalizeProviderAccentColor(provider.accentColor);
+      if (accentColor && !customApiAccentColors.has(provider.instanceId)) {
+        customApiAccentColors.set(provider.instanceId, accentColor);
+      }
+    }
+  }
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: merged.customApiProviders,
+    usedColors: providersWithUsage(merged.providers).map(
+      (provider) => PROVIDER_PRESENTATION[provider].color,
+    ),
+    accentColors: customApiAccentColors,
+  });
 
   const windowLabel =
     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
@@ -586,6 +614,7 @@ export function UsagePage() {
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
                 showChatGptSharing={showChatGptSharing}
+                customApiColors={customApiColors}
                 onSelectModel={selectUsageModel}
               />
             )}
@@ -597,6 +626,7 @@ export function UsagePage() {
           models={merged.models}
           environments={shown?.environments ?? selectedEnvironments}
           metric={metric === "tokens" ? "tokens" : "cost"}
+          customApiColors={customApiColors}
           chartWindow={{
             days,
             hours,
@@ -634,6 +664,7 @@ function UsageOverview({
   hiddenProviders,
   refreshingUsage,
   showChatGptSharing,
+  customApiColors,
   onSelectModel,
 }: {
   readonly merged: MergedUsage;
@@ -647,6 +678,7 @@ function UsageOverview({
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly onSelectModel: (key: string) => void;
 }) {
   const gt = useGT();
@@ -692,6 +724,14 @@ function UsageOverview({
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const visibleCustomApiProviders = merged.customApiProviders.filter(
+    (entry) => !hiddenProviders.has(entry.provider),
+  );
+  const hasCostInSelection = merged.costUsd > 0 || merged.costQuality.cacheSavingsUsd > 0;
+  const allModelsCustomApi =
+    breakdownModels.length > 0 && breakdownModels.every((model) => model.excludeFromCost === true);
+  const showModelCostColumn = !allModelsCustomApi;
+  const showTimeCostTotal = hasCostInSelection || visibleCustomApiProviders.length === 0;
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -823,6 +863,70 @@ function UsageOverview({
               </div>
             );
           })}
+
+          {visibleCustomApiProviders.map((entry) => {
+            const formattedSessions = formatCount(entry.sessions, locale);
+            const sessionLabel = gt`${plural(
+              { count: entry.sessions },
+              {
+                one: part`${{ formatted: formattedSessions }} session`,
+                other: part`${{ formatted: formattedSessions }} sessions`,
+              },
+            )}`;
+            const providerLoading = loadingProviders.has(entry.provider);
+            return (
+              <div key={entry.providerInstanceId} className="flex flex-col gap-1">
+                <dl className="flex items-start justify-between gap-3">
+                  <dt className="flex min-w-0 flex-1 items-start gap-2 text-sm text-foreground">
+                    <span
+                      aria-hidden
+                      className="mt-1.5 size-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor:
+                          customApiColors.get(entry.providerInstanceId) ??
+                          PROVIDER_PRESENTATION[entry.provider].color,
+                      }}
+                    />
+                    <ProviderMark provider={entry.provider} className="mt-0.5 size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 leading-snug break-words">
+                      {entry.displayName}
+                    </span>
+                  </dt>
+                  <dd
+                    className={cn(
+                      "shrink-0 text-sm font-medium text-foreground tabular-nums",
+                      figureClass(providerLoading),
+                    )}
+                  >
+                    {gt`${{ tokens: formatTokens(entry.totalTokens, locale) }} ${plural(
+                      { n: Math.round(entry.totalTokens) },
+                      { one: "token", other: "tokens" },
+                    )}`}
+                  </dd>
+                </dl>
+                <p
+                  className={cn(
+                    "flex flex-wrap items-baseline gap-x-1.5 text-2xs text-muted-foreground tabular-nums",
+                    figureClass(providerLoading),
+                  )}
+                >
+                  {entry.endpointHost ? (
+                    <span className="font-mono break-all">{entry.endpointHost}</span>
+                  ) : null}
+                  {entry.endpointHost ? <span aria-hidden>·</span> : null}
+                  <span>{sessionLabel}</span>
+                </p>
+                <p
+                  className={cn(
+                    "text-xs text-muted-foreground tabular-nums",
+                    figureClass(providerLoading),
+                  )}
+                >
+                  {gt`${{ input: formatTokens(entry.tokens.uncachedInputTokens, locale) }} in · ${{ cached: formatTokens(entry.tokens.cachedInputTokens, locale) }} cached · ${{ cacheWrite: formatTokens(entry.tokens.cacheCreationTokens, locale) }} cache write · ${{ output: formatTokens(entry.tokens.outputTokens, locale) }} out`}
+                </p>
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">
@@ -837,6 +941,8 @@ function UsageOverview({
           </h2>
           <UsageProviderChart
             providers={activeProviders}
+            customApiProviders={visibleCustomApiProviders}
+            customApiColors={customApiColors}
             loadingProviders={chartLoadingProviders}
             days={days}
             daily={merged.daily}
@@ -855,7 +961,12 @@ function UsageOverview({
         <h2 className="text-sm font-medium text-foreground">
           <T>Totals</T>
         </h2>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
+        <dl
+          className={cn(
+            "grid grid-cols-2 gap-x-6 gap-y-4 py-1",
+            hasCostInSelection ? "md:grid-cols-5" : "md:grid-cols-4",
+          )}
+        >
           <Metric
             loading={loadingPartial}
             label={gt`Processed tokens`}
@@ -876,11 +987,13 @@ function UsageOverview({
             label={gt({ context: "output tokens" })`Output`}
             value={formatTokens(merged.outputTokens, locale)}
           />
-          <Metric
-            loading={loadingPartial}
-            label={gt`Cache savings`}
-            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
-          />
+          {hasCostInSelection ? (
+            <Metric
+              loading={loadingPartial}
+              label={gt`Cache savings`}
+              value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+            />
+          ) : null}
         </dl>
       </section>
 
@@ -949,9 +1062,11 @@ function UsageOverview({
                 <th className="w-full py-2 text-left font-normal">
                   <T>Model</T>
                 </th>
-                <th className="py-2 pl-6 font-normal">
-                  <T>Cost</T>
-                </th>
+                {showModelCostColumn ? (
+                  <th className="py-2 pl-6 font-normal">
+                    <T>Cost</T>
+                  </th>
+                ) : null}
                 <th className="hidden py-2 pl-6 font-normal sm:table-cell">
                   <T context="column heading, percentage share">Share</T>
                 </th>
@@ -963,13 +1078,17 @@ function UsageOverview({
             <tbody>
               {breakdownModels.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                  <td
+                    colSpan={showModelCostColumn ? 5 : 4}
+                    className="py-6 text-center text-muted-foreground"
+                  >
                     <T>No activity in this window.</T>
                   </td>
                 </tr>
               ) : (
                 breakdownModels.map((model, index) => {
-                  const key = `${model.provider}:${model.model}`;
+                  const key = usageModelKey(model);
+                  const isCustomApiModel = model.excludeFromCost === true;
                   const value = metric === "tokens" ? model.totalTokens : model.costUsd;
                   const hasBar = value > 0 && breakdownPeak > 0;
                   const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
@@ -990,7 +1109,14 @@ function UsageOverview({
                           )}
                         >
                           <ProviderMark provider={model.provider} className="size-3.5" />
-                          {model.model}
+                          <span>{model.model}</span>
+                          {isCustomApiModel && model.providerDisplayName ? (
+                            <span className="text-xs text-muted-foreground">
+                              {model.customApiEndpointHost
+                                ? `${model.providerDisplayName} · ${model.customApiEndpointHost}`
+                                : model.providerDisplayName}
+                            </span>
+                          ) : null}
                         </button>
                         {hasBar ? (
                           <div aria-hidden className={cn("mt-1.5 h-0.5 max-w-48", rowFigures)}>
@@ -998,21 +1124,30 @@ function UsageOverview({
                               className="h-full rounded-full"
                               style={{
                                 width: `max(0.5rem, ${(value / breakdownPeak) * 100}%)`,
-                                backgroundColor: PROVIDER_PRESENTATION[model.provider].color,
+                                backgroundColor:
+                                  (isCustomApiModel && model.providerInstanceId
+                                    ? customApiColors.get(model.providerInstanceId)
+                                    : undefined) ?? PROVIDER_PRESENTATION[model.provider].color,
                               }}
                             />
                           </div>
                         ) : null}
                       </td>
-                      <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
-                        {isModelCostUnknown(model) ? (
-                          <span className="text-muted-foreground">
-                            <T>Unpriced</T>
-                          </span>
-                        ) : (
-                          formatUsd(model.costUsd, locale)
-                        )}
-                      </td>
+                      {showModelCostColumn ? (
+                        <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
+                          {isCustomApiModel ? (
+                            <span className="text-muted-foreground">
+                              <T>Tokens only</T>
+                            </span>
+                          ) : isModelCostUnknown(model) ? (
+                            <span className="text-muted-foreground">
+                              <T>Unpriced</T>
+                            </span>
+                          ) : (
+                            formatUsd(model.costUsd, locale)
+                          )}
+                        </td>
+                      ) : null}
                       <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
                         {share === null ? "" : formatPercent(share, undefined, locale)}
                       </td>
@@ -1044,9 +1179,21 @@ function UsageOverview({
                       {PROVIDER_PRESENTATION[provider].label}
                     </th>
                   ))}
-                  <th className="py-2 pl-4 text-right font-normal">
-                    <T>Total</T>
-                  </th>
+                  {metric === "tokens"
+                    ? visibleCustomApiProviders.map((entry) => (
+                        <th
+                          key={entry.providerInstanceId}
+                          className="py-2 pl-4 text-right font-normal"
+                        >
+                          {entry.displayName}
+                        </th>
+                      ))
+                    : null}
+                  {showTimeCostTotal ? (
+                    <th className="py-2 pl-4 text-right font-normal">
+                      <T>Total</T>
+                    </th>
+                  ) : null}
                   <th className="py-2 pr-2 pl-4 text-right font-normal">
                     <T>Tokens</T>
                   </th>
@@ -1056,7 +1203,11 @@ function UsageOverview({
                 {breakdownPeriods.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={activeProviders.length + 3}
+                      colSpan={
+                        activeProviders.length +
+                        (metric === "tokens" ? visibleCustomApiProviders.length : 0) +
+                        (showTimeCostTotal ? 3 : 2)
+                      }
                       className="py-6 text-center text-muted-foreground"
                     >
                       <T>No activity in this window.</T>
@@ -1090,17 +1241,37 @@ function UsageOverview({
                           {formatUsd(period.byProvider.get(provider)?.costUsd ?? 0, locale)}
                         </td>
                       ))}
+                      {metric === "tokens"
+                        ? visibleCustomApiProviders.map((entry) => (
+                            <td
+                              key={entry.providerInstanceId}
+                              className={cn(
+                                "py-2 pl-4 text-right text-muted-foreground tabular-nums",
+                                figureClass(loadingProviders.has(entry.provider)),
+                              )}
+                            >
+                              {formatTokens(
+                                period.byCustomApiProvider?.get(entry.providerInstanceId)
+                                  ?.totalTokens ?? 0,
+                                locale,
+                              )}
+                            </td>
+                          ))
+                        : null}
+                      {showTimeCostTotal ? (
+                        <td
+                          className={cn(
+                            "py-2 pl-4 text-right text-foreground tabular-nums",
+                            figureClass(loadingPartial),
+                          )}
+                        >
+                          {formatUsd(period.costUsd, locale)}
+                        </td>
+                      ) : null}
                       <td
                         className={cn(
-                          "py-2 pl-4 text-right text-foreground tabular-nums",
-                          figureClass(loadingPartial),
-                        )}
-                      >
-                        {formatUsd(period.costUsd, locale)}
-                      </td>
-                      <td
-                        className={cn(
-                          "py-2 pr-2 pl-4 text-right text-muted-foreground tabular-nums",
+                          "py-2 pr-2 pl-4 text-right tabular-nums",
+                          showTimeCostTotal ? "text-muted-foreground" : "text-foreground",
                           figureClass(loadingPartial),
                         )}
                       >

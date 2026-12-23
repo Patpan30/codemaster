@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   acceptsSecretReference,
+  isCustomApiConfig,
   isSecretReference,
   isSecretSetting,
   type EnvironmentId,
@@ -336,6 +337,7 @@ export function deriveProviderSettingsFields(
 
       const annotatedTitle = readFieldAnnotationString(fieldSchema, "title");
       const annotatedDescription = readFieldAnnotationString(fieldSchema, "description");
+      const isCustomApiIsolation = key === "isolationMode" && isCustomApiConfig(value);
       return [
         {
           key,
@@ -348,9 +350,17 @@ export function deriveProviderSettingsFields(
                 : titleizeFieldKey(key),
           ...(isLocalAcp && key === "commandPath"
             ? { description: resolve(msg("Executable name or path on this environment.")) }
-            : annotatedDescription !== undefined
-              ? { description: packageFieldText(annotatedDescription, resolve) }
-              : {}),
+            : isCustomApiIsolation
+              ? {
+                  description: resolve(
+                    msg(
+                      "Share skills, settings, and thread history with the primary profile, or use a clean isolated folder.",
+                    ),
+                  ),
+                }
+              : annotatedDescription !== undefined
+                ? { description: packageFieldText(annotatedDescription, resolve) }
+                : {}),
           ...(isLocalAcp && key === "commandPath"
             ? { placeholder: resolve(msg("e.g. dsh")) }
             : formAnnotation.placeholder !== undefined

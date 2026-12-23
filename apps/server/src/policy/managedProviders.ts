@@ -61,7 +61,8 @@ const PIN_BYPASS_FIELDS: ReadonlyMap<
   ProviderDriverKind,
   Readonly<Record<string, unknown>>
 > = new Map<ProviderDriverKind, Readonly<Record<string, unknown>>>([
-  [ProviderDriverKind.make("codex"), { setupMode: "existing" }],
+  [ProviderDriverKind.make("codex"), { setupMode: "existing", customApiEnabled: false }],
+  [ProviderDriverKind.make("claudeAgent"), { customApiEnabled: false }],
   [ProviderDriverKind.make("opencode"), { serverUrl: "" }],
 ]);
 

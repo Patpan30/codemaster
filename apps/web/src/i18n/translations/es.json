@@ -6606,6 +6606,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Inicia un nuevo chat para cambiar de cuenta",
+  "ec2e101c811b7dc9": "Los hilos no pueden cambiar entre un proveedor de API personalizada y una cuenta OAuth.",
   "145baffff9aafcf6": "Inicia un chat nuevo para cambiar de proveedor",
   "7b703205a4518826": "Este hilo no permite cambiar de proveedor una vez iniciado.",
   "7b4c5b2f6a7cacd3": "El hilo ha cambiado. Selecciona un mensaje para volver atrás de nuevo.",
@@ -15836,10 +15838,12 @@
   "f52bb55b43d2db0c": "Identidad",
   "13b83d289879b6f2": "Configuración",
   "9a31e29d56f5ffe8": "Iniciar sesión",
+  "a81b218e863a7b76": "API personalizada",
   "0e8544b32529eff2": "El ID de instancia es obligatorio.",
   "2769938afa6ea521": "El ID de instancia debe tener 64 caracteres o menos.",
   "26be4b5c77d7d068": "El ID de instancia debe empezar por una letra y usar solo letras, dígitos, '-' o '_'.",
   "1353c99d1abbf66b": ["Ya existe una instancia llamada '", ["id"], "'."],
+  "2e585ce8552387bb": "El nombre para mostrar es obligatorio.",
   "b32fc56bbecf4451": ["Espacio de trabajo de ", ["provider"]],
   "a9985abc10c7d5b5": "El ejecutable es obligatorio.",
   "6d514bae93eaa6c6": "Selecciona un ACP o configura uno manualmente.",
@@ -15860,10 +15864,12 @@
   "9d8cb9dccddedf93": ["Abrir el código fuente de ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Código fuente",
   "b4f559305d53abfa": "Etiqueta",
+  "8a42e48fe41f6d04": "p. ej. OpenRouter",
   "f127c8501fcc93c3": "p. ej., Trabajo",
   "92dc35c84197a455": "Color de acento",
   "a32bedfa7112003e": "Marcador opcional que se muestra en el selector.",
   "8f10b4ace2ff6666": "Uso compartido de perfil",
+  "13c37f7f77aeffda": "Comparte tus habilidades, ajustes e historial de hilos con el perfil principal, o empieza con un perfil aislado limpio.",
   "d83bdd439b255aec": "Mantén el inicio de sesión separado mientras compartes tus habilidades, ajustes e historial de hilos, o empieza con un perfil aislado limpio.",
   "5df28152090c9e1f": "Perfil aislado",
   "b8745ca2ac5141fb": "Compartir habilidades e historial",
@@ -15884,10 +15890,12 @@
   "87885e38700e366f": "O elige del ACP Registry",
   "2b69552f9e747c4e": "Buscar en el registro",
   "9588289bb956e0d6": "Documentación",
+  "3848b68234c38bca": "Se muestra en el selector de modelos y en la lista de proveedores.",
   "100e99f08fd3ab4b": "Se muestra en la lista de proveedores.",
   "e628a0c1626b11b1": "ID de instancia",
   "dc87902396b8ade4": "Letras, dígitos, '-' o '_'.",
   "251dfec07b7c3612": "Este driver no tiene configuración obligatoria. Puedes añadir la instancia ahora.",
+  "bc376a8f59ae3452": "API personalizada",
   "08fe32f007e788f1": "Configurar manualmente",
   "bc6f486ec0d07be1": "Token de portador (opcional)",
   "31effb8eda96d61c": "Clave de gestión",
@@ -18282,6 +18290,8 @@
   "d756b352c0ab8b98": "Incompatible",
   "cefb1c0307768675": "No compatible",
   "bd07ccc79ad985fc": "Compatibilidad limitada",
+  "29ad835db1c5398b": ["API personalizada · ", ["host"]],
+  "65549e7ced7c3dde": "API personalizada",
   "99bf362c59c64097": [["status"], ", ver detalles"],
   "2e8d6bb7d3ab294e": ["Seleccionar ", ["provider"]],
   "18e3d04a9ccf0009": ["Actualizando · ", ["progress"]],
@@ -18429,6 +18439,7 @@
   "100e50358fc96dc1": "Comando local",
   "f22bc7b2110bce2c": "Ejecutable",
   "b3cc9547be2143e3": "Nombre o ruta del ejecutable en este entorno.",
+  "27229556a1ed2b07": "Comparte habilidades, ajustes e historial de hilos con el perfil principal, o usa una carpeta aislada limpia.",
   "179f379d4573d10f": "p. ej., dsh",
   "f01602eaa3509e7f": "Argumentos",
   "ae7447aa55b1f564": "Un argumento literal por fila, en orden de ejecución.",
@@ -18459,6 +18470,7 @@
   "f3d22b20bb1626fd": "No se pudo iniciar el comando de actualización del proveedor.",
   "bf8dc75bfb03ff52": "No se pudo actualizar la instancia del proveedor",
   "5d881b1da35dc7e6": "Este entorno no admite este ajuste. Actualiza Multitasking en él.",
+  "5130b358e05689a3": "Su carpeta de perfil administrada y la clave de API guardada también se eliminarán permanentemente.",
   "f4eb47274d0f596e": "También se eliminarán permanentemente los archivos de inicio de sesión administrados guardados y el historial de sesiones nativas aislado de esta cuenta.",
   "169deb753849aaea": ["¿Quitar la instancia del proveedor ", ["provider"], "?"],
   "c7cbf68c5346e288": "No se pudo eliminar la instancia del proveedor",
@@ -19045,6 +19057,55 @@
   "a6163bffd6001d73": "Añadir un proveedor de 1Password",
   "bb3d45845cb2f870": "Personal",
   "bfea440b9c1f4c9d": "Guardar cambios",
+  "f7886bfcdaa06c71": [
+    "Endpoint de Anthropic Messages API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). Un",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " final se normaliza automáticamente."
+  ],
+  "8438376cd7672888": [
+    "Endpoint de OpenAI Responses API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). Un",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " final se normaliza automáticamente."
+  ],
+  "238919a1f4b44873": "Disponibles desde el endpoint (haz clic para añadir o quitar)",
+  "d76f635ed9a84ba4": "Añadir modelo",
+  "973a8fda8936c1d5": "Aún no hay modelos seleccionados.",
+  "da3f094d112e08b6": [
+    "Verifica",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "desde el servidor que aloja el agente."
+  ],
   "8fce5b783b71ed3f": [
     "Las variables de proveedor de ",
     {
@@ -21306,6 +21367,13 @@
   "7044ba9a74911be1": "Resumen del proyecto",
   "cb8537abe04821da": "nombre icono emoji imagen checkout quitar eliminar",
   "6a8eb002d70c2a5f": "Modelo predeterminado",
+  "854782914058a308": "Se usa para nuevos hilos y comprobaciones de conexión.",
+  "d79f7f6b7880dac3": "Modelo en segundo plano",
+  "1c0d19b1b418b366": "Se usa para subagentes Explore integrados y resúmenes en lugar de Haiku. Por defecto es el modelo predeterminado.",
+  "d0fe45e4df152e6d": ["Igual que el predeterminado (", ["model"], ")"],
+  "4b600395ccdec9fc": "Conexión",
+  "d6c57201cc3bb0b6": "Probando...",
+  "044b2cc9f591b198": "Probar conexión",
   "467875da50db85b7": "hilo nuevo proyecto proveedor esfuerzo de razonamiento",
   "7faaa0f1c83fec5b": "alternativo agente proveedor sin uso hilos nuevos",
   "6d8e3d01a4c7a48f": "hilo nuevo modo de ejecución predeterminado supervisado aprobaciones aceptar ediciones automáticamente acceso total",
@@ -22228,6 +22296,7 @@
   "4299e7ceb0667efc": "Multitasking lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
   "d0eb90f0a42166b7": "No permitir",
   "c23c1f8ee3808edb": "Permitir",
+  "a13bf3906b45be0e": "Lee su historial de sesiones para contar los tokens.",
   "bdce0ad68690fdc1": "Lee su historial de sesiones y su inicio de sesión para asociar los límites a tu cuenta y consultar a Anthropic tus créditos de reinicio.",
   "693a46777fff9c2c": "Lee su base de datos de uso y su clave de Go para consultar a OpenCode tus límites de Go.",
   "642b2fc0473884a4": "Lee su historial de conversaciones y su inicio de sesión para consultar a Google tus límites.",
@@ -22315,6 +22384,7 @@
   "f22f04439026c7a9": "Tokens",
   "ccc3d1ee721610e0": "Por 1 M de tokens",
   "d2ab31a194e6bdba": "Acierto de caché",
+  "962f96a02b1421e8": "Solo tokens",
   "b8edb943bfbbf168": [["share"], " del coste"],
   "3a736de489f995bd": "Coste por tipo",
   "9be2f7b6831b596e": "Tokens por tipo",
@@ -22381,6 +22451,28 @@
     ]
   ],
   "537e46319d96bb6d": [["share"], " de los tokens · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " ent. · ",
+    ["cached"],
+    " caché · ",
+    ["cacheWrite"],
+    " escr. caché · ",
+    ["output"],
+    " sal."
+  ],
   "68fe54fc4a6d82fb": "Tokens procesados por hora",
   "f1c45cccbcfd7a51": "Coste por hora",
   "0c581a229e4b9f18": "Tokens procesados por día",
@@ -22440,6 +22532,7 @@
   "fc41173bcd7495a4": "Proporción",
   "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "No hay actividad en esta ventana.",
+  "002e9f5b4b7e732f": "Solo tokens",
   "0a492183a4c7bb3d": "Sin precio",
   "7853bd9e23f25bb6": "Total",
   "873ae13250e5bc5c": "Todos los entornos",
@@ -23217,6 +23310,25 @@
   "a0264063c718257f": "Fijar",
   "3f48a92617b7e6ce": "Fijados",
   "f505b62311ba6476": "Otros entornos",
+  "7677b91d231fd7d5": "La URL base es obligatoria.",
+  "145dea0a4d3d2aed": "Introduce una URL base http:// o https:// válida sin parámetros de consulta.",
+  "f26985c1979e3a7e": "La URL base cambió. Vuelve a introducir la clave API.",
+  "91795bac269f76ef": "Introduce una clave API. Si tu endpoint no comprueba claves, introduce cualquier valor.",
+  "ace5c51d8d8ff937": "Añade al menos un ID de modelo.",
+  "fdee18903e22703c": "Introduce primero una URL base.",
+  "ca153b07b8d733c4": "No se pudieron obtener los modelos desde este endpoint.",
+  "cdcca2e25876a418": "Este endpoint no devolvió una lista de modelos.",
+  "aa03bb2667a43532": "Error en la prueba de conexión.",
+  "0da3e450002baf99": "Este endpoint no devolvió modelos. Añade los ID de modelo manualmente abajo.",
+  "e49918b37679f2a3": "URL base",
+  "9e416fd6379f60ba": ["Normalizada: ", ["url"]],
+  "a117c8344a58f7c1": "Se guarda de forma segura en el servidor y nunca se devuelve a los clientes.",
+  "28bec552910cb0ea": "Obtén modelos del endpoint o introduce ID de modelo manualmente. Solo estos modelos aparecerán en los selectores.",
+  "af3840bbedf3f1b8": "Obteniendo...",
+  "6f5b987e562ee37f": "Obtener modelos",
+  "356283f5ac032271": "Modelos seleccionados",
+  "8c6b6554b00ce27d": "predeterminado",
+  "927ad58400635723": ["Quitar modelo ", ["model"]],
   "36fe056f9e13d36f": ["Desfijar ", ["label"]],
   "b71568956ab7ff02": ["Fijar ", ["label"]],
   "4b3c32488aeb6888": ["La sesión de este dispositivo en ", ["host"], " caducó"],

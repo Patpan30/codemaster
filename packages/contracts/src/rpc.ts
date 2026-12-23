@@ -64,6 +64,13 @@ import {
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
+  ProviderCustomApiError,
+  ProviderCustomApiListModelsInput,
+  ProviderCustomApiListModelsResult,
+  ProviderCustomApiTestConnectionInput,
+  ProviderCustomApiTestConnectionResult,
+} from "./customApi.ts";
+import {
   ProviderAuthCancelInput,
   ProviderAuthCompleteInput,
   ProviderAuthState,
@@ -697,6 +704,8 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
+  providerCustomApiListModels: "provider.customApi.listModels",
+  providerCustomApiTestConnection: "provider.customApi.testConnection",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1335,6 +1344,18 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
+});
+
+const WsProviderCustomApiListModelsRpc = Rpc.make(WS_METHODS.providerCustomApiListModels, {
+  payload: ProviderCustomApiListModelsInput,
+  success: ProviderCustomApiListModelsResult,
+  error: Schema.Union([ProviderCustomApiError, EnvironmentAuthorizationError]),
+});
+
+const WsProviderCustomApiTestConnectionRpc = Rpc.make(WS_METHODS.providerCustomApiTestConnection, {
+  payload: ProviderCustomApiTestConnectionInput,
+  success: ProviderCustomApiTestConnectionResult,
+  error: Schema.Union([ProviderCustomApiError, EnvironmentAuthorizationError]),
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -2856,6 +2877,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
+  WsProviderCustomApiListModelsRpc,
+  WsProviderCustomApiTestConnectionRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,

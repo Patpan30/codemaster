@@ -11,16 +11,22 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
   resolveReportedProviderEnabled,
+  secretSettingsFields,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
+import { customApiEndpointHost, normalizeCustomApiBaseUrl } from "./customApi.ts";
+import { AuthProvidersManageScope } from "./auth.ts";
+import { CLIENT_GUARDED_RPC_SCOPES } from "./clientRpcPermissions.ts";
+import { WS_METHODS } from "./rpc.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
@@ -403,3 +409,81 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("custom API provider settings", () => {
+  const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
+  const encodeClaudeSettings = Schema.encodeSync(ClaudeSettings);
+  const encodeCodexSettings = Schema.encodeSync(CodexSettings);
+
+  it("decodes and encodes custom API fields including secret references and marks customApiKey as secret", () => {
+    const secretRef = { provider: "vault", reference: "op://Private/Gateway/key" };
+    const claude = decodeClaudeSettings({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com/api",
+      customApiKey: secretRef,
+      customApiDefaultModel: "model-main",
+      customApiBackgroundModel: "model-fast",
+      customModels: ["model-main", "model-fast"],
+    });
+    expect(claude.customApiEnabled).toBe(true);
+    expect(claude.customApiBaseUrl).toBe("https://gateway.example.com/api");
+    expect(claude.customApiKey).toEqual(secretRef);
+    expect(claude.customApiDefaultModel).toBe("model-main");
+    expect(claude.customApiBackgroundModel).toBe("model-fast");
+    expect(encodeClaudeSettings(claude)).toMatchObject({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com/api",
+      customApiKey: secretRef,
+      customApiDefaultModel: "model-main",
+      customApiBackgroundModel: "model-fast",
+    });
+
+    const codex = decodeCodexSettings({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com",
+      customApiKey: secretRef,
+      customApiDefaultModel: "gpt-custom",
+      customModels: ["gpt-custom"],
+    });
+    expect(codex.customApiEnabled).toBe(true);
+    expect(codex.customApiBaseUrl).toBe("https://gateway.example.com");
+    expect(codex.customApiKey).toEqual(secretRef);
+    expect(codex.customApiDefaultModel).toBe("gpt-custom");
+    expect(encodeCodexSettings(codex)).toMatchObject({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com",
+      customApiKey: secretRef,
+      customApiDefaultModel: "gpt-custom",
+    });
+
+    expect(secretSettingsFields(ClaudeSettings)).toContain("customApiKey");
+    expect(secretSettingsFields(CodexSettings)).toContain("customApiKey");
+  });
+
+  it("normalizes base URLs with or without trailing /v1 and extracts endpoint hosts", () => {
+    expect(normalizeCustomApiBaseUrl("https://openrouter.ai/api/v1/")).toBe(
+      "https://openrouter.ai/api",
+    );
+    expect(normalizeCustomApiBaseUrl("https://openrouter.ai/api/v1")).toBe(
+      "https://openrouter.ai/api",
+    );
+    expect(normalizeCustomApiBaseUrl("https://openrouter.ai/api/")).toBe(
+      "https://openrouter.ai/api",
+    );
+    expect(normalizeCustomApiBaseUrl("http://localhost:8080/v1")).toBe("http://localhost:8080");
+    expect(normalizeCustomApiBaseUrl("ftp://example.com")).toBeNull();
+    expect(normalizeCustomApiBaseUrl("https://user:pass@example.com")).toBeNull();
+    expect(normalizeCustomApiBaseUrl("https://example.com?foo=bar")).toBeNull();
+    expect(customApiEndpointHost("https://openrouter.ai/api")).toBe("openrouter.ai");
+    expect(customApiEndpointHost("http://localhost:8080")).toBe("localhost:8080");
+  });
+
+  it("guards custom API RPC methods with AuthProvidersManageScope", () => {
+    expect(CLIENT_GUARDED_RPC_SCOPES[WS_METHODS.providerCustomApiListModels]).toBe(
+      AuthProvidersManageScope,
+    );
+    expect(CLIENT_GUARDED_RPC_SCOPES[WS_METHODS.providerCustomApiTestConnection]).toBe(
+      AuthProvidersManageScope,
+    );
+  });
+});

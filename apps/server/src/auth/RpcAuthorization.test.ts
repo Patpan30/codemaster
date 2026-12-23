@@ -959,3 +959,102 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "requires settings write and provider management when custom API RPCs carry a secret reference",
+  () =>
+    Effect.gen(function* () {
+      const tested = [
+        WS_METHODS.providerCustomApiListModels,
+        WS_METHODS.providerCustomApiTestConnection,
+      ] as const;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+            !(tested as ReadonlyArray<string>).includes(tag),
+        ),
+      );
+      let handled = 0;
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.providerCustomApiListModels, () =>
+          Effect.sync(() => {
+            handled += 1;
+            return { ok: true, models: [] };
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.providerCustomApiTestConnection, () =>
+          Effect.sync(() => {
+            handled += 1;
+            return { ok: true, message: "ok" };
+          }),
+        ),
+      );
+
+      const secretRef = {
+        provider: SecretProviderId.make("personal"),
+        reference: "op://Vault/Gateway/key",
+      };
+      const providersOnly = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthProvidersManageScope]))),
+      );
+
+      // Plain string key needs only provider management.
+      yield* providersOnly[WS_METHODS.providerCustomApiListModels]({
+        driver: "claudeAgent",
+        baseUrl: "https://gateway.example.com",
+        apiKey: "sk-fake-literal",
+      });
+      yield* providersOnly[WS_METHODS.providerCustomApiTestConnection]({
+        driver: "codex",
+        baseUrl: "https://gateway.example.com",
+        apiKey: "sk-fake-literal",
+        model: "m1",
+      });
+      expect(handled).toBe(2);
+
+      // Secret reference requires AuthSettingsWriteScope in addition to AuthProvidersManageScope.
+      expect(
+        yield* providersOnly[WS_METHODS.providerCustomApiListModels]({
+          driver: "claudeAgent",
+          baseUrl: "https://gateway.example.com",
+          apiKey: secretRef,
+        }).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthSettingsWriteScope,
+      });
+      expect(
+        yield* providersOnly[WS_METHODS.providerCustomApiTestConnection]({
+          driver: "codex",
+          baseUrl: "https://gateway.example.com",
+          apiKey: secretRef,
+          model: "m1",
+        }).pipe(Effect.flip),
+      ).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthSettingsWriteScope,
+      });
+      expect(handled).toBe(2);
+
+      const bothScopes = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthSettingsWriteScope, AuthProvidersManageScope]),
+          ),
+        ),
+      );
+      yield* bothScopes[WS_METHODS.providerCustomApiListModels]({
+        driver: "claudeAgent",
+        baseUrl: "https://gateway.example.com",
+        apiKey: secretRef,
+      });
+      yield* bothScopes[WS_METHODS.providerCustomApiTestConnection]({
+        driver: "codex",
+        baseUrl: "https://gateway.example.com",
+        apiKey: secretRef,
+        model: "m1",
+      });
+      expect(handled).toBe(4);
+    }).pipe(Effect.scoped),
+);

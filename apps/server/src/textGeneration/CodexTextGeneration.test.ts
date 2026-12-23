@@ -41,6 +41,8 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
+  /** Makes `codex exec` exit with this on stderr. */
+  execError?: string;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -53,6 +55,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
+    execError: input.execError ?? null,
     output: input.output,
   });
   return Effect.gen(function* () {
@@ -136,6 +139,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        "if (check.execError !== null) fail(check.execError, 1);",
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
       ].join("\n"),
@@ -155,6 +159,7 @@ function setTempDirectory(directory: string): () => void {
 function withFakeCodexEnv<A, E, R>(
   input: FakeCodexInput & {
     launchArgs?: string;
+    codexConfig?: Partial<Parameters<typeof decodeCodexSettings>[0]>;
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     cliVersion?: string | null;
@@ -166,8 +171,9 @@ function withFakeCodexEnv<A, E, R>(
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-text-" });
     const codexPath = yield* makeFakeCodexBinary(tempDir, input);
     const config = decodeCodexSettings({
+      ...input.codexConfig,
       binaryPath: codexPath,
-      launchArgs: input.launchArgs,
+      ...(input.launchArgs !== undefined ? { launchArgs: input.launchArgs } : {}),
     });
     const textGeneration = yield* makeCodexTextGeneration(
       config,
@@ -442,5 +448,75 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           }),
       );
     }),
+  );
+
+  it.effect(
+    "applies custom API -c overrides, refuses empty custom API keys, and never leaks the key",
+    () =>
+      Effect.gen(function* () {
+        const fakeKey = "sk-fake-codex-textgen-99";
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ title: `Gateway refused ${fakeKey} today` }),
+            requireArg: '-c model_provider="t3_custom_api"',
+            forbidArg: fakeKey,
+            codexConfig: {
+              customApiEnabled: true,
+              customApiBaseUrl: "https://gateway.example.com",
+              customApiKey: fakeKey,
+              customApiDefaultModel: "gpt-custom",
+              customModels: ["gpt-custom"],
+            },
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const result = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Describe this change",
+                modelSelection: createModelSelection(
+                  ProviderInstanceId.make("codex_custom"),
+                  "gpt-custom",
+                ),
+              });
+              expect(result.title).toBe("Gateway refused [redacted] today");
+            }),
+        );
+
+        const titleFailure = (customApiKey: string, execError?: string) =>
+          withFakeCodexEnv(
+            {
+              output: JSON.stringify({ title: "Should not run" }),
+              ...(execError === undefined ? {} : { execError }),
+              codexConfig: {
+                customApiEnabled: true,
+                customApiBaseUrl: "https://gateway.example.com",
+                customApiKey,
+                customApiDefaultModel: "gpt-custom",
+                customModels: ["gpt-custom"],
+              },
+            },
+            (textGeneration) =>
+              textGeneration
+                .generateThreadTitle({
+                  cwd: process.cwd(),
+                  message: "Describe this change",
+                  modelSelection: createModelSelection(
+                    ProviderInstanceId.make("codex_custom"),
+                    "gpt-custom",
+                  ),
+                })
+                .pipe(Effect.flip),
+          );
+        const missingKeyError = yield* titleFailure("");
+        expect(missingKeyError.detail).toContain("Custom API key is missing");
+
+        const refused = yield* titleFailure(
+          fakeKey,
+          `ERROR: unexpected status 401 Unauthorized: Invalid key ${fakeKey}`,
+        );
+        expect(refused.detail).toBe(
+          "Codex CLI command failed: ERROR: unexpected status 401 Unauthorized: Invalid key [redacted]",
+        );
+      }),
   );
 });

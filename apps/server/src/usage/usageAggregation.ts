@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- pure aggregation that formats record timestamps with Date and Intl; it never reads the current time
 import type {
+  ProviderInstanceId,
   UsageBucket,
   UsageCategoryCost,
   UsageDay,
@@ -54,7 +55,20 @@ const MAX_DATE_MS = 8_640_000_000_000_000;
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
+export interface UsageSourceAttribution {
+  readonly providerInstanceId?: ProviderInstanceId;
+  readonly providerDisplayName?: string;
+  readonly customApiEndpointHost?: string;
+  readonly excludeFromCost?: true;
+}
+
 interface MutableBucket {
+  readonly day: string;
+  readonly hourStart: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly sourcePath: string;
+  readonly attribution?: UsageSourceAttribution;
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
   cacheSavingsUsd: number;
@@ -185,7 +199,9 @@ export interface PreAggregatedFileRollup {
 export type PreAggregateOptions = Pick<
   AggregateOptions,
   "timeZone" | "rates" | "priceOverrides" | "modelAliases" | "rateModel" | "modelFilter"
->;
+> & {
+  readonly excludeFromCost?: true;
+};
 
 /**
  * Pre-aggregates an isolated file's records into per-(day, provider, model) buckets independent of
@@ -240,6 +256,11 @@ export function preAggregateFileRecords(
           provider: record.provider,
           model: record.model,
           bucket: {
+            day,
+            hourStart: "",
+            provider: record.provider,
+            model: record.model,
+            sourcePath: "",
             totals: { ...EMPTY_TOTALS },
             costUsd: 0,
             cacheSavingsUsd: 0,
@@ -258,7 +279,13 @@ export function preAggregateFileRecords(
       }
       previous = entry;
     }
-    accumulateRecord(entry.bucket, record, options.rates, options.priceOverrides);
+    accumulateRecord(
+      entry.bucket,
+      record,
+      options.rates,
+      options.priceOverrides,
+      options.excludeFromCost,
+    );
     if (record.sessionId.length > 0) entry.bucket.sessions.add(record.sessionId);
   }
   const result: PreAggregatedDayBucket[] = [];
@@ -293,15 +320,28 @@ function accumulateRecord(
   record: UsageRecord,
   rates: RateTable,
   priceOverrides?: RateTable,
+  excludeFromCost?: true,
 ): void {
-  const priced = priceUsageWithCacheSavings(rates, record, priceOverrides);
-
   const totals = bucket.totals;
   totals.uncachedInputTokens += record.totals.uncachedInputTokens;
   totals.cachedInputTokens += record.totals.cachedInputTokens;
   totals.cacheCreationTokens += record.totals.cacheCreationTokens;
   totals.outputTokens += record.totals.outputTokens;
   totals.reasoningTokens += record.totals.reasoningTokens;
+  bucket.records += 1;
+
+  if (excludeFromCost) {
+    bucket.unpricedRecords += 1;
+    bucket.unpricedTokens +=
+      record.totals.uncachedInputTokens +
+      record.totals.cachedInputTokens +
+      record.totals.cacheCreationTokens +
+      record.totals.outputTokens;
+    return;
+  }
+
+  const priced = priceUsageWithCacheSavings(rates, record, priceOverrides);
+
   bucket.costUsd += priced.costUsd;
   if (priced.categoryCostUsd !== null) {
     const sum = bucket.categoryCostUsd;
@@ -320,7 +360,6 @@ function accumulateRecord(
   if (record.speed === "ultrafast") bucket.ultrafastCostUsd += priced.costUsd;
   bucket.speedPremiumUsd += priced.speedPremiumUsd;
   bucket.cacheSavingsUsd += priced.cacheSavingsUsd;
-  bucket.records += 1;
   if (priced.costSource === "unpriced") {
     bucket.unpricedRecords += 1;
     bucket.unpricedTokens +=
@@ -431,6 +470,7 @@ export class UsageAggregator {
     readonly provider: string;
     readonly model: string;
     readonly source: string;
+    readonly instanceId: string;
     readonly bucket: MutableBucket;
   } | null = null;
   #duplicatesDropped = 0;
@@ -452,11 +492,17 @@ export class UsageAggregator {
     }
   }
 
-  add(input: UsageRecord, sourcePath?: string): boolean {
+  add(input: UsageRecord, sourcePath?: string, attribution?: UsageSourceAttribution): boolean {
     if (!keepsUsageRecord(this.#options.modelFilter, input)) return false;
     const record = this.#mapModel(input);
-    if (record.dedupeKey !== null) {
-      const held = this.#seen.get(record.dedupeKey);
+    const seenKey =
+      record.dedupeKey === null
+        ? null
+        : attribution?.providerInstanceId !== undefined
+          ? `${attribution.providerInstanceId}\u0000${record.dedupeKey}`
+          : record.dedupeKey;
+    if (seenKey !== null) {
+      const held = this.#seen.get(seenKey);
       if (held !== undefined) {
         this.#duplicatesDropped += 1;
         if (held.bucket !== null) {
@@ -469,8 +515,8 @@ export class UsageAggregator {
       }
     }
 
-    const bucket = this.#placeInWindow(record, sourcePath ?? "");
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
+    const bucket = this.#placeInWindow(record, sourcePath ?? "", attribution);
+    if (seenKey !== null) this.#seen.set(seenKey, { record, bucket });
     if (bucket === null) {
       this.#outOfWindow += 1;
       return false;
@@ -481,7 +527,11 @@ export class UsageAggregator {
     return true;
   }
 
-  addPreAggregated(entry: PreAggregatedDayBucket, sourcePath?: string): boolean {
+  addPreAggregated(
+    entry: PreAggregatedDayBucket,
+    sourcePath?: string,
+    attribution?: UsageSourceAttribution,
+  ): boolean {
     if (
       this.#hourlyWindow !== null ||
       entry.day < this.#options.sinceDay ||
@@ -489,7 +539,14 @@ export class UsageAggregator {
     ) {
       return false;
     }
-    const bucket = this.#bucketFor(entry.day, -1, entry.provider, entry.model, sourcePath ?? "");
+    const bucket = this.#bucketFor(
+      entry.day,
+      -1,
+      entry.provider,
+      entry.model,
+      sourcePath ?? "",
+      attribution,
+    );
     const totals = bucket.totals;
     totals.uncachedInputTokens += entry.totals.uncachedInputTokens;
     totals.cachedInputTokens += entry.totals.cachedInputTokens;
@@ -522,7 +579,11 @@ export class UsageAggregator {
     return true;
   }
 
-  #placeInWindow(record: UsageRecord, source: string): MutableBucket | null {
+  #placeInWindow(
+    record: UsageRecord,
+    source: string,
+    attribution?: UsageSourceAttribution,
+  ): MutableBucket | null {
     if (
       this.#hourlyWindow !== null &&
       (record.timestampMs < this.#hourlyWindow.sinceTimeMs ||
@@ -544,11 +605,17 @@ export class UsageAggregator {
       this.#hourlyWindow === null
         ? -1
         : Math.floor((record.timestampMs - this.#hourlyWindow.sinceTimeMs) / HOUR_MS);
-    return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
+    return this.#bucketFor(day, hourIndex, record.provider, record.model, source, attribution);
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {
-    accumulateRecord(bucket, record, this.#options.rates, this.#options.priceOverrides);
+    accumulateRecord(
+      bucket,
+      record,
+      this.#options.rates,
+      this.#options.priceOverrides,
+      bucket.attribution?.excludeFromCost,
+    );
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -570,7 +637,9 @@ export class UsageAggregator {
     provider: string,
     model: string,
     source: string,
+    attribution?: UsageSourceAttribution,
   ): MutableBucket {
+    const instanceId = attribution?.providerInstanceId ?? "";
     const last = this.#lastBucket;
     if (
       last !== null &&
@@ -578,17 +647,24 @@ export class UsageAggregator {
       last.hourIndex === hourIndex &&
       last.provider === provider &&
       last.model === model &&
-      last.source === source
+      last.source === source &&
+      last.instanceId === instanceId
     ) {
       return last.bucket;
     }
     const window = this.#hourlyWindow;
     const hourStart =
       window === null ? "" : new Date(window.sinceTimeMs + hourIndex * HOUR_MS).toISOString();
-    const key = `${day}\u0000${hourStart}\u0000${provider}\u0000${model}\u0000${source}`;
+    const key = `${day}\u0000${hourStart}\u0000${provider}\u0000${model}\u0000${source}\u0000${instanceId}`;
     let bucket = this.#buckets.get(key);
     if (bucket === undefined) {
       bucket = {
+        day,
+        hourStart,
+        provider,
+        model,
+        sourcePath: source,
+        ...(attribution === undefined ? {} : { attribution }),
         totals: { ...EMPTY_TOTALS },
         costUsd: 0,
         cacheSavingsUsd: 0,
@@ -604,7 +680,7 @@ export class UsageAggregator {
       };
       this.#buckets.set(key, bucket);
     }
-    this.#lastBucket = { day, hourIndex, provider, model, source, bucket };
+    this.#lastBucket = { day, hourIndex, provider, model, source, instanceId, bucket };
     return bucket;
   }
 
@@ -614,12 +690,8 @@ export class UsageAggregator {
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
-    for (const [key, bucket] of this.#buckets) {
-      const [day = "", hourStart = "", provider = ""] = key.split("\u0000", 3);
-      const modelStart = day.length + hourStart.length + provider.length + 3;
-      const sourceSeparator = key.lastIndexOf("\u0000");
-      const model = key.slice(modelStart, sourceSeparator);
-      const sourcePath = key.slice(sourceSeparator + 1);
+    for (const bucket of this.#buckets.values()) {
+      const { day, hourStart, provider, model, sourcePath, attribution } = bucket;
       const category = bucket.categoryCostUsd;
       const fastCostUsd = roundUsd(bucket.fastCostUsd);
       const ultrafastCostUsd = roundUsd(bucket.ultrafastCostUsd);
@@ -630,6 +702,16 @@ export class UsageAggregator {
         provider: provider as UsageBucket["provider"],
         model,
         ...(sourcePath === "" ? {} : { sourcePath }),
+        ...(attribution?.providerInstanceId === undefined
+          ? {}
+          : { providerInstanceId: attribution.providerInstanceId }),
+        ...(attribution?.providerDisplayName === undefined
+          ? {}
+          : { providerDisplayName: attribution.providerDisplayName }),
+        ...(attribution?.customApiEndpointHost === undefined
+          ? {}
+          : { customApiEndpointHost: attribution.customApiEndpointHost }),
+        ...(attribution?.excludeFromCost === true ? { excludeFromCost: true as const } : {}),
         totals: { ...bucket.totals },
         costUsd: bucket.costUsd,
         cacheSavingsUsd: bucket.cacheSavingsUsd,
@@ -658,6 +740,7 @@ export class UsageAggregator {
         a.day.localeCompare(b.day) ||
         (a.hourStart ?? "").localeCompare(b.hourStart ?? "") ||
         a.provider.localeCompare(b.provider) ||
+        (a.providerInstanceId ?? "").localeCompare(b.providerInstanceId ?? "") ||
         a.model.localeCompare(b.model),
     );
 

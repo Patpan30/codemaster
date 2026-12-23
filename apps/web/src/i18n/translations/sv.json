@@ -6550,6 +6550,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Starta en ny chatt för att byta konto",
+  "ec2e101c811b7dc9": "Trådar kan inte växla mellan en anpassad API-leverantör och ett OAuth-konto.",
   "145baffff9aafcf6": "Starta en ny chatt för att byta leverantör",
   "7b703205a4518826": "Den här tråden stöder inte byte av leverantör efter att den har startat.",
   "7b4c5b2f6a7cacd3": "Tråden har ändrats. Välj ett meddelande för att spola tillbaka igen.",
@@ -15761,10 +15763,12 @@
   "f52bb55b43d2db0c": "Identitet",
   "13b83d289879b6f2": "Konfiguration",
   "9a31e29d56f5ffe8": "Logga in",
+  "a81b218e863a7b76": "Anpassat API",
   "0e8544b32529eff2": "Instans-ID krävs.",
   "2769938afa6ea521": "Instans-ID får vara högst 64 tecken.",
   "26be4b5c77d7d068": "Instans-ID måste börja med en bokstav och bara innehålla bokstäver, siffror, '-' eller '_'.",
   "1353c99d1abbf66b": ["En instans med namnet '", ["id"], "' finns redan."],
+  "2e585ce8552387bb": "Visningsnamn krävs.",
   "b32fc56bbecf4451": [["provider"], "-arbetsyta"],
   "a9985abc10c7d5b5": "Körbar fil krävs.",
   "6d514bae93eaa6c6": "Välj en ACP eller konfigurera en manuellt.",
@@ -15785,10 +15789,12 @@
   "9d8cb9dccddedf93": ["Öppna källkoden för ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Källkod",
   "b4f559305d53abfa": "Etikett",
+  "8a42e48fe41f6d04": "t.ex. OpenRouter",
   "f127c8501fcc93c3": "t.ex. Jobb",
   "92dc35c84197a455": "Accentfärg",
   "a32bedfa7112003e": "Valfri markering som visas i väljaren.",
   "8f10b4ace2ff6666": "Profildelning",
+  "13c37f7f77aeffda": "Dela dina färdigheter, inställningar och trådhistorik med den primära profilen, eller börja med en ren isolerad profil.",
   "d83bdd439b255aec": "Håll inloggningen separat medan du delar färdigheter, inställningar och trådhistorik, eller börja med en ren isolerad profil.",
   "5df28152090c9e1f": "Isolerad profil",
   "b8745ca2ac5141fb": "Dela färdigheter och historik",
@@ -15809,10 +15815,12 @@
   "87885e38700e366f": "Eller välj från ACP Registry",
   "2b69552f9e747c4e": "Sök i registret",
   "9588289bb956e0d6": "Dokumentation",
+  "3848b68234c38bca": "Visas i modellväljaren och leverantörslistan.",
   "100e99f08fd3ab4b": "Visas i leverantörslistan.",
   "e628a0c1626b11b1": "Instans-ID",
   "dc87902396b8ade4": "Bokstäver, siffror, '-' eller '_'.",
   "251dfec07b7c3612": "Den här drivrutinen har ingen obligatorisk konfiguration. Du kan lägga till instansen nu.",
+  "bc376a8f59ae3452": "Anpassat API",
   "08fe32f007e788f1": "Konfigurera manuellt",
   "bc6f486ec0d07be1": "Bearer-token (valfritt)",
   "31effb8eda96d61c": "Hanteringsnyckel",
@@ -18190,6 +18198,8 @@
   "d756b352c0ab8b98": "Inkompatibel",
   "cefb1c0307768675": "Stöds inte",
   "bd07ccc79ad985fc": "Begränsat stöd",
+  "29ad835db1c5398b": ["Anpassat API · ", ["host"]],
+  "65549e7ced7c3dde": "Anpassat API",
   "99bf362c59c64097": [["status"], ", visa detaljer"],
   "2e8d6bb7d3ab294e": ["Välj ", ["provider"]],
   "18e3d04a9ccf0009": ["Uppdaterar · ", ["progress"]],
@@ -18337,6 +18347,7 @@
   "100e50358fc96dc1": "Lokalt kommando",
   "f22bc7b2110bce2c": "Körbar fil",
   "b3cc9547be2143e3": "Namn eller sökväg för den körbara filen i den här miljön.",
+  "27229556a1ed2b07": "Dela färdigheter, inställningar och trådhistorik med den primära profilen, eller använd en ren isolerad mapp.",
   "179f379d4573d10f": "t.ex. dsh",
   "f01602eaa3509e7f": "Argument",
   "ae7447aa55b1f564": "Ett literalt argument per rad, i startordning.",
@@ -18367,6 +18378,7 @@
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
   "5d881b1da35dc7e6": "Miljön stöder inte den här inställningen. Uppdatera Multitasking där.",
+  "5130b358e05689a3": "Dess hanterade profilmapp och sparade API-nyckel tas också bort permanent.",
   "f4eb47274d0f596e": "Alla sparade hanterade inloggningsfiler och isolerad inbyggd sessionshistorik för det här kontot kommer också att tas bort permanent.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
@@ -18944,6 +18956,55 @@
   "a6163bffd6001d73": "Lägg till en 1Password-leverantör",
   "bb3d45845cb2f870": "Personlig",
   "bfea440b9c1f4c9d": "Spara ändringar",
+  "f7886bfcdaa06c71": [
+    "Anthropic Messages API-slutpunkt (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). Ett avslutande",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " normaliseras automatiskt."
+  ],
+  "8438376cd7672888": [
+    "OpenAI Responses API-slutpunkt (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). Ett avslutande",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " normaliseras automatiskt."
+  ],
+  "238919a1f4b44873": "Tillgängliga från slutpunkten (klicka för att lägga till eller ta bort)",
+  "d76f635ed9a84ba4": "Lägg till modell",
+  "973a8fda8936c1d5": "Inga modeller valda ännu.",
+  "da3f094d112e08b6": [
+    "Verifierar",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "från servern som kör agenten."
+  ],
   "8fce5b783b71ed3f": [
     "Leverantörsvariabler på ",
     {
@@ -21215,6 +21276,13 @@
   "7044ba9a74911be1": "Projektöversikt",
   "cb8537abe04821da": "namn ikon emoji bild utcheckning ta bort radera",
   "6a8eb002d70c2a5f": "Standardmodell",
+  "854782914058a308": "Används för nya trådar och anslutningskontroller.",
+  "d79f7f6b7880dac3": "Bakgrundsmodell",
+  "1c0d19b1b418b366": "Används för inbyggda Explore-underagenter och sammanfattningar istället för Haiku. Standard är standardmodellen.",
+  "d0fe45e4df152e6d": ["Samma som standard (", ["model"], ")"],
+  "4b600395ccdec9fc": "Anslutning",
+  "d6c57201cc3bb0b6": "Testar...",
+  "044b2cc9f591b198": "Testa anslutning",
   "467875da50db85b7": "ny tråd projekt leverantör resonemang ansträngning reasoning effort",
   "7faaa0f1c83fec5b": "reserv agent leverantör slut på användning nya trådar fallback",
   "6d8e3d01a4c7a48f": "ny tråd standard körläge övervakad godkännanden godkänn ändringar automatiskt full åtkomst",
@@ -22119,6 +22187,7 @@
   "4299e7ceb0667efc": "Multitasking läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "d0eb90f0a42166b7": "Tillåt inte",
   "c23c1f8ee3808edb": "Tillåt",
+  "a13bf3906b45be0e": "Läser sessionshistoriken för att räkna tokens.",
   "bdce0ad68690fdc1": "Läser sessionshistoriken och inloggningen för att koppla gränserna till ditt konto och fråga Anthropic om dina återställningskrediter.",
   "693a46777fff9c2c": "Läser användningsdatabasen och Go-nyckeln för att fråga OpenCode om dina Go-gränser.",
   "642b2fc0473884a4": "Läser konversationshistoriken och inloggningen för att fråga Google om dina gränser.",
@@ -22200,6 +22269,7 @@
   "f22f04439026c7a9": "Token",
   "ccc3d1ee721610e0": "Per 1 M token",
   "d2ab31a194e6bdba": "Cacheträff",
+  "962f96a02b1421e8": "Endast tokens",
   "b8edb943bfbbf168": [["share"], " av kostnaden"],
   "3a736de489f995bd": "Kostnad per typ",
   "9be2f7b6831b596e": "Token per typ",
@@ -22244,6 +22314,28 @@
   "5966626a3cd05f14": "Detaljer om användning utan pris",
   "a9f93d88f46da966": [["share"], " av kostnaden · ", ["tokens"], " token"],
   "537e46319d96bb6d": [["share"], " av token · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " in · ",
+    ["cached"],
+    " cache · ",
+    ["cacheWrite"],
+    " cacheskrivn. · ",
+    ["output"],
+    " ut"
+  ],
   "68fe54fc4a6d82fb": "Bearbetade token per timme",
   "f1c45cccbcfd7a51": "Kostnad per timme",
   "0c581a229e4b9f18": "Bearbetade token per dag",
@@ -22300,6 +22392,7 @@
   "fc41173bcd7495a4": "Andel",
   "b4ae29a86f8a6ade": "Token",
   "49c4cd88ca4d260a": "Ingen aktivitet i det här fönstret.",
+  "002e9f5b4b7e732f": "Endast tokens",
   "0a492183a4c7bb3d": "Utan pris",
   "7853bd9e23f25bb6": "Totalt",
   "873ae13250e5bc5c": "Alla miljöer",
@@ -23066,6 +23159,25 @@
   "a0264063c718257f": "Fäst",
   "3f48a92617b7e6ce": "Fästa",
   "f505b62311ba6476": "Andra miljöer",
+  "7677b91d231fd7d5": "Bas-URL krävs.",
+  "145dea0a4d3d2aed": "Ange en giltig http://- eller https://-bas-URL utan frågeparametrar.",
+  "f26985c1979e3a7e": "Bas-URL:en har ändrats. Ange API-nyckeln igen.",
+  "91795bac269f76ef": "Ange en API-nyckel. Om din slutpunkt inte kontrollerar nycklar kan du ange valfritt värde.",
+  "ace5c51d8d8ff937": "Lägg till minst ett modell-ID.",
+  "fdee18903e22703c": "Ange en bas-URL först.",
+  "ca153b07b8d733c4": "Kunde inte hämta modeller från den här slutpunkten.",
+  "cdcca2e25876a418": "Den här slutpunkten returnerade ingen modellista.",
+  "aa03bb2667a43532": "Anslutningstestet misslyckades.",
+  "0da3e450002baf99": "Den här slutpunkten returnerade inga modeller. Lägg till modell-ID:n manuellt nedan.",
+  "e49918b37679f2a3": "Bas-URL",
+  "9e416fd6379f60ba": ["Normaliserad: ", ["url"]],
+  "a117c8344a58f7c1": "Lagras säkert på servern och skickas aldrig tillbaka till klienter.",
+  "28bec552910cb0ea": "Hämta modeller från slutpunkten eller ange modell-ID:n manuellt. Endast dessa modeller visas i väljare.",
+  "af3840bbedf3f1b8": "Hämtar...",
+  "6f5b987e562ee37f": "Hämta modeller",
+  "356283f5ac032271": "Valda modeller",
+  "8c6b6554b00ce27d": "standard",
+  "927ad58400635723": ["Ta bort modell ", ["model"]],
   "36fe056f9e13d36f": ["Lossa ", ["label"]],
   "b71568956ab7ff02": ["Fäst ", ["label"]],
   "4b3c32488aeb6888": ["Den här enhetens session på ", ["host"], " har gått ut"],

@@ -83,6 +83,57 @@ describe("fallbackTextGenerationModelSelection", () => {
       fallbackTextGenerationModelSelection({}, (instanceId) => instanceId === "cursor"),
     ).toEqual({ instanceId: "cursor", model: "composer-2.5" });
   });
+  it("uses configured custom API models instead of driver defaults", () => {
+    const claudeWithBg = ProviderInstanceId.make("claudeAgent_bg");
+    const claudeDefaultOnly = ProviderInstanceId.make("claudeAgent_default");
+    const codexCustom = ProviderInstanceId.make("codex_custom");
+    const providerInstances = {
+      [claudeWithBg]: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        config: {
+          customApiEnabled: true,
+          customApiDefaultModel: "qwen/qwen3-coder",
+          customApiBackgroundModel: "qwen/qwen3-fast",
+          customModels: ["qwen/qwen3-coder", "qwen/qwen3-fast"],
+        },
+      },
+      [claudeDefaultOnly]: {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        config: {
+          customApiEnabled: true,
+          customApiDefaultModel: "deepseek/r1",
+          customApiBackgroundModel: "",
+          customModels: ["deepseek/r1"],
+        },
+      },
+      [codexCustom]: {
+        driver: ProviderDriverKind.make("codex"),
+        config: {
+          customApiEnabled: true,
+          customApiDefaultModel: "gpt-custom",
+          customModels: ["gpt-custom"],
+        },
+      },
+    };
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === claudeWithBg,
+      ),
+    ).toEqual({ instanceId: claudeWithBg, model: "qwen/qwen3-fast" });
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === claudeDefaultOnly,
+      ),
+    ).toEqual({ instanceId: claudeDefaultOnly, model: "deepseek/r1" });
+    expect(
+      fallbackTextGenerationModelSelection(
+        providerInstances,
+        (instanceId) => instanceId === codexCustom,
+      ),
+    ).toEqual({ instanceId: codexCustom, model: "gpt-custom" });
+  });
 });
 
 describe("serverSettings helpers", () => {
@@ -327,6 +378,47 @@ describe("serverSettings helpers", () => {
     expect(resolveSpeechPostProcessingModelSelection(off, [])).toBe(
       off.textGenerationModelSelection,
     );
+  });
+
+  it("keeps text tasks on a custom API that cannot run, until it is turned off", () => {
+    const instanceId = ProviderInstanceId.make("codex_gateway");
+    const driver = ProviderDriverKind.make("codex");
+    const selection = createModelSelection(instanceId, "gateway-model");
+    // As while its key is locked in a password manager.
+    const unavailable = {
+      instanceId,
+      driver,
+      enabled: false,
+      installed: false,
+      version: null,
+      status: "error",
+      auth: { status: "unknown", type: "customApi" },
+      checkedAt: "2026-07-27T00:00:00.000Z",
+      availability: "unavailable",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    } satisfies ServerProvider;
+    const targets = (enabled: boolean) => {
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [instanceId]: { driver, enabled, config: { customApiEnabled: true } },
+        },
+        sourceControlWriterModelSelection: selection,
+        reviewGuideModelSelection: selection,
+        speechPostProcessingModelSelection: selection,
+      };
+      return [
+        resolveSourceControlWriterModelSelection(settings, [unavailable], null),
+        resolveReviewGuideModelSelection(settings, [unavailable], null),
+        resolveSpeechPostProcessingModelSelection(settings, [unavailable]),
+      ];
+    };
+    const general = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
+
+    expect(targets(true)).toEqual([selection, selection, selection]);
+    expect(targets(false)).toEqual([general, general, general]);
   });
 
   it("falls back from a writer provider a project turned off, keeping it for other projects", () => {

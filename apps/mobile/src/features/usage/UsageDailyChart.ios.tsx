@@ -1,7 +1,12 @@
 import { Chart, Host, type ChartDataPoint } from "@expo/ui/swift-ui";
 import { frame } from "@expo/ui/swift-ui/modifiers";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 
-import type { DailyTotals } from "@t3tools/shared/usageMerge";
+import {
+  resolveCustomApiSeriesColors,
+  type CustomApiProviderTotals,
+  type DailyTotals,
+} from "@t3tools/shared/usageMerge";
 
 import { buildChartDays, type UsageChartMetric } from "./usageChartData";
 import { useProviderColors } from "./usageProviders";
@@ -9,19 +14,38 @@ import { useProviderColors } from "./usageProviders";
 export interface UsageDailyChartProps {
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
+  readonly customApiProviders?: readonly CustomApiProviderTotals[];
+  readonly customApiColors?: ReadonlyMap<ProviderInstanceId, string>;
   readonly metric: UsageChartMetric;
   readonly height: number;
 }
 
-export function UsageDailyChart({ days, daily, metric, height }: UsageDailyChartProps) {
+export function UsageDailyChart({
+  days,
+  daily,
+  customApiProviders,
+  customApiColors,
+  metric,
+  height,
+}: UsageDailyChartProps) {
   const colors = useProviderColors();
+  const resolvedCustomColors =
+    customApiColors ??
+    resolveCustomApiSeriesColors({
+      customApiProviders: customApiProviders ?? [],
+      usedColors: Object.values(colors),
+    });
 
-  const data: ChartDataPoint[] = buildChartDays(days, daily, metric).flatMap((day) =>
-    day.values.map((entry) => ({
-      x: day.day,
-      y: entry.value,
-      color: colors[entry.provider],
-    })),
+  const data: ChartDataPoint[] = buildChartDays(days, daily, metric, customApiProviders).flatMap(
+    (day) =>
+      day.values.map((entry) => ({
+        x: day.day,
+        y: entry.value,
+        color:
+          (entry.providerInstanceId
+            ? resolvedCustomColors.get(entry.providerInstanceId)
+            : undefined) ?? colors[entry.provider],
+      })),
   );
 
   return (

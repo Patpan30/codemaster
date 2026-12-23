@@ -4,18 +4,21 @@ import {
   deriveInstanceId,
 } from "@t3tools/client-runtime/provider-instance-ids";
 import {
+  customApiEndpointHost,
   defaultInstanceIdForDriver,
+  isCustomApiConfig,
   isManagedSettingPath,
   ProviderDriverKind,
   ProviderInstanceId,
   type ManagedPolicySummary,
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
+  type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
 
 export const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
-export const DEFAULT_CLAUDE_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_DRIVER);
+const DEFAULT_CLAUDE_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_DRIVER);
 
 export interface ClaudeAccountDraft {
   readonly name: string;
@@ -30,6 +33,25 @@ function configRecord(instance: ProviderInstanceConfig | undefined): Record<stri
 export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): string {
   const homePath = configRecord(instance).homePath;
   return typeof homePath === "string" ? homePath : "";
+}
+
+export function isCustomApiAccount(
+  instance: ProviderInstanceConfig | undefined,
+  provider?: Pick<ServerProvider, "auth">,
+): boolean {
+  return isCustomApiConfig(instance?.config) || provider?.auth.type === "customApi";
+}
+
+export function customApiAccountHost(
+  instance: ProviderInstanceConfig | undefined,
+  provider?: Pick<ServerProvider, "auth">,
+): string | null {
+  const baseUrl = configRecord(instance).customApiBaseUrl;
+  if (typeof baseUrl === "string") {
+    const host = customApiEndpointHost(baseUrl);
+    if (host) return host;
+  }
+  return provider?.auth.endpoint ? customApiEndpointHost(provider.auth.endpoint) : null;
 }
 
 /** Adds a Claude instance (`instanceId` null) or edits one, keeping every field the form doesn't show. */
@@ -70,6 +92,9 @@ export function planClaudeAccountSave(
   const current: ProviderInstanceConfig = Object.hasOwn(input.providerInstances, instanceId)
     ? input.providerInstances[instanceId]!
     : { driver: CLAUDE_DRIVER };
+  if (isCustomApiConfig(current.config)) {
+    return { error: m(msg("Custom API providers can only be edited on desktop or web.")) };
+  }
   const { displayName: _displayName, config: _config, ...rest } = current;
   const { homePath: _homePath, ...config } = configRecord(current);
   const nextConfig = configDir ? { ...config, homePath: configDir } : config;

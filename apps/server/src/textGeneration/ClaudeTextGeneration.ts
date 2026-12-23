@@ -11,6 +11,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { deepMerge } from "@t3tools/shared/Struct";
 
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -39,6 +40,7 @@ import {
 } from "../provider/Drivers/ClaudeHome.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { prepareClaudeCustomApiLaunch, scrubCustomApiKey } from "../provider/CustomApiLaunch.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 
@@ -278,19 +280,57 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
       ),
     );
-    const settings = {
-      ...(investigate
-        ? investigationSettings(
-            yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            ),
+    const preparedCustomApi =
+      claudeSettings.customApiEnabled === true
+        ? yield* prepareClaudeCustomApiLaunch({
+            settings: claudeSettings,
+            baseEnvironment: claudeEnvironment,
+            cwd: workingDirectory,
             launchArgSettings,
+            windows: (yield* HostProcess.Platform) === "win32",
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
           )
-        : launchArgSettings),
+        : null;
+    if (preparedCustomApi !== null && preparedCustomApi._tag !== "ok") {
+      return yield* new TextGenerationError({ operation, detail: preparedCustomApi.message });
+    }
+    const effectiveClaudeEnvironment =
+      preparedCustomApi !== null ? preparedCustomApi.launch.env : claudeEnvironment;
+    const baseSettings = investigate
+      ? investigationSettings(
+          yield* readClaudeUserSettings(
+            claudeSettings,
+            workingDirectory,
+            effectiveClaudeEnvironment,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          ),
+          launchArgSettings,
+        )
+      : launchArgSettings;
+    const existingSettingsEnv =
+      baseSettings &&
+      typeof baseSettings === "object" &&
+      "env" in baseSettings &&
+      Predicate.isObject(baseSettings.env)
+        ? baseSettings.env
+        : undefined;
+    const settings = {
+      ...baseSettings,
+      ...(preparedCustomApi !== null
+        ? {
+            env: {
+              ...existingSettingsEnv,
+              ...preparedCustomApi.launch.flagSettingsEnv,
+            },
+          }
+        : {}),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
-      ...(fastMode ? { fastMode: true } : {}),
+      ...(fastMode && !claudeSettings.customApiEnabled ? { fastMode: true } : {}),
       ...(typeof ultracode === "boolean" ? { ultracode } : {}),
     };
     const settingsJson = yield* encodeJsonForOperation(
@@ -364,10 +404,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           "--permission-mode",
           "dontAsk",
         ],
-        { env: claudeEnvironment },
+        { env: effectiveClaudeEnvironment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: claudeEnvironment,
+        env: effectiveClaudeEnvironment,
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {
@@ -398,9 +438,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       );
 
       // stream-json prints one message per line and ends with the result message.
+      const result = streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout;
       return {
-        stdout: streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout,
-        stderr,
+        stdout: scrubCustomApiKey(result, claudeSettings.customApiKey),
+        stderr: scrubCustomApiKey(stderr, claudeSettings.customApiKey),
         exitCode,
       };
     });

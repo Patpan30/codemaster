@@ -1864,6 +1864,7 @@ function OpenCommandPaletteDialog(props: {
                   currentModelSelection: activeThread.modelSelection,
                   currentProviderInstanceId: activeThread.runtime?.providerInstanceId ?? null,
                   nextModelSelection: nextSelection,
+                  providers: envProviders,
                 },
                 messages,
               );

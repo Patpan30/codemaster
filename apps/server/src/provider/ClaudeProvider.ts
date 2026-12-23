@@ -1,5 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
+  customApiEndpointOrigin,
   type ClaudeSettings,
   type ModelCapabilities,
   type ServerProvider,
@@ -78,6 +79,12 @@ import {
   resolveClaudeUpdateRequiredModels,
   withUltracodeToggle,
 } from "./ClaudeModelCatalog.ts";
+import {
+  buildClaudeCustomApiLaunch,
+  CUSTOM_API_MISSING_KEY_MESSAGE,
+  customApiProviderModels,
+  hasResolvedCustomApiKey,
+} from "./CustomApiLaunch.ts";
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [],
@@ -560,6 +567,14 @@ const probeClaudeCapabilities = (
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
     const launchAuthEnv = yield* readClaudeLaunchArgAuthEnv(claudeSettings);
+    // As in a turn, no other settings can point a custom API's key elsewhere. A check needs no
+    // model discovery, which sends the key as the CLI starts.
+    const settingsEnv = claudeSettings.customApiEnabled
+      ? {
+          ...buildClaudeCustomApiLaunch(claudeSettings, claudeEnvironment).flagSettingsEnv,
+          CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0",
+        }
+      : launchAuthEnv;
     const executablePath = yield* resolveClaudeSdkExecutablePath(
       claudeSettings.binaryPath,
       claudeEnvironment,
@@ -570,12 +585,12 @@ const probeClaudeCapabilities = (
       ? claudeGatewayDiscoveryGraceMs({
           ...claudeEnvironment,
           ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
-          ...launchAuthEnv,
+          ...settingsEnv,
         })
       : 0;
     // A private file keeps launch credentials off argv and at --settings precedence, as in chat.
     let settingsFile: string | undefined;
-    if (Object.keys(launchAuthEnv).length > 0) {
+    if (Object.keys(settingsEnv).length > 0) {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       settingsFile = path.join(
@@ -586,7 +601,7 @@ const probeClaudeCapabilities = (
         settingsFile,
         yield* encodeClaudeProbeSettingsFile({
           ...CLAUDE_CAPABILITIES_PROBE_SETTINGS,
-          env: launchAuthEnv,
+          env: settingsEnv,
         }),
         { mode: 0o600 },
       );
@@ -728,6 +743,10 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   return yield* spawnAndCollect(claudeSettings.binaryPath, command);
 });
 
+/** Without its key, a custom API's CLI would use an OAuth login in the same folder. */
+const lacksCustomApiKey = (settings: ClaudeSettings) =>
+  settings.customApiEnabled && !hasResolvedCustomApiKey(settings.customApiKey);
+
 export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnapshot")(function* (
   claudeSettings: ClaudeSettings,
   machineSnapshot: ServerProvider,
@@ -738,7 +757,7 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 > {
-  if (!claudeSettings.enabled) return machineSnapshot;
+  if (!claudeSettings.enabled || lacksCustomApiKey(claudeSettings)) return machineSnapshot;
   const skills = yield* discoverClaudeSkills(claudeSettings, cwd, environment);
   const fileSystem = yield* FileSystem.FileSystem;
   // A deleted worktree can never answer the probe. Pending would make clients rescan it forever.
@@ -779,10 +798,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
 > {
   const resolvedEnvironment = environment ?? process.env;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
-  const allModels = claudeProviderModels(
-    modelCatalog.models.map((entry) => entry.model),
-    claudeSettings.customModels,
-  );
+  const allModels = claudeSettings.customApiEnabled
+    ? customApiProviderModels(claudeSettings.customModels, claudeSettings.customApiDefaultModel)
+    : claudeProviderModels(
+        modelCatalog.models.map((entry) => entry.model),
+        claudeSettings.customModels,
+      );
 
   if (!claudeSettings.enabled) {
     return buildServerProvider({
@@ -874,16 +895,51 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     });
   }
 
-  const updateRequiredModels = resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
-  const versionUpgradeMessage = formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
+  const updateRequiredModels = claudeSettings.customApiEnabled
+    ? []
+    : resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
+  const versionUpgradeMessage = claudeSettings.customApiEnabled
+    ? undefined
+    : formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
 
-  const probeResult = resolveCapabilities
-    ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
-    : undefined;
+  const lacksKey = lacksCustomApiKey(claudeSettings);
+  const probeResult =
+    resolveCapabilities && !lacksKey
+      ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
+      : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
+  // Skills are scanned per project when a composer asks (probeClaudeWorkspaceSnapshot), not at startup.
+  const skills: ServerProvider["skills"] = [];
+  const slashCommands = [COMPACT_SLASH_COMMAND, ...(capabilities?.slashCommands ?? [])];
+  const dedupedSlashCommands = dedupeSlashCommands(slashCommands);
+
+  if (claudeSettings.customApiEnabled) {
+    const endpoint = customApiEndpointOrigin(claudeSettings.customApiBaseUrl) ?? undefined;
+    return buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models: allModels,
+      slashCommands: dedupedSlashCommands,
+      skills,
+      probe: {
+        installed: true,
+        version: parsedVersion,
+        status: lacksKey ? "error" : "ready",
+        ...(lacksKey ? { message: CUSTOM_API_MISSING_KEY_MESSAGE } : {}),
+        auth: {
+          status: lacksKey ? "unauthenticated" : "authenticated",
+          type: "customApi",
+          label: "Custom API",
+          ...(endpoint ? { endpoint } : {}),
+        },
+      },
+    });
+  }
+
   const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
     modelCatalog,
     claudeSettings.customModels,
@@ -897,10 +953,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     ),
     capabilities?.effortCapSources ?? [],
   );
-  // Skills are scanned per project when a composer asks (probeClaudeWorkspaceSnapshot), not at startup.
-  const skills: ServerProvider["skills"] = [];
-  const slashCommands = [COMPACT_SLASH_COMMAND, ...(capabilities?.slashCommands ?? [])];
-  const dedupedSlashCommands = dedupeSlashCommands(slashCommands);
 
   if (!capabilities) {
     return buildServerProvider({
@@ -1025,10 +1077,12 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
     modelCatalog: ClaudeModelCatalog = BUNDLED_CLAUDE_MODEL_CATALOG,
   ): Effect.fn.Return<ServerProviderDraft> {
     const checkedAt = yield* nowIso;
-    const models = claudeProviderModels(
-      modelCatalog.models.map((entry) => entry.model),
-      claudeSettings.customModels,
-    );
+    const models = claudeSettings.customApiEnabled
+      ? customApiProviderModels(claudeSettings.customModels, claudeSettings.customApiDefaultModel)
+      : claudeProviderModels(
+          modelCatalog.models.map((entry) => entry.model),
+          claudeSettings.customModels,
+        );
 
     if (!claudeSettings.enabled) {
       return buildServerProvider({

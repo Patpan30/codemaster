@@ -21,9 +21,12 @@ import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  customApiEndpointHost,
   defaultInstanceIdForDriver,
+  isCustomApiConfig,
   isProviderDriverKind,
   resolveProviderInstanceEnabled,
+  type ProviderCustomApiDriver,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
@@ -44,6 +47,7 @@ import {
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -76,6 +80,21 @@ import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import {
+  CustomApiSettingsForm,
+  INITIAL_CUSTOM_API_TEST_STATE,
+  useCustomApiConnectionActions,
+  type CustomApiConnectionTestState,
+} from "./CustomApiSettingsForm";
+import {
+  buildCustomApiConfigBlob,
+  customApiConnectionSignature,
+  customApiDraftChanged,
+  needsCustomApiConnectionTest,
+  readCustomApiFormDraft,
+  validateCustomApiDraft,
+  type CustomApiFormDraft,
+} from "./CustomApiSettingsForm.logic";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
   type CustomModelSave,
@@ -813,6 +832,123 @@ const EMPTY_ACP_PROJECTS: NonNullable<ProviderInstanceCardProps["acpProjects"]> 
 const NO_SECRET_SOURCES: ReadonlyArray<SecretSource> = [];
 const NO_CUSTOM_MODELS: ReadonlyArray<CustomModelDefinition> = [];
 
+function CustomApiCardEditor(props: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderCustomApiDriver;
+  readonly config: unknown;
+  readonly secretSources: ReadonlyArray<SecretSource>;
+  readonly readOnly: boolean;
+  readonly onSave: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
+}) {
+  const savedDraft = readCustomApiFormDraft(props.config);
+  const savedSignature = `${customApiConnectionSignature(savedDraft)}|${savedDraft.backgroundModel}`;
+  const [draftState, setDraftState] = useState<{
+    readonly seenSignature: string;
+    readonly draft: CustomApiFormDraft;
+  }>(() => ({ seenSignature: savedSignature, draft: savedDraft }));
+  const draft = draftState.seenSignature === savedSignature ? draftState.draft : savedDraft;
+  if (draftState.seenSignature !== savedSignature) {
+    setDraftState({ seenSignature: savedSignature, draft: savedDraft });
+  }
+  const [testState, setTestState] = useState<CustomApiConnectionTestState>(
+    INITIAL_CUSTOM_API_TEST_STATE,
+  );
+  const [isSaving, setIsSaving] = useState(false);
+  const actions = useCustomApiConnectionActions({
+    environmentId: props.environmentId,
+    driver: props.driver,
+    instanceId: props.instanceId,
+    savedDraft,
+  });
+  const isDirty = customApiDraftChanged(draft, savedDraft);
+
+  const handleSave = async () => {
+    if (props.readOnly || isSaving || !isDirty) return;
+    const validationError = validateCustomApiDraft(draft, savedDraft);
+    if (validationError !== null) {
+      setTestState({
+        status: "failed",
+        message: actions.validationMessage(validationError),
+        passedSignature: null,
+      });
+      return;
+    }
+    if (
+      needsCustomApiConnectionTest({
+        draft,
+        savedDraft,
+        lastPassedSignature: testState.passedSignature,
+      })
+    ) {
+      setIsSaving(true);
+      setTestState({
+        status: "testing",
+        message: null,
+        passedSignature: testState.passedSignature,
+      });
+      const check = await actions.testConnection(draft);
+      if (!check.ok) {
+        setTestState({
+          status: "failed",
+          message: check.message,
+          passedSignature: null,
+        });
+        setIsSaving(false);
+        return;
+      }
+      setTestState({
+        status: "passed",
+        message: check.message,
+        passedSignature: check.signature,
+      });
+    } else {
+      setIsSaving(true);
+    }
+    // Other settings can change during the test, and a removed account must not come back.
+    const latest = appAtomRegistry.get(serverEnvironment.settingsValueAtom(props.environmentId))
+      ?.providerInstances[props.instanceId];
+    if (latest === undefined) {
+      setIsSaving(false);
+      return;
+    }
+    const nextConfig = buildCustomApiConfigBlob({
+      driver: props.driver,
+      draft,
+      existingConfig: latest.config,
+    });
+    const saved = await props.onSave({ ...latest, config: nextConfig });
+    setIsSaving(false);
+    // The saved values stay until the config stream echoes them. It never sends a typed key back.
+    if (saved && typeof draft.apiKey === "string") {
+      setDraftState({
+        seenSignature: savedSignature,
+        draft: { ...draft, apiKey: "", apiKeyConfigured: true },
+      });
+    }
+  };
+
+  return (
+    <CustomApiSettingsForm
+      idPrefix={`provider-instance-${props.instanceId}`}
+      environmentId={props.environmentId}
+      driver={props.driver}
+      instanceId={props.instanceId}
+      savedDraft={savedDraft}
+      draft={draft}
+      onChange={(next) => setDraftState({ seenSignature: savedSignature, draft: next })}
+      testState={testState}
+      onTestStateChange={setTestState}
+      secretSources={props.secretSources}
+      readOnly={props.readOnly}
+      showSaveAction
+      isDirty={isDirty}
+      isSaving={isSaving}
+      onSave={() => void handleSave()}
+    />
+  );
+}
+
 /**
  * Every custom model save writes the whole list, so the next edit starts from the last list sent
  * until the config stream echoes it, which can land before or after the save's reply.
@@ -889,6 +1025,19 @@ export function ProviderInstanceCard({
     ? getProviderSummary(effectiveProvider, m)
     : { headline: gt({ context: "provider status" })`Disabled`, detail: null };
   const authEmail = liveProvider?.auth.email?.trim();
+  const isCustomApi =
+    isCustomApiConfig(instance.config) &&
+    (instance.driver === "claudeAgent" || instance.driver === "codex");
+  const customApiDriver: ProviderCustomApiDriver | null = !isCustomApi
+    ? null
+    : instance.driver === "claudeAgent"
+      ? "claudeAgent"
+      : instance.driver === "codex"
+        ? "codex"
+        : null;
+  const customApiHost = isCustomApi
+    ? customApiEndpointHost(readConfigString(instance.config, "customApiBaseUrl") ?? "")
+    : null;
   const isAuthenticated = enabled && liveProvider?.auth.status === "authenticated";
   const authLabel =
     enabled && liveProvider?.auth.status === "authenticated"
@@ -1117,32 +1266,39 @@ export function ProviderInstanceCard({
         ? gt`Unsupported`
         : gt`Limited support`
     : summary.detail;
-  const editorStatusNode =
-    isAuthenticated && authEmail ? (
-      <>
-        {needsAttention ? statusDotNode : null}
-        <span className="min-w-0 max-w-full">
-          <T>
-            Authenticated as{" "}
-            <Var>
-              <ProviderAuthEmail email={authEmail} />
-            </Var>
-          </T>
-        </span>
-        {authLabel ? <span>· {authLabel}</span> : null}
-        {inlineStatusDetail ? (
-          <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
-        ) : null}
-      </>
-    ) : (
-      <>
-        {statusDotNode}
-        <span>{summary.headline}</span>
-        {inlineStatusDetail ? (
-          <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
-        ) : null}
-      </>
-    );
+  const editorStatusNode = isCustomApi ? (
+    <>
+      {statusDotNode}
+      <span>{customApiHost ? gt`Custom API · ${{ host: customApiHost }}` : gt`Custom API`}</span>
+      {needsAttention && inlineStatusDetail ? (
+        <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
+      ) : null}
+    </>
+  ) : isAuthenticated && authEmail ? (
+    <>
+      {needsAttention ? statusDotNode : null}
+      <span className="min-w-0 max-w-full">
+        <T>
+          Authenticated as{" "}
+          <Var>
+            <ProviderAuthEmail email={authEmail} />
+          </Var>
+        </T>
+      </span>
+      {authLabel ? <span>· {authLabel}</span> : null}
+      {inlineStatusDetail ? (
+        <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
+      ) : null}
+    </>
+  ) : (
+    <>
+      {statusDotNode}
+      <span>{summary.headline}</span>
+      {inlineStatusDetail ? (
+        <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
+      ) : null}
+    </>
+  );
   const versionAdvisoryNode = versionAdvisory ? (
     <Popover>
       <SharedTooltipTrigger
@@ -1263,11 +1419,14 @@ export function ProviderInstanceCard({
           {titleIconNode}
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
-              <span dir="auto" className="truncate text-sm font-medium text-foreground">
+              <span
+                dir="auto"
+                className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+              >
                 {displayName}
               </span>
-              {versionLabel ? (
-                <code className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">
+              {!isCustomApi && versionLabel ? (
+                <code className="max-w-20 shrink truncate text-xs text-muted-foreground">
                   {versionLabel}
                 </code>
               ) : null}
@@ -1285,6 +1444,12 @@ export function ProviderInstanceCard({
                 >
                   {updateProgress ? (
                     gt`Updating · ${{ progress: updateProgress }}`
+                  ) : isCustomApi && enabled && !needsAttention ? (
+                    customApiHost ? (
+                      `${gt`Custom API`} · ${customApiHost}`
+                    ) : (
+                      gt`Custom API`
+                    )
                   ) : (
                     <>
                       {summary.headline}
@@ -1330,7 +1495,12 @@ export function ProviderInstanceCard({
   }
 
   const editorHeaderAction = (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex min-w-0 shrink flex-wrap items-center justify-end gap-1.5">
+      {isCustomApi ? (
+        <Badge variant="secondary" size="sm">
+          <T>Custom API</T>
+        </Badge>
+      ) : null}
       {driverOption?.badgeLabel ? (
         <Badge variant="warning" size="sm" className="shrink-0">
           {driverOption.badgeLabel}
@@ -1496,7 +1666,7 @@ export function ProviderInstanceCard({
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}
-            description={<UsageAccessReads driver={instance.driver} />}
+            description={<UsageAccessReads driver={instance.driver} isCustomApi={isCustomApi} />}
             control={
               <Switch
                 checked={instance.usageAccess === "allowed"}
@@ -1508,6 +1678,21 @@ export function ProviderInstanceCard({
           />
         ) : null}
       </SettingsSection>
+
+      {customApiDriver !== null && environmentId !== undefined ? (
+        <SettingsSection title={gt`Custom API`}>
+          <CustomApiCardEditor
+            key={`${environmentId}:${instanceId}`}
+            environmentId={environmentId}
+            instanceId={instanceId}
+            driver={customApiDriver}
+            config={instance.config}
+            secretSources={secretSources}
+            readOnly={readOnly}
+            onSave={onUpdate}
+          />
+        </SettingsSection>
+      ) : null}
 
       {setup || environmentFields.length > 0 ? (
         <SettingsSection title={gt`Setup`}>
@@ -1602,7 +1787,7 @@ export function ProviderInstanceCard({
         />
       ) : null}
 
-      {driverOption !== undefined ? (
+      {driverOption !== undefined && !isCustomApi ? (
         <SettingsSection title={gt`Models`}>
           <div className="px-3 py-3 sm:px-4">
             <p className="mb-3 text-xs text-muted-foreground">

@@ -2282,10 +2282,16 @@
   "4763a31cc2958f08": "Threads, die du archivierst, erscheinen hier.",
   "14e2cedff2cdec36": ["Das ", ["provider"], "-Konto konnte nicht gespeichert werden."],
   "2b2a670d42a82cb0": "Ausgeschaltet",
+  "65549e7ced7c3dde": "Benutzerdefinierte API",
   "2c5ad3233c3687d6": "Angemeldet",
   "2da10feda785e931": "Nicht angemeldet",
   "0ff2465b58b32b0c": "Nicht installiert",
   "9b8cb359d2026cd5": [["account"], " entfernen?"],
+  "fa42fa2d5b81cf8d": [
+    "Es verschwindet aus der Modellauswahl auf ",
+    ["environment"],
+    ". Der API-Schlüssel wird vom Server gelöscht."
+  ],
   "bf97ec2bcc7c633a": [
     "Es verschwindet aus der Modellauswahl auf ",
     ["environment"],
@@ -3330,6 +3336,7 @@
     ["provider"],
     "-Konfigurationsordner ein, mit dem dieses Konto angemeldet ist."
   ],
+  "766592e11b700bf3": "Benutzerdefinierte API-Anbieter können nur auf dem Desktop oder im Web bearbeitet werden.",
   "5b811fe10c8da6b8": "Noch nicht verfügbar",
   "fc230b458d2e6847": ["Kein ", ["channel"], "-Release gefunden."],
   "eef2e73fa6620cea": "vom Markdown-Fork festgelegt",
@@ -4113,6 +4120,7 @@
   "3ef8f53ea80006dd": [["accounts"], ". Öffne ChatGPT mit dem Konto, das du verbunden hast."],
   "1970dd579f8318a4": "Verarbeitete Tokens",
   "4564e9e5b4079c9a": "Keine Aktivität in diesem Zeitraum.",
+  "962f96a02b1421e8": "Nur Tokens",
   "09babaefe414c995": [["tokens"], " pro aktiver Stunde"],
   "e21525aaf4d46f6c": [["tokens"], " pro aktivem Tag"],
   "3871b65032981a52": "Cache-Ersparnis",

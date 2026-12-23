@@ -6658,6 +6658,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Démarrez une nouvelle discussion pour changer de compte",
+  "ec2e101c811b7dc9": "Les fils ne peuvent pas basculer entre un fournisseur d'API personnalisée et un compte OAuth.",
   "145baffff9aafcf6": "Démarrez une nouvelle discussion pour changer de fournisseur",
   "7b703205a4518826": "Ce fil ne permet pas de changer de fournisseur une fois commencé.",
   "7b4c5b2f6a7cacd3": "Le fil a changé. Sélectionnez un message pour revenir en arrière à nouveau.",
@@ -15913,10 +15915,12 @@
   "f52bb55b43d2db0c": "Identité",
   "13b83d289879b6f2": "Configuration",
   "9a31e29d56f5ffe8": "Connexion",
+  "a81b218e863a7b76": "API personnalisée",
   "0e8544b32529eff2": "L’ID d’instance est obligatoire.",
   "2769938afa6ea521": "L’ID d’instance doit faire 64 caractères maximum.",
   "26be4b5c77d7d068": "L’ID d’instance doit commencer par une lettre et n’utiliser que des lettres, des chiffres, '-' ou '_'.",
   "1353c99d1abbf66b": ["Une instance nommée '", ["id"], "' existe déjà."],
+  "2e585ce8552387bb": "Le nom d'affichage est requis.",
   "b32fc56bbecf4451": ["Espace de travail ", ["provider"]],
   "a9985abc10c7d5b5": "L’exécutable est obligatoire.",
   "6d514bae93eaa6c6": "Sélectionnez un ACP ou configurez-en un manuellement.",
@@ -15937,10 +15941,12 @@
   "9d8cb9dccddedf93": ["Ouvrir le code source de ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Source",
   "b4f559305d53abfa": "Libellé",
+  "8a42e48fe41f6d04": "p. ex. OpenRouter",
   "f127c8501fcc93c3": "ex. Travail",
   "92dc35c84197a455": "Couleur d’accent",
   "a32bedfa7112003e": "Repère facultatif affiché dans le sélecteur.",
   "8f10b4ace2ff6666": "Partage de profil",
+  "13c37f7f77aeffda": "Partagez vos compétences, paramètres et l’historique des fils avec le profil principal, ou démarrez avec un profil isolé vierge.",
   "d83bdd439b255aec": "Gardez la connexion séparée tout en partageant vos compétences, paramètres et l'historique des fils, ou démarrez avec un profil isolé vierge.",
   "5df28152090c9e1f": "Profil isolé",
   "b8745ca2ac5141fb": "Partager compétences et historique",
@@ -15961,10 +15967,12 @@
   "87885e38700e366f": "Ou choisissez dans l’ACP Registry",
   "2b69552f9e747c4e": "Rechercher dans le registre",
   "9588289bb956e0d6": "Documentation",
+  "3848b68234c38bca": "Affiché dans le sélecteur de modèles et la liste des fournisseurs.",
   "100e99f08fd3ab4b": "Affiché dans la liste des fournisseurs.",
   "e628a0c1626b11b1": "ID d’instance",
   "dc87902396b8ade4": "Lettres, chiffres, '-' ou '_'.",
   "251dfec07b7c3612": "Ce driver n’a aucune configuration requise. Vous pouvez ajouter l’instance maintenant.",
+  "bc376a8f59ae3452": "API personnalisée",
   "08fe32f007e788f1": "Configurer manuellement",
   "bc6f486ec0d07be1": "Jeton Bearer (facultatif)",
   "31effb8eda96d61c": "Clé de gestion",
@@ -18369,6 +18377,8 @@
   "d756b352c0ab8b98": "Incompatible",
   "cefb1c0307768675": "Non pris en charge",
   "bd07ccc79ad985fc": "Prise en charge limitée",
+  "29ad835db1c5398b": ["API personnalisée · ", ["host"]],
+  "65549e7ced7c3dde": "API personnalisée",
   "99bf362c59c64097": [["status"], ", voir les détails"],
   "2e8d6bb7d3ab294e": ["Sélectionner ", ["provider"]],
   "18e3d04a9ccf0009": ["Mise à jour · ", ["progress"]],
@@ -18520,6 +18530,7 @@
   "100e50358fc96dc1": "Commande locale",
   "f22bc7b2110bce2c": "Exécutable",
   "b3cc9547be2143e3": "Nom ou chemin de l’exécutable dans cet environnement.",
+  "27229556a1ed2b07": "Partagez vos compétences, paramètres et l’historique des fils avec le profil principal, ou utilisez un dossier isolé vierge.",
   "179f379d4573d10f": "ex. dsh",
   "f01602eaa3509e7f": "Arguments",
   "ae7447aa55b1f564": "Un argument littéral par ligne, dans l’ordre de lancement.",
@@ -18550,6 +18561,7 @@
   "f3d22b20bb1626fd": "La commande de mise à jour du fournisseur n’a pas pu démarrer.",
   "bf8dc75bfb03ff52": "Impossible de mettre à jour l’instance du fournisseur",
   "5d881b1da35dc7e6": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y Multitasking à jour.",
+  "5130b358e05689a3": "Son dossier de profil géré et sa clé API enregistrée seront également supprimés définitivement.",
   "f4eb47274d0f596e": "Tous les fichiers de connexion gérés enregistrés et l'historique des sessions natives isolé de ce compte seront également supprimés définitivement.",
   "169deb753849aaea": ["Supprimer l’instance du fournisseur ", ["provider"], " ?"],
   "c7cbf68c5346e288": "Impossible de supprimer l’instance du fournisseur",
@@ -19142,6 +19154,55 @@
   "a6163bffd6001d73": "Ajouter un fournisseur 1Password",
   "bb3d45845cb2f870": "Personnel",
   "bfea440b9c1f4c9d": "Enregistrer les modifications",
+  "f7886bfcdaa06c71": [
+    "Point de terminaison Anthropic Messages API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). Un",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " final est normalisé automatiquement."
+  ],
+  "8438376cd7672888": [
+    "Point de terminaison OpenAI Responses API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). Un",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " final est normalisé automatiquement."
+  ],
+  "238919a1f4b44873": "Disponibles sur le point de terminaison (cliquez pour ajouter ou retirer)",
+  "d76f635ed9a84ba4": "Ajouter un modèle",
+  "973a8fda8936c1d5": "Aucun modèle sélectionné pour l'instant.",
+  "da3f094d112e08b6": [
+    "Vérifie",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "depuis le serveur hébergeant l'agent."
+  ],
   "8fce5b783b71ed3f": [
     "Les variables de fournisseur sur ",
     {
@@ -21433,6 +21494,13 @@
   "7044ba9a74911be1": "Vue d’ensemble du projet",
   "cb8537abe04821da": "nom icône emoji image extraction retirer supprimer",
   "6a8eb002d70c2a5f": "Modèle par défaut",
+  "854782914058a308": "Utilisé pour les nouveaux fils et les vérifications de connexion.",
+  "d79f7f6b7880dac3": "Modèle d'arrière-plan",
+  "1c0d19b1b418b366": "Utilisé pour les sous-agents Explore intégrés et les résumés à la place de Haiku. Utilise le modèle par défaut sinon.",
+  "d0fe45e4df152e6d": ["Identique au modèle par défaut (", ["model"], ")"],
+  "4b600395ccdec9fc": "Connexion",
+  "d6c57201cc3bb0b6": "Test en cours...",
+  "044b2cc9f591b198": "Tester la connexion",
   "467875da50db85b7": "nouveau fil projet fournisseur effort de raisonnement",
   "7faaa0f1c83fec5b": "secours agent fournisseur plus de quota nouveaux fils",
   "6d8e3d01a4c7a48f": "nouveau fil mode d’exécution par défaut supervisé approbations acceptation auto des modifications accès complet",
@@ -22346,6 +22414,7 @@
   "4299e7ceb0667efc": "Multitasking lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
+  "a13bf3906b45be0e": "Lit son historique de sessions pour compter les jetons.",
   "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",
   "693a46777fff9c2c": "Lit sa base de données d’utilisation, ainsi que sa clé Go pour demander à OpenCode vos limites Go.",
   "642b2fc0473884a4": "Lit son historique de conversations, ainsi que sa connexion pour demander à Google vos limites.",
@@ -22427,6 +22496,7 @@
   "f22f04439026c7a9": "Tokens",
   "ccc3d1ee721610e0": "Pour 1 M de tokens",
   "d2ab31a194e6bdba": "Succès de cache",
+  "962f96a02b1421e8": "Tokens uniquement",
   "b8edb943bfbbf168": [["share"], " du coût"],
   "3a736de489f995bd": "Coût par type",
   "9be2f7b6831b596e": "Tokens par type",
@@ -22493,6 +22563,28 @@
     ]
   ],
   "537e46319d96bb6d": [["share"], " des tokens · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " ent. · ",
+    ["cached"],
+    " cache · ",
+    ["cacheWrite"],
+    " écr. cache · ",
+    ["output"],
+    " sort."
+  ],
   "68fe54fc4a6d82fb": "Tokens traités par heure",
   "f1c45cccbcfd7a51": "Coût par heure",
   "0c581a229e4b9f18": "Tokens traités par jour",
@@ -22552,6 +22644,7 @@
   "fc41173bcd7495a4": "Part",
   "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "Aucune activité dans cette fenêtre.",
+  "002e9f5b4b7e732f": "Tokens uniquement",
   "0a492183a4c7bb3d": "Sans prix",
   "7853bd9e23f25bb6": "Total",
   "873ae13250e5bc5c": "Tous les environnements",
@@ -23325,6 +23418,25 @@
   "a0264063c718257f": "Épingler",
   "3f48a92617b7e6ce": "Épinglés",
   "f505b62311ba6476": "Autres environnements",
+  "7677b91d231fd7d5": "L'URL de base est requise.",
+  "145dea0a4d3d2aed": "Saisissez une URL de base http:// ou https:// valide sans paramètres de requête.",
+  "f26985c1979e3a7e": "L’URL de base a changé. Saisissez à nouveau la clé API.",
+  "91795bac269f76ef": "Saisissez une clé API. Si votre point de terminaison ne vérifie pas les clés, saisissez une valeur quelconque.",
+  "ace5c51d8d8ff937": "Ajoutez au moins un identifiant de modèle.",
+  "fdee18903e22703c": "Saisissez d'abord une URL de base.",
+  "ca153b07b8d733c4": "Impossible de récupérer les modèles depuis ce point de terminaison.",
+  "cdcca2e25876a418": "Ce point de terminaison n'a pas renvoyé de liste de modèles.",
+  "aa03bb2667a43532": "Échec du test de connexion.",
+  "0da3e450002baf99": "Ce point de terminaison n'a renvoyé aucun modèle. Ajoutez des identifiants de modèle manuellement ci-dessous.",
+  "e49918b37679f2a3": "URL de base",
+  "9e416fd6379f60ba": ["Normalisée : ", ["url"]],
+  "a117c8344a58f7c1": "Stockée de manière sécurisée sur le serveur et jamais renvoyée aux clients.",
+  "28bec552910cb0ea": "Récupérez les modèles depuis le point de terminaison ou saisissez des identifiants manuellement. Seuls ces modèles apparaîtront dans les sélecteurs.",
+  "af3840bbedf3f1b8": "Récupération...",
+  "6f5b987e562ee37f": "Récupérer les modèles",
+  "356283f5ac032271": "Modèles sélectionnés",
+  "8c6b6554b00ce27d": "par défaut",
+  "927ad58400635723": ["Retirer le modèle ", ["model"]],
   "36fe056f9e13d36f": ["Désépingler ", ["label"]],
   "b71568956ab7ff02": ["Épingler ", ["label"]],
   "4b3c32488aeb6888": ["La session de cet appareil sur ", ["host"], " a expiré"],

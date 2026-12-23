@@ -110,6 +110,10 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   shadowHomePath: "",
   launchArgs: "",
   customModels: [],
+  customApiEnabled: false,
+  customApiBaseUrl: "",
+  customApiKey: "",
+  customApiDefaultModel: "",
   ...overrides,
 });
 
@@ -119,6 +123,11 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   binaryPath: "claude",
   homePath: "",
   customModels: [],
+  customApiEnabled: false,
+  customApiBaseUrl: "",
+  customApiKey: "",
+  customApiDefaultModel: "",
+  customApiBackgroundModel: "",
   launchArgs: "",
   autoCompactWindow: "",
   idleCompaction: "default",
@@ -490,6 +499,36 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(unavailable?.instanceId).toBe(instanceId);
       expect(unavailable?.availability).toBe("unavailable");
       expect(unavailable?.unavailableReason).toBe(reason);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("says an account is a custom API even when it was never checked", () =>
+    Effect.gen(function* () {
+      const customApi = {
+        customApiEnabled: true,
+        customApiBaseUrl: "https://gateway.example.com",
+        customApiKey: "sk-fake-gateway-key",
+      };
+      const { registry } = yield* makeProviderInstanceRegistry<CodexDriverEnv | ClaudeDriverEnv>({
+        drivers: [CodexDriver, ClaudeDriver],
+        configMap: {
+          [ProviderInstanceId.make("codex_gateway")]: {
+            driver: CodexDriver.driverKind,
+            enabled: false,
+            config: makeCodexConfig(customApi),
+          },
+          [ProviderInstanceId.make("claude_gateway")]: {
+            driver: ClaudeDriver.driverKind,
+            enabled: false,
+            config: makeClaudeConfig(customApi),
+          },
+        },
+      });
+      const snapshots = yield* Effect.forEach(
+        yield* registry.listInstances,
+        (instance) => instance.snapshot.getSnapshot,
+      );
+      expect(snapshots.map((snapshot) => snapshot.auth.type)).toEqual(["customApi", "customApi"]);
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -1171,6 +1210,7 @@ describe("ProviderInstanceRegistry secret environment", () => {
       const [unavailable] = yield* registry.listUnavailable;
       expect(unavailable?.instanceId).toBe(instanceId);
       expect(unavailable?.unavailableReason).toContain("OPENAI_API_KEY");
+      expect(unavailable?.auth).toEqual({ status: "unknown" });
 
       // A settings save that leaves it alone does not read the vault again.
       yield* mutator.reconcile({ ...fixture.configMap });
@@ -1237,7 +1277,9 @@ describe("ProviderInstanceRegistry secret environment", () => {
   });
 
   it.effect("starts without waiting for secrets to be read", () => {
-    const fixture = setup({ [secret.reference]: "sk-live" });
+    const fixture = setup({ [secret.reference]: "sk-live" }, Schema.Unknown, {
+      customApiEnabled: true,
+    });
     return Effect.gen(function* () {
       const { registry } = yield* fixture.makeGated;
       const changes = yield* registry.subscribeChanges;
@@ -1245,6 +1287,8 @@ describe("ProviderInstanceRegistry secret environment", () => {
       expect(yield* registry.getInstance(instanceId)).toBeUndefined();
       const [pending] = yield* registry.listUnavailable;
       expect(pending?.unavailableReason).toBe("Reading secrets…");
+      // Its threads must not move to an OAuth account while it cannot run.
+      expect(pending?.auth).toEqual({ status: "unknown", type: "customApi" });
 
       yield* Deferred.succeed(fixture.gate, undefined);
       yield* PubSub.take(changes);

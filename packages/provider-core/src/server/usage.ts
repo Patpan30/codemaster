@@ -81,9 +81,12 @@ export interface TranscriptUsageFormat<State> {
 
 export interface ProviderUsageInstance<Config> {
   readonly instanceId: ProviderInstanceId;
+  readonly displayName?: string | undefined;
   /** Undefined for invalid stored config; config-independent readers should still read history. */
   readonly config: Config | undefined;
   readonly environment: NodeJS.ProcessEnv;
+  /** The server's own environment, before this instance's overrides are applied. */
+  readonly hostEnvironment?: NodeJS.ProcessEnv | undefined;
   readonly instanceEnvironment?:
     | ReadonlyArray<{ readonly name: string; readonly value: unknown }>
     | undefined;
@@ -143,6 +146,11 @@ export type ProviderUsageReader<Config, R> =
           readonly transcriptDirs?: readonly string[];
           readonly fileName?: string;
           readonly refreshing?: true;
+          readonly providerInstanceId?: ProviderInstanceId;
+          readonly providerDisplayName?: string;
+          readonly customApiEndpointHost?: string;
+          readonly excludeFromCost?: true;
+          readonly onlyCustomApiSessions?: true;
         }>,
         never,
         R

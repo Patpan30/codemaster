@@ -60,14 +60,13 @@ When the [Claude in Chrome extension](https://code.claude.com/docs/en/chrome) is
 - Turning off **Settings → Browser → Agent browser access** only stops T3 Code from turning it on automatically. Your explicit Claude in Chrome settings still apply. Project settings cannot turn it on.
 - Claude acts on sites under your normal Claude permissions. Your permission mode and rules decide when it asks first.
 
-## OpenRouter and local routers
+## Custom API
 
-Create a separate Claude instance with its own config directory (e.g. `~/.claude_openrouter`, after running `/logout` if it had a cached Anthropic login) and set **Environment variables**:
+To route Claude Code through an Anthropic Messages-compatible API gateway, vendor endpoint, or local router (such as OpenRouter or a self-hosted gateway) instead of an Anthropic subscription, open **Settings → Providers → Add provider → Claude → Custom API**.
 
-| Variable               | Value                                    |
-| ---------------------- | ---------------------------------------- |
-| `ANTHROPIC_BASE_URL`   | `https://openrouter.ai/api`              |
-| `ANTHROPIC_AUTH_TOKEN` | Your OpenRouter API key (mark Sensitive) |
-| `ANTHROPIC_API_KEY`    | Explicitly empty                         |
-
-Add unlisted OpenRouter models via **Add custom model** in the instance settings. See the [OpenRouter Claude Code guide](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) or [Claude Code Router](https://github.com/musistudio/claude-code-router) for local router setup.
+- Enter a display name, choose a profile sharing mode (**Share skills & history** or **Isolated profile**), and enter your Base URL (`POST /v1/messages` compatible; a trailing `/v1` is normalized automatically) and API key.
+- Click **Fetch models** to load models from the endpoint, or add model IDs manually. Pick a default model and, optionally, a **Background model** for built-in Explore subagents and summaries (defaults to your default model).
+- Click **Test connection** to verify reachability, credentials, API format, and the chosen model from the server before saving.
+- Custom API providers never fall back to an Anthropic OAuth login, never mix threads with OAuth accounts, and track token usage only on **Usage** (without cost estimates).
+- Bedrock, Vertex, and other cloud settings from your shell or Claude settings don't apply here, and neither do extra headers set there. To send your own headers, add `ANTHROPIC_CUSTOM_HEADERS` to this provider's **Environment → Variables**.
+- You can still configure a manual router instance with `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, an empty `ANTHROPIC_API_KEY`, and **Add custom model** in **Environment → Variables** if you prefer.

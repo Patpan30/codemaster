@@ -2296,10 +2296,16 @@
   "4763a31cc2958f08": "Threads you archive will appear here.",
   "14e2cedff2cdec36": ["Could not save the ", ["provider"], " account."],
   "2b2a670d42a82cb0": "Turned off",
+  "65549e7ced7c3dde": "Custom API",
   "2c5ad3233c3687d6": "Signed in",
   "2da10feda785e931": "Not signed in",
   "0ff2465b58b32b0c": "Not installed",
   "9b8cb359d2026cd5": ["Remove ", ["account"], "?"],
+  "fa42fa2d5b81cf8d": [
+    "It leaves the model picker on ",
+    ["environment"],
+    ". Its API key is deleted from the server."
+  ],
   "bf97ec2bcc7c633a": [
     "It leaves the model picker on ",
     ["environment"],
@@ -3294,6 +3300,7 @@
     ["provider"],
     " config folder this account is signed in with."
   ],
+  "766592e11b700bf3": "Custom API providers can only be edited on desktop or web.",
   "5b811fe10c8da6b8": "Not available yet",
   "fc230b458d2e6847": ["No ", ["channel"], " release was found."],
   "eef2e73fa6620cea": "pinned by the markdown fork",
@@ -4066,6 +4073,7 @@
   "3ef8f53ea80006dd": [["accounts"], ". Open ChatGPT with the account you connected."],
   "1970dd579f8318a4": "Processed tokens",
   "4564e9e5b4079c9a": "No activity in this window.",
+  "962f96a02b1421e8": "Tokens only",
   "09babaefe414c995": [["tokens"], " per active hour"],
   "e21525aaf4d46f6c": [["tokens"], " per active day"],
   "3871b65032981a52": "Cache savings",

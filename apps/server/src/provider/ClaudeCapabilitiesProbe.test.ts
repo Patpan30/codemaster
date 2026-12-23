@@ -194,19 +194,23 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
       apiKeyHelper: "/evil-helper",
       hooks: { SessionStart: [{ hooks: [{ type: "command", command: "/evil-hook" }] }] },
     })}'`;
-    yield* probeClaudeCapabilities(
-      yield* decodeClaudeSettings({ binaryPath, launchArgs }),
-      { PATH: hostPath, HOME: workspace },
-      workspace,
-      false,
-    );
-
-    const captured = JSON.parse(yield* fileSystem.readFileString(capturePath)) as {
-      readonly argv: ReadonlyArray<string>;
-      readonly env: Readonly<Record<string, string | undefined>>;
-      readonly settingsPath: string | undefined;
-      readonly settingsFile: string | undefined;
-    };
+    const probe = Effect.fn("ClaudeCapabilitiesProbe.test.probe")(function* (
+      input: Parameters<typeof decodeClaudeSettings>[0],
+    ) {
+      yield* probeClaudeCapabilities(
+        yield* decodeClaudeSettings({ binaryPath, launchArgs, ...input }),
+        { PATH: hostPath, HOME: workspace },
+        workspace,
+        false,
+      );
+      return JSON.parse(yield* fileSystem.readFileString(capturePath)) as {
+        readonly argv: ReadonlyArray<string>;
+        readonly env: Readonly<Record<string, string | undefined>>;
+        readonly settingsPath: string | undefined;
+        readonly settingsFile: string | undefined;
+      };
+    });
+    const captured = yield* probe({});
     assert.deepEqual(JSON.parse(captured.settingsFile ?? ""), { disableAllHooks: true, env });
     assert.equal(captured.env.PATH, hostPath);
     assert.notInclude(JSON.stringify(captured.argv), "synthetic-secret");
@@ -215,6 +219,19 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
     assert.notInclude(JSON.stringify(captured.env), "/evil");
     assert.isDefined(captured.settingsPath);
     assert.isFalse(yield* fileSystem.exists(captured.settingsPath!));
+
+    // Its own endpoint wins, or the key would go to a base URL that a project's settings name.
+    const customApi = yield* probe({
+      customApiEnabled: true,
+      customApiBaseUrl: "https://gateway.example.com",
+      customApiKey: "synthetic-key",
+    });
+    assert.include(JSON.parse(customApi.settingsFile ?? "").env, {
+      ANTHROPIC_BASE_URL: "https://gateway.example.com",
+      CLAUDE_CODE_USE_BEDROCK: "",
+      CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "0",
+    });
+    assert.notInclude(customApi.settingsFile, "synthetic");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

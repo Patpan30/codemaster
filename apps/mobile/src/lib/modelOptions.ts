@@ -18,6 +18,7 @@ import {
   isProviderDriverKind,
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
+import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -342,12 +343,18 @@ export function withStoredThreadModelOptions(
 // settings each rebuild options for every model it offers, hundreds with some providers.
 const modelOptionsCache = new WeakMap<T3ServerConfig, Map<string, ReadonlyArray<ModelOption>>>();
 
+interface ModelOptionsExtra {
+  readonly includeHidden?: boolean;
+  /** A started thread's account. The server won't move it between a custom API and other accounts. */
+  readonly startedInstanceId?: ModelSelection["instanceId"] | undefined;
+}
+
 export function buildModelOptions(
   config: T3ServerConfig | null | undefined,
   fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
   projectId: ProjectId | null,
-  includeHidden = false,
+  extra: ModelOptionsExtra = {},
 ): ReadonlyArray<ModelOption> {
   if (!config) {
     return computeModelOptions(
@@ -355,7 +362,7 @@ export function buildModelOptions(
       fallbackModelSelection,
       providerInstanceId,
       projectId,
-      includeHidden,
+      extra,
     );
   }
   let byArguments = modelOptionsCache.get(config);
@@ -367,7 +374,8 @@ export function buildModelOptions(
     fallbackModelSelection,
     providerInstanceId ?? null,
     projectId,
-    includeHidden,
+    extra.includeHidden ?? false,
+    extra.startedInstanceId ?? null,
   ]);
   let options = byArguments.get(key);
   if (!options) {
@@ -376,7 +384,7 @@ export function buildModelOptions(
       fallbackModelSelection,
       providerInstanceId,
       projectId,
-      includeHidden,
+      extra,
     );
     byArguments.set(key, options);
   }
@@ -388,11 +396,14 @@ function computeModelOptions(
   fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
   projectId: ProjectId | null,
-  includeHidden: boolean,
+  { includeHidden = false, startedInstanceId }: ModelOptionsExtra,
 ): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
   const lockedProvider = config?.providers.find(
     (provider) => provider.instanceId === providerInstanceId,
+  );
+  const threadProvider = config?.providers.find(
+    (provider) => provider.instanceId === (startedInstanceId ?? providerInstanceId),
   );
   const matchesLockedProvider = (provider: T3ServerConfig["providers"][number]) => {
     if (providerInstanceId === undefined || provider.instanceId === providerInstanceId) return true;
@@ -448,6 +459,7 @@ function computeModelOptions(
   for (const provider of config?.providers ?? []) {
     if (
       !matchesLockedProvider(provider) ||
+      (threadProvider && !areAuthTypesSwitchCompatible(threadProvider.auth, provider.auth)) ||
       isDriverDisallowed(config, provider.driver) ||
       !isProviderEnabledForProject(config, provider, projectId) ||
       !provider.installed ||

@@ -1,6 +1,6 @@
 import { ServerConfig } from "../../config.ts";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
-import type { CodexSettings } from "@t3tools/contracts";
+import { customApiEndpointHost, type CodexSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -15,7 +15,7 @@ import {
 import type { UsageTokenTotals } from "@t3tools/contracts";
 
 import * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
-import { resolveInstanceCodexHomeLayout } from "./CodexHomeLayout.ts";
+import { codexCustomApiUsesPrimaryHome } from "./CodexHomeLayout.ts";
 
 const TokenCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const CodexTokenUsage = Schema.Struct({
@@ -561,30 +561,45 @@ export const codexUsageReader: ProviderUsageReader<
   }),
   directories: Effect.fn("codexUsageReader.directories")(function* ({
     instanceId,
+    displayName,
     config,
     environment,
+    hostEnvironment,
     instanceEnvironment,
   }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig;
-    const layout = yield* resolveInstanceCodexHomeLayout({
+    // The primary home comes from the host alone, as in UsageService's attribution guard.
+    const { layout, sharesPrimaryHome } = yield* codexCustomApiUsesPrimaryHome({
       config,
       stateDir,
       instanceId,
       instanceEnvironment,
-      hostEnvironment: environment,
+      hostEnvironment: hostEnvironment ?? environment,
     });
     const sessionsDir = path.resolve(layout.sharedHomePath, "sessions");
-    return [
-      {
-        dir: sessionsDir,
-        transcriptDirs: [
-          sessionsDir,
-          path.resolve(layout.sharedHomePath, "archived_sessions"),
-          CodexSampleUsage.instanceDirectory(path, stateDir, instanceId),
-        ],
-      },
+    const transcriptDirs = [
+      sessionsDir,
+      path.resolve(layout.sharedHomePath, "archived_sessions"),
+      CodexSampleUsage.instanceDirectory(path, stateDir, instanceId),
     ];
+    if (config.customApiEnabled) {
+      if (sharesPrimaryHome) {
+        return [{ dir: sessionsDir, transcriptDirs, onlyCustomApiSessions: true as const }];
+      }
+      const endpointHost = customApiEndpointHost(config.customApiBaseUrl);
+      return [
+        {
+          dir: sessionsDir,
+          transcriptDirs,
+          providerInstanceId: instanceId,
+          providerDisplayName: displayName?.trim() || instanceId,
+          ...(endpointHost === null ? {} : { customApiEndpointHost: endpointHost }),
+          excludeFromCost: true as const,
+        },
+      ];
+    }
+    return [{ dir: sessionsDir, transcriptDirs }];
   }),
 };

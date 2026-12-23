@@ -174,6 +174,34 @@ export const resolveInstanceCodexHomeLayout = Effect.fn(
   return yield* resolveCodexHomeLayout(effectiveConfig);
 });
 
+export const codexCustomApiUsesPrimaryHome = Effect.fn(
+  "CodexHomeLayout.codexCustomApiUsesPrimaryHome",
+)(function* (input: {
+  readonly config: CodexSettings;
+  readonly stateDir?: string | undefined;
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly instanceEnvironment?:
+    | ReadonlyArray<{ readonly name: string; readonly value: unknown }>
+    | undefined;
+  readonly hostEnvironment?: NodeJS.ProcessEnv | undefined;
+}) {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const windows = yield* HostProcess.isWindows;
+  const hostCodexHome = readNormalizedHostEnvironmentVariable(
+    input.hostEnvironment,
+    "CODEX_HOME",
+    windows,
+  );
+  const primaryHome = resolveHomePath(path, home, hostCodexHome);
+  const layout = yield* resolveInstanceCodexHomeLayout(input);
+  return {
+    layout,
+    sharesPrimaryHome:
+      layout.mode === "authOverlay" || path.resolve(layout.sharedHomePath) === primaryHome,
+  };
+});
+
 // Codex accepts bundled plugins only from this path under CODEX_HOME. The shared
 // config names the original home, so shadow homes must override it through their .tmp link.
 const BUNDLED_MARKETPLACE = "openai-bundled";

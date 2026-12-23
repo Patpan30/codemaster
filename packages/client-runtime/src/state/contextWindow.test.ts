@@ -203,4 +203,40 @@ describe("compactBeforeSendTokens", () => {
       expected ? 293_611 : null,
     );
   });
+
+  it("uses the 5-minute API prompt cache fallback for custom API Claude providers", () => {
+    const base = sendInput({ now: "2026-10-30T15:23:02.000Z" });
+    const customApiProviders = base.providers.map((provider) =>
+      provider.instanceId === claude
+        ? {
+            ...provider,
+            auth: {
+              status: "authenticated" as const,
+              type: "customApi",
+              endpoint: "https://gateway.example.com",
+            },
+          }
+        : provider,
+    );
+    // 10 minutes after the last turn: within 70m subscription TTL, past 5m API cache TTL.
+    expect(compactBeforeSendTokens({ ...base, providers: customApiProviders })).toBe(293_611);
+  });
+
+  it("keeps the default fallback TTL for manual customEndpoint Claude providers", () => {
+    const base = sendInput({ now: "2026-10-30T15:23:02.000Z" });
+    const manualEndpointProviders = base.providers.map((provider) =>
+      provider.instanceId === claude
+        ? {
+            ...provider,
+            auth: {
+              status: "authenticated" as const,
+              type: "customEndpoint",
+              endpoint: "https://router.example.com",
+            },
+          }
+        : provider,
+    );
+    // 10 minutes after the last turn: within the 70m fallback TTL.
+    expect(compactBeforeSendTokens({ ...base, providers: manualEndpointProviders })).toBeNull();
+  });
 });

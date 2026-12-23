@@ -272,12 +272,31 @@ const NON_SUBSCRIPTION_AUTH_TYPES = new Set([
   "apikey",
   "api_key",
   "gemini-api-key",
+  "customapi",
   "customendpoint",
   "bedrock",
   "vertex",
   "vertex-ai",
   "foundry",
 ]);
+
+export function isCustomApiAuth(
+  auth: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
+): boolean {
+  if (!auth) return false;
+  const normalizedType = auth.type?.trim().toLowerCase();
+  return normalizedType === "customapi";
+}
+
+/**
+ * Custom API providers never mix with OAuth/subscription accounts in either direction.
+ */
+export function areAuthTypesSwitchCompatible(
+  left: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
+  right: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
+): boolean {
+  return isCustomApiAuth(left) === isCustomApiAuth(right);
+}
 
 function authCompatibilityBucket(auth: ServerProvider["auth"]): string {
   const endpoint = auth.endpoint?.trim().toLowerCase() ?? "";

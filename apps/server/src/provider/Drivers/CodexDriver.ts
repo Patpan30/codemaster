@@ -79,6 +79,7 @@ import {
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { makeCodexCliAuth } from "../CodexCliAuth.ts";
+import { buildCodexCustomApiLaunch } from "../CustomApiLaunch.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
@@ -210,7 +211,7 @@ export const CodexDriver: ProviderDriver<
     enabled,
     config,
   }) {
-    if (config.setupMode === "managed")
+    if (config.setupMode === "managed" && config.customApiEnabled !== true)
       return yield* makeManagedCodexProvider({
         instanceId,
         displayName,
@@ -232,7 +233,9 @@ export const CodexDriver: ProviderDriver<
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const hostEnvironment = yield* HostProcess.Environment;
-    const processEnv = yield* withVendorCliInstallPath(
+    const isCustomApi = config.customApiEnabled === true;
+    const windows = yield* HostProcess.isWindows;
+    const baseProcessEnv = yield* withVendorCliInstallPath(
       yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
     );
     const homeLayout = yield* resolveInstanceCodexHomeLayout({
@@ -242,6 +245,18 @@ export const CodexDriver: ProviderDriver<
       instanceEnvironment: environment,
       hostEnvironment,
     });
+    const baseLaunchArgs = codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs);
+    const customApiLaunch = isCustomApi
+      ? buildCodexCustomApiLaunch({
+          instanceId,
+          displayName,
+          config,
+          baseEnvironment: baseProcessEnv,
+          launchArgs: baseLaunchArgs,
+          windows,
+        })
+      : null;
+    const processEnv = customApiLaunch ? customApiLaunch.env : baseProcessEnv;
     let login = { changed: Deferred.makeUnsafe<void>(), account: "" };
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({
@@ -250,6 +265,7 @@ export const CodexDriver: ProviderDriver<
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
+      isCustomApi,
     });
     const runtimePaths = {
       homePath: homeLayout.sharedHomePath,
@@ -261,7 +277,7 @@ export const CodexDriver: ProviderDriver<
       runtimePaths,
       // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
       setup: {
-        canAuthenticate: true,
+        canAuthenticate: !isCustomApi,
         canInstall: ["", "codex"].includes(config.binaryPath.trim()),
       },
     });
@@ -281,7 +297,7 @@ export const CodexDriver: ProviderDriver<
       enabled,
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
       homePath: homeLayout.effectiveHomePath ?? "",
-      launchArgs: codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs),
+      launchArgs: customApiLaunch ? customApiLaunch.launchArgs : baseLaunchArgs,
     } satisfies CodexSettings;
     const resolveInstallation = yield* makeCachedProviderMaintenanceResolution(
       resolveProviderMaintenanceCapabilitiesEffect(
@@ -322,7 +338,9 @@ export const CodexDriver: ProviderDriver<
             config,
           },
           {
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            ...(isCustomApi
+              ? {}
+              : { onUsageLimits: (update) => snapshot.applyUsageLimits(update) }),
             usageLogin: () => login,
             models: Effect.suspend(() => snapshot.getSnapshot).pipe(
               Effect.map((value) => value.models),
@@ -341,7 +359,8 @@ export const CodexDriver: ProviderDriver<
             Effect.provideService(Scope.Scope, providerScope),
           ),
           currentCatalog,
-          (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
+          (draft, catalog) =>
+            stampIdentity(isCustomApi ? draft : applyCodexModelCatalog(draft, catalog)),
           { concurrent: true },
         ),
       ),
@@ -352,11 +371,13 @@ export const CodexDriver: ProviderDriver<
     const codexHelper = yield* makeCodexAppServerHelper().pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
-    const checkUsageLimits = probeCodexUsageLimits({
-      helper: codexHelper,
-      codexSettings: effectiveConfig,
-      environment: processEnv,
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    const checkUsageLimits = isCustomApi
+      ? Effect.undefined
+      : probeCodexUsageLimits({
+          helper: codexHelper,
+          codexSettings: effectiveConfig,
+          environment: processEnv,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<CodexSettings>>({
       resolveMaintenance,
@@ -368,7 +389,8 @@ export const CodexDriver: ProviderDriver<
         Effect.zipWith(
           makePendingCodexProvider(settings.provider),
           currentCatalog,
-          (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
+          (draft, catalog) =>
+            stampIdentity(isCustomApi ? draft : applyCodexModelCatalog(draft, catalog)),
         ),
       checkProvider: Effect.gen(function* () {
         const checked = login;
@@ -407,20 +429,22 @@ export const CodexDriver: ProviderDriver<
     // The auth.json directory. Auth overlays use effectiveHomePath; the continuation key would
     // conflate them with shared homes.
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
-    const auth = yield* makeCodexCliAuth({
-      instanceId,
-      credentialKey: `codex:${accountKey}`,
-      launch: {
-        binaryPath: effectiveConfig.binaryPath,
-        homePath: effectiveConfig.homePath,
-        launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-        environment: processEnv,
-      },
-      onChanged: codexHelper.invalidateAll.pipe(
-        Effect.andThen(snapshot.refresh),
-        Effect.ignoreCause({ log: true }),
-      ),
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    const auth = isCustomApi
+      ? undefined
+      : yield* makeCodexCliAuth({
+          instanceId,
+          credentialKey: `codex:${accountKey}`,
+          launch: {
+            binaryPath: effectiveConfig.binaryPath,
+            homePath: effectiveConfig.homePath,
+            launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+            environment: processEnv,
+          },
+          onChanged: codexHelper.invalidateAll.pipe(
+            Effect.andThen(snapshot.refresh),
+            Effect.ignoreCause({ log: true }),
+          ),
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
     const textGeneration = yield* makeCodexTextGeneration(
       effectiveConfig,
       processEnv,
@@ -540,7 +564,7 @@ export const CodexDriver: ProviderDriver<
         return authChanges(replaced).pipe(Stream.as(undefined), Stream.ignoreCause({ log: true }));
       }),
     );
-    if (effectiveConfig.enabled) {
+    if (effectiveConfig.enabled && !isCustomApi) {
       yield* homeChanges.pipe(
         // A running app-server can keep using the previous login after auth.json changes.
         Stream.tap(() =>
@@ -568,10 +592,11 @@ export const CodexDriver: ProviderDriver<
       displayName,
       accentColor,
       enabled,
+      ...(isCustomApi ? { isCustomApi: true } : {}),
       snapshot,
       snapshotForCwd,
-      consumeResetCredit,
-      auth,
+      ...(isCustomApi ? {} : { consumeResetCredit }),
+      ...(auth ? { auth } : {}),
       invalidateCaches: codexHelper.invalidateAll,
       // On Windows the idle helper locks the executable the updater must replace.
       beforeUpdate: codexHelper.invalidateAll,

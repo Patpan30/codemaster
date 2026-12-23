@@ -38,6 +38,15 @@ CODEX_HOME=~/.codex_personal codex login
 - Removing a managed account in **Settings → Providers** permanently deletes its managed sign-in folder (and any isolated native history stored there).
 - To switch accounts mid-thread, pick another Codex account from the model picker, use **Switch provider account** in the command palette, or opt into automatic failover under **Settings → Providers → Advanced → Account limit failover** (off / **Manual only** by default).
 
+## Custom API
+
+To route Codex through an OpenAI Responses-compatible API gateway, vendor endpoint, or local router instead of an OpenAI login, open **Settings → Providers → Add provider → Codex → Custom API**.
+
+- Enter a display name, choose a profile sharing mode (**Share skills & history** or **Isolated profile**), and enter your Base URL (`POST /v1/responses` compatible; Chat Completions-only endpoints are not supported by Codex) and API key.
+- Click **Fetch models** to load models from the endpoint, or add model IDs manually, then choose your default model.
+- Click **Test connection** to verify reachability, credentials, API format, and the chosen model from the server before saving.
+- Custom API providers do not require an OpenAI sign-in, never mix threads with OAuth accounts, hide OpenAI-only options (Fast/Ultrafast speeds, Daybreak, ChatGPT usage links, and subscription limits), and track token usage only on **Usage** (without cost estimates).
+
 ## Connect a ChatGPT account
 
 T3 Code can also run its own Codex runtime on a ChatGPT account connection. Open **Settings → Providers → Add provider → Codex** and choose **Connect a ChatGPT account instead**. Connections you made earlier keep working as before.

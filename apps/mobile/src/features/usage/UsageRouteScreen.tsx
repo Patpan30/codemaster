@@ -1,8 +1,15 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  USAGE_CONTRACT_VERSION,
+  type ProviderInstanceId,
+  type UsageProviderKind,
+} from "@t3tools/contracts";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import {
   updatingProvidersLabel,
@@ -12,6 +19,7 @@ import {
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,
+  resolveCustomApiSeriesColors,
   splitOutputTokens,
   type DailyTotals,
   type MergedUsage,
@@ -53,6 +61,7 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { environmentPresentations } from "../../state/presentation";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
@@ -199,11 +208,31 @@ function UsageScreen(props: {
         costUsd: hour.costUsd,
         totalTokens: hour.totalTokens,
         byProvider: hour.byProvider,
+        ...(hour.byCustomApiProvider ? { byCustomApiProvider: hour.byCustomApiProvider } : {}),
       }))
     : merged.daily;
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
+  const presentationsWithProviders = useAtomValue(
+    environmentPresentations.presentationsWithProvidersAtom,
+  );
+  const providerColors = useProviderColors();
+  const customApiAccentColors = new Map<ProviderInstanceId, string>();
+  for (const [id, presentation] of presentationsWithProviders) {
+    if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) continue;
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const accentColor = normalizeProviderAccentColor(provider.accentColor);
+      if (accentColor && !customApiAccentColors.has(provider.instanceId)) {
+        customApiAccentColors.set(provider.instanceId, accentColor);
+      }
+    }
+  }
+  const customApiColors = resolveCustomApiSeriesColors({
+    customApiProviders: merged.customApiProviders,
+    usedColors: merged.providers.map((entry) => providerColors[entry.provider]),
+    accentColors: customApiAccentColors,
+  });
   const showingLimits = view === "limits";
   const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
   const progress = usageProgress(
@@ -241,6 +270,7 @@ function UsageScreen(props: {
 
   const chart = {
     merged,
+    customApiColors,
     days: chartDays,
     daily: chartTotals,
     metric,
@@ -403,6 +433,7 @@ function UsageScreen(props: {
                     </View>
                   ) : hiddenProviders.size > 0 &&
                     merged.providers.length === 0 &&
+                    merged.customApiProviders.length === 0 &&
                     sourceMessages.length === 0 &&
                     progress.label === null ? (
                     <Text className="py-16 text-center text-base text-foreground-muted">
@@ -421,6 +452,10 @@ function UsageScreen(props: {
                             <View className="w-72 gap-4 rounded-[24px] border-continuous bg-grouped-card p-4">
                               <UsageSummary merged={merged} metric={metric} />
                               <UsageRows entries={merged.providers} metric={metric} />
+                              <CustomApiUsageRows
+                                entries={merged.customApiProviders}
+                                customApiColors={customApiColors}
+                              />
                             </View>
                             <View className="min-w-0 flex-1">
                               <ChartCard
@@ -514,6 +549,7 @@ function UsageUpdating({
 
 function ChartCard(props: {
   readonly merged: MergedUsage;
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
   readonly metric: UsageChartMetric;
@@ -533,7 +569,14 @@ function ChartCard(props: {
   const [fillHeight, setFillHeight] = useState(0);
   const height = props.fill ? Math.max(fillHeight, props.height) : props.height;
   const chart = hasActivity ? (
-    <UsageDailyChart days={props.days} daily={props.daily} metric={metric} height={height} />
+    <UsageDailyChart
+      days={props.days}
+      daily={props.daily}
+      customApiProviders={merged.customApiProviders}
+      customApiColors={props.customApiColors}
+      metric={metric}
+      height={height}
+    />
   ) : (
     <View style={{ height }} className="items-center justify-center">
       <Text className="text-base text-foreground-muted">
@@ -577,7 +620,15 @@ function ChartCard(props: {
             : usageAxisDayLabel(props.untilDay, locale)}
         </Text>
       </View>
-      {props.title ? null : <UsageRows entries={merged.providers} metric={metric} />}
+      {props.title ? null : (
+        <>
+          <UsageRows entries={merged.providers} metric={metric} />
+          <CustomApiUsageRows
+            entries={merged.customApiProviders}
+            customApiColors={props.customApiColors}
+          />
+        </>
+      )}
     </View>
   );
 }
@@ -659,17 +710,24 @@ function UsageRows({
       {ordered.map((entry, index) => {
         const { provider } = entry;
         const model = "model" in entry;
+        const customApiModel = model && entry.excludeFromCost === true;
         const unpriced = model && isModelCostUnknown(entry);
-        const amount = unpriced
-          ? gt({ context: "model with no known price" })`Unpriced`
-          : formatUsd(entry.costUsd, locale);
+        const amount = customApiModel
+          ? gt`Tokens only`
+          : unpriced
+            ? gt({ context: "model with no known price" })`Unpriced`
+            : formatUsd(entry.costUsd, locale);
         const tokens = formatTokens(entry.totalTokens, locale);
         const share =
           cost && unpriced
             ? null
             : formatPercent(cost ? entry.costShare : entry.tokenShare, undefined, locale);
         const name = model ? entry.model : PROVIDER_LABEL[provider];
-        const detail = model ? PROVIDER_LABEL[provider] : sessionLabel(entry.sessions, locale, m);
+        const detail = model
+          ? customApiModel && entry.providerDisplayName
+            ? [entry.providerDisplayName, entry.customApiEndpointHost].filter(Boolean).join(" · ")
+            : PROVIDER_LABEL[provider]
+          : sessionLabel(entry.sessions, locale, m);
         const spokenTokens = tokenLabel(
           entry.totalTokens,
           formatCount(entry.totalTokens, locale),
@@ -677,14 +735,20 @@ function UsageRows({
         );
         return (
           <View
-            key={model ? `${provider}:${entry.model}` : provider}
+            key={
+              model
+                ? entry.providerInstanceId
+                  ? `${provider}:${entry.providerInstanceId}:${entry.model}`
+                  : `${provider}:${entry.model}`
+                : provider
+            }
             accessible
             accessibilityLabel={[
               name,
               detail,
-              cost ? amount : spokenTokens,
+              cost && !customApiModel ? amount : spokenTokens,
               share && (cost ? gt`${{ share }} of cost` : gt`${{ share }} of tokens`),
-              cost ? spokenTokens : amount,
+              cost && !customApiModel ? spokenTokens : amount,
             ]
               .filter(Boolean)
               .join(", ")}
@@ -712,11 +776,75 @@ function UsageRows({
             </View>
             <View className="max-w-[46%] items-end gap-0.5">
               <Text className="text-base font-t3-medium tabular-nums text-foreground">
-                {cost ? amount : tokens}
+                {cost && !customApiModel ? amount : tokens}
               </Text>
               <Text className="text-sm tabular-nums text-foreground-muted">
-                {cost ? tokenLabel(entry.totalTokens, tokens, m) : amount}
+                {cost && !customApiModel ? tokenLabel(entry.totalTokens, tokens, m) : amount}
               </Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function CustomApiUsageRows({
+  entries,
+  customApiColors,
+}: {
+  readonly entries: MergedUsage["customApiProviders"];
+  readonly customApiColors: ReadonlyMap<ProviderInstanceId, string>;
+}) {
+  const colors = useProviderColors();
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  if (entries.length === 0) return null;
+  return (
+    <View className="flex-row flex-wrap gap-y-4">
+      {entries.map((entry) => {
+        const tokens = formatTokens(entry.totalTokens, locale);
+        const detail = [entry.endpointHost, sessionLabel(entry.sessions, locale, m)]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <View
+            key={entry.providerInstanceId}
+            accessible
+            accessibilityLabel={[
+              entry.displayName,
+              detail,
+              tokenLabel(entry.totalTokens, tokens, m),
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            className="w-full flex-row items-center gap-3"
+          >
+            <ProviderIcon
+              provider={entry.provider === "claude" ? "claudeAgent" : entry.provider}
+              size={20}
+            />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-base font-t3-medium text-foreground" numberOfLines={2}>
+                {entry.displayName}
+              </Text>
+              <View className="flex-row items-center gap-1.5">
+                <View
+                  className="size-2 rounded-full"
+                  style={{
+                    backgroundColor:
+                      customApiColors.get(entry.providerInstanceId) ?? colors[entry.provider],
+                  }}
+                />
+                <Text className="shrink text-sm tabular-nums text-foreground-muted">{detail}</Text>
+              </View>
+            </View>
+            <View className="max-w-[46%] items-end gap-0.5">
+              <Text className="text-base font-t3-medium tabular-nums text-foreground">
+                {tokens}
+              </Text>
+              <Text className="text-sm tabular-nums text-foreground-muted">{gt`Tokens only`}</Text>
             </View>
           </View>
         );
@@ -740,6 +868,7 @@ function TotalsSection(props: {
   const observedInput = merged.uncachedInputTokens + merged.cachedInputTokens;
   const cachedShare = observedInput === 0 ? 0 : merged.cachedInputTokens / observedInput;
   const { thinking } = splitOutputTokens(merged);
+  const hasCostInSelection = merged.costUsd > 0 || merged.costQuality.cacheSavingsUsd > 0;
 
   return (
     <SettingsSection title={gt`Totals`}>
@@ -754,23 +883,26 @@ function TotalsSection(props: {
               : gt`${{ tokens: formatTokens(periodAverage, locale) }} per active day`
           }
         />
-        <MetricCell
-          columns={props.columns}
-          label={gt`Cache savings`}
-          value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
-          detail={
-            merged.costUsd > 0
-              ? gt`${{
-                  ratio: new Intl.NumberFormat(locale, {
-                    minimumFractionDigits: 1,
-                    maximumFractionDigits: 1,
-                  }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
-                }}x the raw cost`
-              : gt({
-                  context: "detail under the cache savings amount, compared with full input prices",
-                })`vs full input rates`
-          }
-        />
+        {hasCostInSelection ? (
+          <MetricCell
+            columns={props.columns}
+            label={gt`Cache savings`}
+            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+            detail={
+              merged.costUsd > 0
+                ? gt`${{
+                    ratio: new Intl.NumberFormat(locale, {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    }).format(merged.costQuality.cacheSavingsUsd / merged.costUsd),
+                  }}x the raw cost`
+                : gt({
+                    context:
+                      "detail under the cache savings amount, compared with full input prices",
+                  })`vs full input rates`
+            }
+          />
+        ) : null}
         <MetricCell
           columns={props.columns}
           label={gt`Cached input`}

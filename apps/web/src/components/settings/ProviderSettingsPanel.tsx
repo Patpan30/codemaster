@@ -24,6 +24,7 @@ import {
   defaultInstanceIdForDriver,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
+  isCustomApiConfig,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type ProjectId,
@@ -916,7 +917,9 @@ export function EnvironmentProviderSettings({
             typeof entry.value === "string" &&
             entry.value.trim().length > 0,
         );
+      const isCustomApi = isCustomApiConfig(instance.config);
       const hasManagedAccountFiles =
+        isCustomApi ||
         instance.driver === "antigravity" ||
         instance.driver === "cursor" ||
         (instance.driver === "claudeAgent" &&
@@ -928,9 +931,11 @@ export function EnvironmentProviderSettings({
             ((isolationMode === "shared" || isolationMode === "isolated") &&
               !hasCustomHomePath &&
               !hasEnvHome("CODEX_HOME"))));
-      const consequence = hasManagedAccountFiles
-        ? ` ${gt`Any saved managed sign-in files and isolated native session history for this account will also be permanently deleted.`}`
-        : "";
+      const consequence = isCustomApi
+        ? ` ${gt`Its managed profile folder and stored API key will also be permanently deleted.`}`
+        : hasManagedAccountFiles
+          ? ` ${gt`Any saved managed sign-in files and isolated native session history for this account will also be permanently deleted.`}`
+          : "";
       const confirmed = await confirmProviderInstanceRemoval(
         gt`Remove the ${{ provider: providerInstanceName(instance) }} provider instance?`,
         consequence,
@@ -1509,7 +1514,9 @@ function ProviderInstanceRow({
         onReset: () => actions.writeProjectOverride(instanceId, undefined),
       }
     : undefined;
-  const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  const isCustomApi = isCustomApiConfig(instance.config);
+  const codexSetupMode =
+    driver === "codex" && !isCustomApi ? readCodexSetupMode(instance.config) : null;
   const recommendedVersion = liveProvider?.compatibilityAdvisory?.recommendedVersion;
   const canInstallRecommended =
     !readOnly &&
@@ -1547,7 +1554,24 @@ function ProviderInstanceRow({
       }
       canWriteSettings={canWriteSettings}
       setup={
-        mode === "editor" && driver === "antigravity" ? (
+        isCustomApi ? (
+          mode === "editor" &&
+          !readOnly &&
+          liveProvider &&
+          !liveProvider.installed &&
+          liveProvider.setup?.canInstall ? (
+            <ProviderSetupSection
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              instanceId={instanceId}
+              provider={liveProvider}
+              enabled={resolveProviderInstanceEnabled(instance)}
+              readOnly={readOnly}
+              onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+              displayName={driverOption?.label ?? liveProvider.displayName ?? String(driver)}
+            />
+          ) : null
+        ) : mode === "editor" && driver === "antigravity" ? (
           <ProviderSetupSection
             environmentId={environmentId}
             environmentLabel={environmentLabel}

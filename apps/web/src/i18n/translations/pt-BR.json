@@ -6613,6 +6613,8 @@
       }
     ]
   ],
+  "0c83ef6a357ac8ab": "Inicie um novo chat para trocar de conta",
+  "ec2e101c811b7dc9": "Conversas não podem alternar entre um provedor de API personalizada e uma conta OAuth.",
   "145baffff9aafcf6": "Inicie um novo chat para trocar de provedor",
   "7b703205a4518826": "Esta thread não permite trocar de provedor depois de iniciada.",
   "7b4c5b2f6a7cacd3": "A thread mudou. Selecione uma mensagem para voltar novamente.",
@@ -15872,10 +15874,12 @@
   "f52bb55b43d2db0c": "Identidade",
   "13b83d289879b6f2": "Configuração",
   "9a31e29d56f5ffe8": "Login",
+  "a81b218e863a7b76": "API personalizada",
   "0e8544b32529eff2": "O ID da instância é obrigatório.",
   "2769938afa6ea521": "O ID da instância precisa ter até 64 caracteres.",
   "26be4b5c77d7d068": "O ID da instância precisa começar com uma letra e usar só letras, dígitos, '-' ou '_'.",
   "1353c99d1abbf66b": ["Já existe uma instância chamada '", ["id"], "'."],
+  "2e585ce8552387bb": "O nome de exibição é obrigatório.",
   "b32fc56bbecf4451": ["Workspace do ", ["provider"]],
   "a9985abc10c7d5b5": "O executável é obrigatório.",
   "6d514bae93eaa6c6": "Selecione um ACP ou configure um manualmente.",
@@ -15896,10 +15900,12 @@
   "9d8cb9dccddedf93": ["Abrir o código-fonte de ", ["name"], " (", ["id"], ")"],
   "bc0c8d53701032db": "Código-fonte",
   "b4f559305d53abfa": "Rótulo",
+  "8a42e48fe41f6d04": "ex.: OpenRouter",
   "f127c8501fcc93c3": "ex.: Trabalho",
   "92dc35c84197a455": "Cor de destaque",
   "a32bedfa7112003e": "Marcador opcional exibido no seletor.",
   "8f10b4ace2ff6666": "Compartilhamento de perfil",
+  "13c37f7f77aeffda": "Compartilhe suas habilidades, configurações e histórico de threads com o perfil principal, ou comece com um perfil isolado limpo.",
   "d83bdd439b255aec": "Mantenha o login separado enquanto compartilha suas habilidades, configurações e histórico de threads, ou comece com um perfil isolado limpo.",
   "5df28152090c9e1f": "Perfil isolado",
   "b8745ca2ac5141fb": "Compartilhar habilidades e histórico",
@@ -15920,10 +15926,12 @@
   "87885e38700e366f": "Ou escolha no ACP Registry",
   "2b69552f9e747c4e": "Pesquisar no registro",
   "9588289bb956e0d6": "Documentação",
+  "3848b68234c38bca": "Exibido no seletor de modelos e na lista de provedores.",
   "100e99f08fd3ab4b": "Exibido na lista de provedores.",
   "e628a0c1626b11b1": "ID da instância",
   "dc87902396b8ade4": "Letras, dígitos, '-' ou '_'.",
   "251dfec07b7c3612": "Este driver não exige configuração. Você pode adicionar a instância agora.",
+  "bc376a8f59ae3452": "API personalizada",
   "08fe32f007e788f1": "Configurar manualmente",
   "bc6f486ec0d07be1": "Token Bearer (opcional)",
   "31effb8eda96d61c": "Chave de gerenciamento",
@@ -18313,6 +18321,8 @@
   "d756b352c0ab8b98": "Incompatível",
   "cefb1c0307768675": "Sem suporte",
   "bd07ccc79ad985fc": "Suporte limitado",
+  "29ad835db1c5398b": ["API personalizada · ", ["host"]],
+  "65549e7ced7c3dde": "API personalizada",
   "99bf362c59c64097": [["status"], ", ver detalhes"],
   "2e8d6bb7d3ab294e": ["Selecionar ", ["provider"]],
   "18e3d04a9ccf0009": ["Atualizando · ", ["progress"]],
@@ -18460,6 +18470,7 @@
   "100e50358fc96dc1": "Comando local",
   "f22bc7b2110bce2c": "Executável",
   "b3cc9547be2143e3": "Nome ou caminho do executável neste ambiente.",
+  "27229556a1ed2b07": "Compartilhe habilidades, configurações e histórico de threads com o perfil principal, ou use uma pasta isolada limpa.",
   "179f379d4573d10f": "ex.: dsh",
   "f01602eaa3509e7f": "Argumentos",
   "ae7447aa55b1f564": "Um argumento literal por linha, na ordem de execução.",
@@ -18490,6 +18501,7 @@
   "f3d22b20bb1626fd": "Não foi possível iniciar o comando de atualização do provedor.",
   "bf8dc75bfb03ff52": "Não foi possível atualizar a instância do provedor",
   "5d881b1da35dc7e6": "Este ambiente não suporta esta configuração. Atualize o Multitasking nele.",
+  "5130b358e05689a3": "A pasta de perfil gerenciada e a chave de API salva também serão excluídas permanentemente.",
   "f4eb47274d0f596e": "Quaisquer arquivos de login gerenciados salvos e o histórico de sessões nativas isolado desta conta também serão excluídos permanentemente.",
   "169deb753849aaea": ["Remover a instância do provedor ", ["provider"], "?"],
   "c7cbf68c5346e288": "Não foi possível excluir a instância do provedor",
@@ -19068,6 +19080,55 @@
   "a6163bffd6001d73": "Adicionar um provedor 1Password",
   "bb3d45845cb2f870": "Pessoal",
   "bfea440b9c1f4c9d": "Salvar alterações",
+  "f7886bfcdaa06c71": [
+    "Endpoint da Anthropic Messages API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/messages"
+    },
+    "). Um",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " no final é normalizado automaticamente."
+  ],
+  "8438376cd7672888": [
+    "Endpoint da OpenAI Responses API (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "POST /v1/responses"
+    },
+    "). Um",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "/v1"
+    },
+    " no final é normalizado automaticamente."
+  ],
+  "238919a1f4b44873": "Disponíveis no endpoint (clique para adicionar ou remover)",
+  "d76f635ed9a84ba4": "Adicionar modelo",
+  "973a8fda8936c1d5": "Nenhum modelo selecionado ainda.",
+  "da3f094d112e08b6": [
+    "Verifica",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "a partir do servidor que executa o agente."
+  ],
   "8fce5b783b71ed3f": [
     "As variáveis de provedor em ",
     {
@@ -21337,6 +21398,13 @@
   "7044ba9a74911be1": "Visão geral do projeto",
   "cb8537abe04821da": "nome ícone emoji imagem checkout remover excluir",
   "6a8eb002d70c2a5f": "Modelo padrão",
+  "854782914058a308": "Usado para novas conversas e verificações de conexão.",
+  "d79f7f6b7880dac3": "Modelo em segundo plano",
+  "1c0d19b1b418b366": "Usado para subagentes Explore integrados e resumos no lugar do Haiku. O padrão é o modelo padrão.",
+  "d0fe45e4df152e6d": ["Igual ao padrão (", ["model"], ")"],
+  "4b600395ccdec9fc": "Conexão",
+  "d6c57201cc3bb0b6": "Testando...",
+  "044b2cc9f591b198": "Testar conexão",
   "467875da50db85b7": "nova thread projeto provedor esforço de raciocínio",
   "7faaa0f1c83fec5b": "agente alternativo provedor limite de uso novas threads",
   "6d8e3d01a4c7a48f": "nova thread modo de execução padrão supervisionado aprovações aceitar edições automaticamente acesso total",
@@ -22251,6 +22319,7 @@
   "4299e7ceb0667efc": "O Multitasking lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
   "d0eb90f0a42166b7": "Não permitir",
   "c23c1f8ee3808edb": "Permitir",
+  "a13bf3906b45be0e": "Lê o histórico de sessões para contar tokens.",
   "bdce0ad68690fdc1": "Lê o histórico de sessões e o login para associar os limites à sua conta e consultar na Anthropic seus créditos de redefinição.",
   "693a46777fff9c2c": "Lê o banco de dados de uso e a chave do Go para consultar na OpenCode seus limites do Go.",
   "642b2fc0473884a4": "Lê o histórico de conversas e o login para consultar no Google seus limites.",
@@ -22332,6 +22401,7 @@
   "f22f04439026c7a9": "Tokens",
   "ccc3d1ee721610e0": "Por 1M de tokens",
   "d2ab31a194e6bdba": "Acerto de cache",
+  "962f96a02b1421e8": "Somente tokens",
   "b8edb943bfbbf168": [["share"], " do custo"],
   "3a736de489f995bd": "Custo por tipo",
   "9be2f7b6831b596e": "Tokens por tipo",
@@ -22398,6 +22468,28 @@
     ]
   ],
   "537e46319d96bb6d": [["share"], " dos tokens · ", ["cost"]],
+  "4dc585042a46a498": [
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
+  "4c370e80d12930f8": [
+    ["input"],
+    " ent. · ",
+    ["cached"],
+    " cache · ",
+    ["cacheWrite"],
+    " grav. cache · ",
+    ["output"],
+    " saí."
+  ],
   "68fe54fc4a6d82fb": "Tokens processados por hora",
   "f1c45cccbcfd7a51": "Custo por hora",
   "0c581a229e4b9f18": "Tokens processados por dia",
@@ -22457,6 +22549,7 @@
   "fc41173bcd7495a4": "Participação",
   "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "Nenhuma atividade nesta janela.",
+  "002e9f5b4b7e732f": "Somente tokens",
   "0a492183a4c7bb3d": "Sem preço",
   "7853bd9e23f25bb6": "Total",
   "873ae13250e5bc5c": "Todos os ambientes",
@@ -23226,6 +23319,25 @@
   "a0264063c718257f": "Fixar",
   "3f48a92617b7e6ce": "Fixados",
   "f505b62311ba6476": "Outros ambientes",
+  "7677b91d231fd7d5": "A URL base é obrigatória.",
+  "145dea0a4d3d2aed": "Digite uma URL base http:// ou https:// válida sem parâmetros de consulta.",
+  "f26985c1979e3a7e": "A URL base foi alterada. Informe a chave de API novamente.",
+  "91795bac269f76ef": "Informe uma chave de API. Se o endpoint não verificar chaves, informe qualquer valor.",
+  "ace5c51d8d8ff937": "Adicione pelo menos um ID de modelo.",
+  "fdee18903e22703c": "Digite uma URL base primeiro.",
+  "ca153b07b8d733c4": "Não foi possível buscar modelos deste endpoint.",
+  "cdcca2e25876a418": "Este endpoint não retornou uma lista de modelos.",
+  "aa03bb2667a43532": "O teste de conexão falhou.",
+  "0da3e450002baf99": "Este endpoint não retornou modelos. Adicione IDs de modelo manualmente abaixo.",
+  "e49918b37679f2a3": "URL base",
+  "9e416fd6379f60ba": ["Normalizada: ", ["url"]],
+  "a117c8344a58f7c1": "Armazenada com segurança no servidor e nunca enviada de volta aos clientes.",
+  "28bec552910cb0ea": "Busque modelos no endpoint ou digite IDs manualmente. Apenas estes modelos aparecerão nos seletores.",
+  "af3840bbedf3f1b8": "Buscando...",
+  "6f5b987e562ee37f": "Buscar modelos",
+  "356283f5ac032271": "Modelos selecionados",
+  "8c6b6554b00ce27d": "padrão",
+  "927ad58400635723": ["Remover modelo ", ["model"]],
   "36fe056f9e13d36f": ["Desafixar ", ["label"]],
   "b71568956ab7ff02": ["Fixar ", ["label"]],
   "4b3c32488aeb6888": ["A sessão deste dispositivo em ", ["host"], " expirou"],

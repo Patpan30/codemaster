@@ -46,6 +46,10 @@ export function supportsManagedAccountIsolation(driver: string): boolean {
   return driver === "codex" || driver === "claudeAgent";
 }
 
+export function supportsCustomApiSetup(driver: string): driver is "codex" | "claudeAgent" {
+  return driver === "codex" || driver === "claudeAgent";
+}
+
 export function buildInitialProviderInstanceConfig(
   driver: string,
   configDraft: Readonly<Record<string, unknown>> | undefined,
@@ -94,6 +98,11 @@ export const ACP_REGISTRY_WIZARD_STEPS = [
   msg({ context: "wizard step" })`Sign in`,
 ] as const;
 export const LOCAL_ACP_WIZARD_STEPS = [PROVIDER_STEP, IDENTITY_STEP_LABEL] as const;
+export const CUSTOM_API_WIZARD_STEPS = [
+  PROVIDER_STEP,
+  IDENTITY_STEP_LABEL,
+  msg({ context: "wizard step" })`Custom API`,
+] as const;
 
 export interface ProviderIdentityDraft {
   readonly label: string;

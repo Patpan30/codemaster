@@ -1,4 +1,4 @@
-import type { ClaudeSettings } from "@t3tools/contracts";
+import { customApiEndpointHost, type ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -13,7 +13,7 @@ import {
 } from "@t3tools/provider-core/server/usage";
 
 import * as ServerConfig from "../../config.ts";
-import { resolveInstanceClaudeHomeLayout } from "./ClaudeHomeLayout.ts";
+import { claudeCustomApiUsesPrimaryHome } from "./ClaudeHomeLayout.ts";
 
 // Claude Code uses this model for local placeholders that never reached the API.
 export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
@@ -149,20 +149,39 @@ export const claudeUsageReader: ProviderUsageReader<
   format: claudeUsageFormat,
   directories: Effect.fn("claudeUsageReader.directories")(function* ({
     instanceId,
+    displayName,
     config,
     environment,
+    hostEnvironment,
     instanceEnvironment,
   }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig.ServerConfig;
-    const layout = yield* resolveInstanceClaudeHomeLayout({
+    // The primary home comes from the host alone, as in UsageService's attribution guard.
+    const { layout, sharesPrimaryHome } = yield* claudeCustomApiUsesPrimaryHome({
       config,
       stateDir,
       instanceId,
       instanceEnvironment,
-      hostEnvironment: environment,
+      hostEnvironment: hostEnvironment ?? environment,
     });
+    if (config.customApiEnabled) {
+      const projectsDir = path.resolve(layout.sharedHomePath, "projects");
+      if (sharesPrimaryHome) {
+        return [{ dir: projectsDir, onlyCustomApiSessions: true as const }];
+      }
+      const endpointHost = customApiEndpointHost(config.customApiBaseUrl);
+      return [
+        {
+          dir: projectsDir,
+          providerInstanceId: instanceId,
+          providerDisplayName: displayName?.trim() || instanceId,
+          ...(endpointHost === null ? {} : { customApiEndpointHost: endpointHost }),
+          excludeFromCost: true as const,
+        },
+      ];
+    }
     return [{ dir: path.resolve(layout.sharedHomePath, "projects") }];
   }),
 };

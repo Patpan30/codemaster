@@ -3690,6 +3690,26 @@ it.layer(
       ),
     );
 
+    it.effect("never checks a custom API that has no key with the folder's own login", () =>
+      Effect.gen(function* () {
+        const status = yield* checkClaudeProviderStatus(
+          { ...defaultClaudeSettings, customApiEnabled: true },
+          () => Effect.die("Claude would use the login"),
+        );
+        assert.strictEqual(status.status, "error");
+        assert.strictEqual(status.auth.status, "unauthenticated");
+        assert.strictEqual(status.auth.type, "customApi");
+      }).pipe(
+        Effect.provide(
+          layerMockSpawner((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      ),
+    );
+
     it.effect("keeps a CLI that says nothing about its account authenticated", () =>
       Effect.gen(function* () {
         const status = yield* checkClaudeProviderStatus(

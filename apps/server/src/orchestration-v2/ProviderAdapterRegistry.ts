@@ -4,6 +4,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { isCustomApiAuth } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -54,10 +55,13 @@ export interface ProviderAdapterRegistryV2Shape {
       readonly driver: ProviderAdapter.ProviderAdapter["Service"]["driver"];
       readonly continuationKey: string;
       readonly enabled: boolean;
+      readonly isCustomApi?: boolean;
       readonly capabilities: OrchestrationV2ProviderCapabilities;
     },
     ProviderAdapterRegistryV2Error
   >;
+  /** Whether an account is a custom API, known even while it cannot run. Undefined once removed. */
+  readonly isCustomApi?: (instanceId: ProviderInstanceId) => Effect.Effect<boolean | undefined>;
 }
 
 export class ProviderAdapterRegistryV2 extends Context.Service<
@@ -174,8 +178,17 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           driver: instance.driverKind,
           continuationKey: instance.continuationIdentity.continuationKey,
           enabled: instance.enabled,
+          ...(instance.isCustomApi === true ? { isCustomApi: true } : {}),
           capabilities,
         };
+      }),
+      isCustomApi: Effect.fn("ProviderAdapterRegistry.isCustomApi")(function* (instanceId) {
+        const instance = yield* instances.getInstance(instanceId);
+        if (instance !== undefined) return instance.isCustomApi === true;
+        const unavailable = (yield* instances.listUnavailable).find(
+          (snapshot) => snapshot.instanceId === instanceId,
+        );
+        return unavailable && isCustomApiAuth(unavailable.auth);
       }),
     });
   }),
@@ -183,7 +196,10 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
 
 function makeRegistry(
   adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>,
-  continuationKeys?: Readonly<Record<string, string>>,
+  options?: {
+    readonly continuationKeys?: Readonly<Record<string, string>>;
+    readonly customApiInstances?: ReadonlySet<string>;
+  },
 ): ProviderAdapterRegistryV2Shape {
   const get = Effect.fn("ProviderAdapterRegistry.get")(function* (instanceId: ProviderInstanceId) {
     const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
@@ -192,10 +208,12 @@ function makeRegistry(
     }
     return adapter;
   });
+  const continuationKeys = options?.continuationKeys;
+  const customApiInstances = options?.customApiInstances;
   return {
     get,
     list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
-    ...(continuationKeys === undefined
+    ...(continuationKeys === undefined && customApiInstances === undefined
       ? {}
       : {
           getMetadata: Effect.fn("ProviderAdapterRegistry.getMetadata")(function* (instanceId) {
@@ -209,8 +227,9 @@ function makeRegistry(
               );
             return {
               driver: adapter.driver,
-              continuationKey: continuationKeys[instanceId] ?? `${adapter.driver}:${instanceId}`,
+              continuationKey: continuationKeys?.[instanceId] ?? `${adapter.driver}:${instanceId}`,
               enabled: true,
+              ...(customApiInstances?.has(instanceId) ? { isCustomApi: true } : {}),
               capabilities,
             };
           }),
@@ -220,11 +239,14 @@ function makeRegistry(
 
 export function layerFromAdapters(
   adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>,
-  options?: { readonly continuationKeys?: Readonly<Record<string, string>> },
+  options?: {
+    readonly continuationKeys?: Readonly<Record<string, string>>;
+    readonly customApiInstances?: ReadonlySet<string>;
+  },
 ): Layer.Layer<ProviderAdapterRegistryV2> {
   return Layer.succeed(
     ProviderAdapterRegistryV2,
-    ProviderAdapterRegistryV2.of(makeRegistry(adapters, options?.continuationKeys)),
+    ProviderAdapterRegistryV2.of(makeRegistry(adapters, options)),
   );
 }
 
