@@ -10736,10 +10736,7 @@
   "faee49a94a7f52f7": ["Återställs om ", ["duration"], " · ", ["time"]],
   "97e259062514b692": [["left"], " % kvar"],
   "b2623d5adf5b4887": [["label"], ": ", ["left"], " % kvar"],
-  "8e3bdf76bd97ef90": "Inloggade konton",
-  "f6729ad1815600e9": ["+", ["percent"], " % om ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Från ", ["sources"]],
-  "bdcef6cf8a531442": [["label"], ": ", ["left"], " % kvar över ", ["accounts"], " konton"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "3484ce88f43275a5": "Urklipps-API:t är inte tillgängligt vid kopiering av administratörsbegäran.",
   "2009fe299751c846": "Kunde inte kopiera administratörsbegäran till urklipp.",
@@ -22234,34 +22231,10 @@
   "d842db45f35ec58e": "Återställs",
   "e686e0ac1986b577": "Jämn takt",
   "9915572f1f5d2fac": [["timeLeft"], " % kvar vid det här laget"],
-  "1c882890d60a10ff": "Återställer",
-  "978ddc74c8ebe025": ["+", ["percent"], " % av poolen"],
   "1d276746d73a51bd": "Använder återställningskredit…",
   "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % kvar"],
-  "a8a79aa2f38c0d46": "Segment",
-  "6bbf019322d4310a": "Tak på 0 $",
   "809a44f7d19a7a67": "Hantera användning",
   "a00e74aaa421c524": "kvar",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "om ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "e0f82f89be4786c4": "Multitasking kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "d57eef71f53204b9": "Kostnad",
@@ -23497,7 +23470,6 @@
   ],
   "1ce8ed8a85af072d": [["used"], " % använt · ", ["timeLeft"], " % av fönstret kvar"],
   "aaece382549a115a": [["name"], ": ", ["used"], " % använt"],
-  "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % använt över ", ["accounts"], " konton"],
   "39b83a62239554fc": "Återställ riktning för användningsgränsstaplar till standard",
   "1d28859f957f9a4b": "Använt",
   "4817dcff4ca87b3a": [["elapsed"], " % använt vid det här laget"],

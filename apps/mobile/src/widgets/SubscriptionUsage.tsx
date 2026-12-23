@@ -3,6 +3,7 @@ import {
   accessibilityElement,
   accessibilityLabel,
   containerBackground,
+  dynamicTypeSize,
   environment,
   fixedSize,
   font,
@@ -35,10 +36,9 @@ function SubscriptionUsage(
   // Gallery snapshots can render an old timeline entry after it has expired.
   const now = Math.max(widgetEnvironment.date?.getTime() ?? 0, Date.now());
   const accessory = family === "accessoryRectangular";
-  const compact =
-    family === "systemSmall" || accessory || widgetEnvironment.levelOfDetail === "simplified";
+  const glance = accessory || widgetEnvironment.levelOfDetail === "simplified";
+  const stacked = glance || family === "systemSmall";
   const dense = family === "systemSmall" || family === "systemMedium";
-  const limit = family === "systemExtraLarge" ? 6 : family === "systemLarge" ? 4 : 2;
   const monochrome =
     widgetEnvironment.widgetRenderingMode !== "fullColor" || widgetEnvironment.isLuminanceReduced;
   const mode = props.theme?.mode;
@@ -78,7 +78,16 @@ function SubscriptionUsage(
     // oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text
     { name: "Claude", detail: "Open T3 to connect", windows: [], expiresAt: 0 },
   ];
-  const columns = providers.map((provider) => {
+  // Each entry is one account; past one row they share a grid of smaller cells.
+  const perRow = stacked ? 1 : family === "systemExtraLarge" ? 4 : 2;
+  const entries = providers.slice(0, stacked ? 3 : family === "systemMedium" ? 4 : 8);
+  const hiddenEntries = providers.length - entries.length;
+  const rowCount = Math.ceil(entries.length / perRow);
+  const grid = !stacked && rowCount > 1;
+  const compact = stacked || (grid && (dense || rowCount > 2));
+  const limit = grid ? 2 : family === "systemExtraLarge" ? 6 : family === "systemLarge" ? 4 : 2;
+  const cells = entries.map((provider) => {
+    const title = provider.account ? `${provider.name} · ${provider.account}` : provider.name;
     const stale = provider.windows.length > 0 && now >= provider.expiresAt;
     const period =
       widgetEnvironment.configuration?.[
@@ -96,7 +105,7 @@ function SubscriptionUsage(
       windows.find((window) => window.kind === "weekly"),
     ].filter((window) => window !== undefined);
     const shown =
-      accessory || widgetEnvironment.levelOfDetail === "simplified"
+      glance || (stacked && entries.length > 2)
         ? tightest
           ? [tightest]
           : []
@@ -117,15 +126,26 @@ function SubscriptionUsage(
         : provider.detail;
     const hiddenCount =
       (period === "auto" ? (provider.totalWindows ?? windows.length) : windows.length) - limit;
+    const note = detail === text.subscriptionRemaining ? undefined : detail;
+    const subtitles = compact
+      ? shown.length === 0
+        ? [note ?? " "]
+        : []
+      : provider.account
+        ? [provider.account, ...(note ? [note] : [])]
+        : [note ?? " "];
     const barModifiers = [
       progressViewStyle("linear"),
       frame({ height: 4 }),
-      ...(monochrome ? [] : [tint(provider.name === "Claude" ? "#d97757" : "#8e8e93")]),
+      ...(monochrome
+        ? []
+        : [tint(provider.color ?? (provider.name === "Claude" ? "#d97757" : "#8e8e93"))]),
     ];
     if (accessory) {
+      const label = provider.account ?? tightest?.label;
       return (
         <VStack
-          key={provider.name}
+          key={title}
           alignment="leading"
           spacing={2}
           modifiers={[
@@ -133,13 +153,13 @@ function SubscriptionUsage(
             accessibilityLabel(
               tightest
                 ? text.windowAccessibility
-                    .replace("{provider}", provider.name)
+                    .replace("{provider}", title)
                     .replace("{window}", tightest.label)
                     .replace("{remaining}", String(tightest.remaining))
                     .replace("{reset}", tightest.reset)
                     .replace("{detail}", provider.detail)
                 : text.providerAccessibility
-                    .replace("{provider}", provider.name)
+                    .replace("{provider}", title)
                     .replace("{detail}", detail),
             ),
           ]}
@@ -152,10 +172,9 @@ function SubscriptionUsage(
                 foregroundStyle(primary),
               ]}
             >
-              {provider.name}
-              {tightest ? ` · ${tightest.label}` : ""}
+              {label ? `${provider.name} · ${label}` : provider.name}
             </Text>
-            <Spacer />
+            <Spacer minLength={2} />
             <Text
               modifiers={[
                 font({ textStyle: "caption", weight: "semibold" }),
@@ -179,7 +198,7 @@ function SubscriptionUsage(
     }
     return (
       <VStack
-        key={provider.name}
+        key={title}
         alignment="leading"
         spacing={dense ? 1 : compact ? 2 : 4}
         modifiers={[
@@ -194,15 +213,16 @@ function SubscriptionUsage(
             foregroundStyle(primary),
           ]}
         >
-          {provider.name}
+          {compact ? title : provider.name}
         </Text>
-        {!compact || shown.length === 0 ? (
+        {subtitles.map((subtitle) => (
           <Text
+            key={subtitle}
             modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
           >
-            {detail === text.subscriptionRemaining ? " " : detail}
+            {subtitle}
           </Text>
-        ) : null}
+        ))}
         {shown.map((window) => (
           <VStack
             key={window.label}
@@ -212,7 +232,7 @@ function SubscriptionUsage(
               accessibilityElement("ignore"),
               accessibilityLabel(
                 text.windowAccessibility
-                  .replace("{provider}", provider.name)
+                  .replace("{provider}", title)
                   .replace("{window}", window.label)
                   .replace("{remaining}", String(window.remaining))
                   .replace("{reset}", window.reset)
@@ -230,7 +250,7 @@ function SubscriptionUsage(
               >
                 {window.label}
               </Text>
-              <Spacer />
+              <Spacer minLength={2} />
               <Text
                 modifiers={[
                   font({
@@ -258,7 +278,7 @@ function SubscriptionUsage(
             ) : null}
           </VStack>
         ))}
-        {!compact && !stale && hiddenCount > 0 ? (
+        {!compact && !grid && !stale && hiddenCount > 0 ? (
           <Text
             modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
           >
@@ -269,12 +289,28 @@ function SubscriptionUsage(
       </VStack>
     );
   });
+  const hiddenText = text.moreInApp[String(hiddenEntries)] ?? `${hiddenEntries} more in T3`;
+  const checkedText = props.checkedAt
+    ? text.asOf.replace(
+        "{time}",
+        new Date(props.checkedAt).toLocaleString(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+          month: "short",
+          day: "numeric",
+        }),
+      )
+    : text.tapToConnect;
   return (
     <VStack
       alignment="leading"
       spacing={accessory || dense ? 2 : 6}
       modifiers={[
         ...(props.url ? [widgetURL(props.url)] : []),
+        // Several rows of accounts leave little height for larger text, which would clip the outer rows.
+        ...(rowCount > (accessory ? 2 : 1)
+          ? [dynamicTypeSize({ max: compact ? "large" : "xLarge" })]
+          : []),
         ...(palette
           ? [
               containerBackground(palette.background, "widget"),
@@ -287,31 +323,33 @@ function SubscriptionUsage(
         <Text modifiers={[font({ textStyle: "caption" }), foregroundStyle(secondary)]}>
           {text.noLimits}
         </Text>
-      ) : compact ? (
-        <VStack alignment="leading" spacing={accessory || dense ? 4 : 8}>
-          {columns}
-        </VStack>
       ) : (
-        <HStack alignment="top" spacing={16}>
-          {columns}
-        </HStack>
+        <VStack
+          alignment="leading"
+          spacing={accessory && rowCount > 2 ? 2 : accessory || dense ? 4 : 8}
+        >
+          {Array.from({ length: rowCount }, (_, row) => {
+            const rowCells = cells.slice(row * perRow, (row + 1) * perRow);
+            return (
+              <HStack key={row} alignment="top" spacing={16}>
+                {rowCells}
+                {/* Empty cells keep a short last row on the columns above it. */}
+                {Array.from({ length: grid ? perRow - rowCells.length : 0 }, (_, index) => (
+                  <Text key={index} modifiers={[frame({ maxWidth: Infinity })]}>
+                    {" "}
+                  </Text>
+                ))}
+              </HStack>
+            );
+          })}
+        </VStack>
       )}
-      {!accessory ? <Spacer /> : null}
+      {!accessory ? <Spacer minLength={0} /> : null}
       {!accessory ? (
         <Text
           modifiers={[font({ textStyle: "caption2" }), foregroundStyle(secondary), lineLimit(1)]}
         >
-          {props.checkedAt
-            ? text.asOf.replace(
-                "{time}",
-                new Date(props.checkedAt).toLocaleString(undefined, {
-                  hour: "numeric",
-                  minute: "2-digit",
-                  month: "short",
-                  day: "numeric",
-                }),
-              )
-            : text.tapToConnect}
+          {hiddenEntries > 0 ? `${hiddenText} · ${checkedText}` : checkedText}
         </Text>
       ) : null}
     </VStack>

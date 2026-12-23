@@ -74,6 +74,8 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
     for (i in 0 until providers.length()) {
       val provider = providers.optJSONObject(i) ?: continue
       val name = provider.optString("name", "")
+      val account = provider.optString("account", "")
+      val title = if (account.isEmpty()) name else "$name · $account"
       val detail = provider.optString("detail", "")
       val expiresAt = provider.optLong("expiresAt", 0L)
       val windows = provider.optJSONArray("windows") ?: JSONArray()
@@ -81,13 +83,14 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
       val stale = windows.length() > 0 && expiresAt > 0L && now >= expiresAt
 
       if (stale || windows.length() == 0) {
-        lines.add(WidgetLine.Note(name, if (stale) refreshLabel else detail))
+        lines.add(WidgetLine.Note(title, if (stale) refreshLabel else detail))
       } else {
-        val windowList = ArrayList<JSONObject>()
+        // Windows arrive tightest first but read session before weekly.
+        val windowList = ArrayList<IndexedValue<JSONObject>>()
         for (j in 0 until windows.length()) {
-          windows.optJSONObject(j)?.let { windowList.add(it) }
+          windows.optJSONObject(j)?.let { windowList.add(IndexedValue(j, it)) }
         }
-        windowList.sortBy { w ->
+        windowList.sortBy { (_, w) ->
           when (w.optString("kind")) {
             "session" -> 0
             "weekly" -> 1
@@ -95,15 +98,18 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
           }
         }
         dropped += (totalWindows - windowList.size).coerceAtLeast(0)
-        for (w in windowList) {
+        for ((rank, w) in windowList) {
           lines.add(
             WidgetLine.Window(
-              label = "$name ${w.optString("label", "")}".trim(),
+              label = "$title ${w.optString("label", "")}".trim(),
               remaining = w.optInt("remaining", 0).coerceIn(0, 100),
               tintColor = parseColorOr(
-                provider.optJSONObject("colors")?.optString(appearance),
+                provider.optString("color").ifEmpty {
+                  provider.optJSONObject("colors")?.optString(appearance)
+                },
                 if (name == "Claude") "#D97757" else if (isDark) "#E6E6E6" else "#3C3C43",
               ),
+              rank = rank,
             ),
           )
         }
@@ -111,7 +117,9 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
     }
 
     val maxRows = 4
-    val shown = if (lines.size > maxRows) lines.take(maxRows) else lines
+    // Out of room, every account keeps its tightest limit before anyone shows a second.
+    val kept = lines.indices.sortedBy { lines[it].rank }.take(maxRows).toSet()
+    val shown = lines.filterIndexed { index, _ -> index in kept }
     val hidden = (lines.size - shown.size) + dropped
 
     views.removeAllViews(R.id.widget_rows)
@@ -119,7 +127,7 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
       val rowView = RemoteViews(context.packageName, R.layout.widget_subscription_usage_row)
       when (line) {
         is WidgetLine.Note -> {
-          rowView.setTextViewText(R.id.row_label, line.provider)
+          rowView.setTextViewText(R.id.row_label, line.title)
           rowView.setTextColor(R.id.row_label, foregroundColor)
           rowView.setTextViewText(R.id.row_value, line.message)
           rowView.setTextColor(R.id.row_value, secondaryColor)
@@ -184,8 +192,16 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
   }
 
   private sealed class WidgetLine {
-    data class Note(val provider: String, val message: String) : WidgetLine()
-    data class Window(val label: String, val remaining: Int, val tintColor: Int) : WidgetLine()
+    /** Its place among the account's limits, tightest first. */
+    abstract val rank: Int
+
+    data class Note(val title: String, val message: String, override val rank: Int = 0) : WidgetLine()
+    data class Window(
+      val label: String,
+      val remaining: Int,
+      val tintColor: Int,
+      override val rank: Int,
+    ) : WidgetLine()
   }
 
   private fun defaultProviders(): JSONArray = JSONArray().apply {

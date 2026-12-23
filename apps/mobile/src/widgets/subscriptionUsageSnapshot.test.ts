@@ -65,7 +65,54 @@ describe("subscription widget snapshots", () => {
     expect(snapshot.url).toBe(deepLink);
     expect(JSON.stringify(snapshot)).not.toContain("private@example.com");
   });
-  it("uses the freshest copy of an account across environments before pooling", () => {
+  it("gives each account its own entry, the first of every provider ahead of anyone's second", () => {
+    const account = (
+      driver: string,
+      id: string,
+      email: string,
+      usedPercent: number,
+      overrides: Partial<ServerProvider> = {},
+    ) =>
+      provider({
+        instanceId: ProviderInstanceId.make(id),
+        driver: ProviderDriverKind.make(driver),
+        auth: { status: "authenticated", email },
+        usageLimits: { checkedAt, windows: [{ ...window, usedPercent }] },
+        ...overrides,
+      });
+    const snapshot = buildSubscriptionUsageSnapshot(
+      presentations([
+        account("claudeAgent", "claude", "amy@example.com", 10, { displayName: "Claude" }),
+        account("claudeAgent", "claude_work", "amy@work.example", 90, {
+          displayName: "Work",
+          accentColor: "#2563eb",
+          usageLimits: {
+            checkedAt,
+            windows: [{ ...window, usedPercent: 90, resetsAt: "2026-09-05T12:05:00.000Z" }],
+          },
+        }),
+        account("claudeAgent", "claude_old", "al@example.com", 30, { displayName: "Claude" }),
+        account("codex", "codex", "amy@example.com", 40, { displayName: "Codex" }),
+      ]),
+      deepLink,
+    );
+    expect(
+      snapshot.providers.map(({ name, account, color, windows, expiresAt }) => [
+        name,
+        account,
+        color,
+        windows.map((entry) => entry.remaining),
+        (expiresAt - now) / 60_000,
+      ]),
+    ).toEqual([
+      ["Codex", undefined, undefined, [60], 10],
+      ["Claude", "AE", undefined, [90], 10],
+      ["Claude", "Work", "#2563eb", [10], 5],
+      ["Claude", "AE2", undefined, [70], 10],
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain("@");
+  });
+  it("uses the freshest copy of an account across environments", () => {
     const input = presentations();
     input.set(EnvironmentId.make("other"), {
       entry: { target: { label: "Other" } },
@@ -81,7 +128,7 @@ describe("subscription widget snapshots", () => {
       },
     });
     const snapshot = buildSubscriptionUsageSnapshot(input, deepLink);
-    expect(snapshot.providers[0]?.detail).toBe("Subscription remaining");
+    expect(snapshot.providers).toHaveLength(1);
     expect(snapshot.providers[0]?.windows[0]?.remaining).toBe(20);
   });
   it("extends widget expiry after unchanged polls via check-stamp deltas without resending catalogs", () => {

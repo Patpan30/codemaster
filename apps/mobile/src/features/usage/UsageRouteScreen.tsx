@@ -386,7 +386,6 @@ function UsageScreen(props: {
                   now={limits.now}
                   failedLabels={limits.failedLabels}
                   selectedEnvironmentIds={selectedEnvironmentIds}
-                  wide={wide}
                 />
               ) : (
                 <>

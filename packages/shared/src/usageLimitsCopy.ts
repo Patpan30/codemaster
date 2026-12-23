@@ -8,9 +8,9 @@ import { mSource, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import {
+  type AccountLimits,
   collectExternalUsageLinks as collectExternalUsageLinksWith,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
-  type LimitPool,
   type LimitPresentations,
   providersWithLimits,
   type ResetCreditChoice,
@@ -40,8 +40,8 @@ const CURSOR_USAGE_WINDOW_COPY: Readonly<
 };
 
 /** @public */
-export function cursorUsageWindowDetails(id: string, pool: LimitPool, resolve: M = mSource) {
-  const details = cursorUsageWindowDetailsBase(id, pool);
+export function cursorUsageWindowDetails(id: string, limits: AccountLimits, resolve: M = mSource) {
+  const details = cursorUsageWindowDetailsBase(id, limits);
   const copy = CURSOR_USAGE_WINDOW_COPY[id];
   if (!details || !copy) return details;
   return {

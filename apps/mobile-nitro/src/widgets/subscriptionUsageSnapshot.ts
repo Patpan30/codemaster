@@ -1,10 +1,10 @@
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   collectLimitAccounts,
-  collectLimitPools,
+  limitsByAccount,
   remainingPercent,
+  type AccountLimits,
   type LimitAccount,
-  type LimitPoolWindow,
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { msg, part, plural } from "gt-i18n";
@@ -30,23 +30,18 @@ export interface SubscriptionUsageText {
   readonly moreInApp: Readonly<Record<string, string>>;
 }
 
-export interface WidgetLimitAccount {
-  readonly name: string;
-  readonly color?: string;
-  readonly remaining?: number;
-  readonly refill?: number;
-  readonly resetsAt?: number;
-  readonly reset?: string;
-  readonly durationMs?: number;
-}
-
 export interface SubscriptionUsageSnapshot {
   readonly theme?: WidgetTheme;
   readonly url?: string;
   readonly text?: SubscriptionUsageText;
   readonly checkedAt: number;
+  /** One entry per account. */
   readonly providers: ReadonlyArray<{
     readonly name: string;
+    /** Absent when the provider's name alone identifies the account. */
+    readonly account?: string;
+    /** The account's own accent color, used in place of the provider's. */
+    readonly color?: string;
     readonly colors?: { readonly light: string; readonly dark: string };
     readonly detail: string;
     readonly windows: ReadonlyArray<{
@@ -54,7 +49,6 @@ export interface SubscriptionUsageSnapshot {
       readonly label: string;
       readonly remaining: number;
       readonly reset: string;
-      readonly accounts?: ReadonlyArray<WidgetLimitAccount>;
     }>;
     readonly expiresAt: number;
     readonly totalWindows: number;
@@ -95,51 +89,27 @@ export function createWidgetRefresher<Id>(refresh: (id: Id) => Promise<unknown>)
 }
 
 // Widget snapshots must not persist account emails.
-function accountName(account: LimitAccount, resolve: MessageResolver): string {
-  if (account.displayName && !account.displayName.includes("@")) return account.displayName;
-  const email = account.email ?? account.displayName;
-  if (!email?.includes("@")) {
+function accountName(
+  { displayName, email }: LimitAccount,
+  provider: string,
+  alone: boolean,
+  resolve: MessageResolver,
+): string | undefined {
+  if (displayName && displayName !== provider && !displayName.includes("@")) return displayName;
+  if (alone) return undefined;
+  const address = email ?? displayName;
+  if (!address?.includes("@")) {
     return resolve(msg({ context: "an unnamed provider account" })`Account`);
   }
-  const [local = "", domain = ""] = email.split("@");
+  const [local = "", domain = ""] = address.split("@");
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase();
 }
 
-// toLocaleString builds a new ICU NSDateFormatter per call, which costs milliseconds on Hermes.
-let timeFormatter: Intl.DateTimeFormat | undefined;
-let weekdayTimeFormatter: Intl.DateTimeFormat | undefined;
-let monthDayFormatter: Intl.DateTimeFormat | undefined;
-let resetTimeFormatter: Intl.DateTimeFormat | undefined;
-
-function clockLabel(at: number, from: number): string {
-  const atDate = new Date(at);
-  const fromDate = new Date(from);
-  if (
-    atDate.getFullYear() === fromDate.getFullYear() &&
-    atDate.getMonth() === fromDate.getMonth() &&
-    atDate.getDate() === fromDate.getDate()
-  ) {
-    timeFormatter ??= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-    return timeFormatter.format(atDate);
-  }
-  if (at - from < 6 * 86_400_000) {
-    weekdayTimeFormatter ??= new Intl.DateTimeFormat(undefined, {
-      weekday: "short",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-    return weekdayTimeFormatter.format(atDate);
-  }
-  monthDayFormatter ??= new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-  return monthDayFormatter.format(atDate);
-}
-
-function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): WidgetLimitAccount[] {
-  const bases = window.columns.map((column) => accountName(column.account, resolve));
-  const taken = new Set(bases);
-  const used = new Set<string>();
-  return window.columns.map((column, index) => {
-    const base = bases[index] ?? "";
+// Redacted initials can collide, and the widget keys entries by name.
+function distinctNames(names: ReadonlyArray<string | undefined>) {
+  const taken = new Set(names);
+  const used = new Set<string | undefined>();
+  return names.map((base) => {
     let name = base;
     if (used.has(name)) {
       let count = 2;
@@ -148,31 +118,12 @@ function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): Widg
       taken.add(name);
     }
     used.add(name);
-    const color = normalizeProviderAccentColor(column.account.accentColor);
-    const account = { name, ...(color ? { color } : {}) };
-    if (column.window === null) return account;
-    const checkedAt = Date.parse(column.account.limits.checkedAt);
-    const resetsAt = column.window.resetsAt ? Date.parse(column.window.resetsAt) : NaN;
-    const reset = resetsAt > checkedAt;
-    return {
-      ...account,
-      remaining: remainingPercent(column.window),
-      refill: reset ? column.refillPercent : 0,
-      ...(reset
-        ? {
-            resetsAt,
-            reset: clockLabel(resetsAt, checkedAt),
-          }
-        : {}),
-      ...(column.window.windowDurationMins
-        ? { durationMs: column.window.windowDurationMins * 60_000 }
-        : {}),
-    };
+    return name;
   });
 }
 
-const isUpcoming = (reset: LimitPoolWindow["resets"][number]) =>
-  reset.at > Date.parse(reset.member.account.limits.checkedAt);
+// toLocaleString builds a new ICU NSDateFormatter per call, which costs milliseconds on Hermes.
+let resetTimeFormatter: Intl.DateTimeFormat | undefined;
 
 const resetTime = (at: number) => {
   resetTimeFormatter ??= new Intl.DateTimeFormat(undefined, {
@@ -228,100 +179,123 @@ function subscriptionUsageText(
   };
 }
 
+function accountEntry(
+  { account, windows }: AccountLimits,
+  now: number,
+  maxWindows: number,
+  resolve: MessageResolver,
+) {
+  const checkedAt = Date.parse(account.limits.checkedAt);
+  const readings = windows
+    .map((window) => {
+      const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+      return {
+        window,
+        remaining: remainingPercent(window),
+        resetsAt,
+        // A reset at or before the observation already happened, so it cannot expire the entry.
+        upcoming: resetsAt > checkedAt,
+      };
+    })
+    .sort((a, b) => a.remaining - b.remaining);
+  const expiresAt = Math.min(
+    checkedAt + SNAPSHOT_MAX_AGE,
+    ...readings.flatMap(({ upcoming, resetsAt }) => (upcoming ? [resetsAt] : [])),
+  );
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) {
+    return {
+      detail: resolve(msg`Open ${{ app: "T3" }} to refresh`),
+      windows: [],
+      expiresAt: 0,
+      totalWindows: 0,
+    };
+  }
+  const selected = [
+    ...new Set([
+      readings.find(({ window }) => window.kind === "session"),
+      readings.find(({ window }) => window.kind === "weekly"),
+      ...readings,
+    ]),
+  ]
+    .filter((reading) => reading !== undefined)
+    .slice(0, maxWindows)
+    .sort((a, b) => a.remaining - b.remaining);
+  return {
+    detail: resolve(msg("Subscription remaining")),
+    windows: selected.map(({ window, remaining, resetsAt, upcoming }) => ({
+      kind: window.kind,
+      label: window.label,
+      remaining,
+      reset: Number.isNaN(resetsAt)
+        ? resolve(msg("Reset time unavailable"))
+        : upcoming
+          ? resolve(msg`Next reset ${{ time: resetTime(resetsAt) }}`)
+          : resolve(msg`Reset ${{ time: resetTime(resetsAt) }}`),
+    })),
+    expiresAt,
+    totalWindows: windows.length,
+  };
+}
+
 function subscriptionUsageProps(
   accounts: ReadonlyArray<LimitAccount>,
   now: number,
   configuredDrivers: ReadonlySet<string>,
-  maxWindowsPerProvider: number,
+  maxWindowsPerAccount: number,
   resolve: MessageResolver,
 ): SubscriptionUsageSnapshot {
-  const pools = collectLimitPools(accounts, now);
+  const reported = limitsByAccount(accounts, now);
   const checked = accounts
     .filter((account) => account.driver === "codex" || account.driver === "claudeAgent")
     .map((account) => Date.parse(account.limits.checkedAt));
+  const byProvider = (["codex", "claudeAgent"] as const).map((driver) => {
+    const name = driver === "codex" ? "Codex" : "Claude";
+    const colors =
+      driver === "codex" ? PROVIDER_WIDGET_COLORS.codex : PROVIDER_WIDGET_COLORS.claude;
+    const own = reported.filter(({ account }) => account.driver === driver);
+    if (own.length === 0) {
+      return configuredDrivers.has(driver)
+        ? [
+            {
+              name,
+              colors,
+              detail: resolve(msg("No limits available")),
+              windows: [],
+              expiresAt: 0,
+              totalWindows: 0,
+            },
+          ]
+        : [];
+    }
+    const names = distinctNames(
+      own.map(({ account }) => accountName(account, name, own.length === 1, resolve)),
+    );
+    return own.map((limits, index) => {
+      const account = names[index];
+      const color = normalizeProviderAccentColor(limits.account.accentColor);
+      return {
+        name,
+        ...(account ? { account } : {}),
+        ...(color ? { color } : {}),
+        colors,
+        ...accountEntry(limits, now, maxWindowsPerAccount, resolve),
+      };
+    });
+  });
+  // A small widget shows the first few entries, so no provider's second account precedes another's first.
+  const rounds = Math.max(...byProvider.map((entries) => entries.length));
   return {
     checkedAt: checked.length > 0 && checked.every(Number.isFinite) ? Math.min(...checked) : 0,
-    providers: (["codex", "claudeAgent"] as const)
-      .filter(
-        (driver) =>
-          configuredDrivers.has(driver) || accounts.some((account) => account.driver === driver),
-      )
-      .map((driver) => {
-        const pool = pools.find((candidate) => candidate.driver === driver);
-        const name = driver === "codex" ? "Codex" : "Claude";
-        const colors =
-          driver === "codex" ? PROVIDER_WIDGET_COLORS.codex : PROVIDER_WIDGET_COLORS.claude;
-        if (!pool) {
-          return {
-            name,
-            colors,
-            detail: resolve(msg("No limits available")),
-            windows: [],
-            expiresAt: 0,
-            totalWindows: 0,
-          };
-        }
-        const checkedAt = Math.min(...pool.accounts.map((a) => Date.parse(a.limits.checkedAt)));
-        const expiresAt = Math.min(
-          checkedAt + SNAPSHOT_MAX_AGE,
-          ...pool.windows.flatMap((window) =>
-            window.resets.filter(isUpcoming).map((reset) => reset.at),
-          ),
-        );
-        const fresh = Number.isFinite(expiresAt) && expiresAt > now;
-        const sortedWindows = [...pool.windows].sort(
-          (a, b) => a.remainingPercent - b.remainingPercent,
-        );
-        const selectedWindows = [
-          ...new Set([
-            sortedWindows.find((window) => window.kind === "session"),
-            sortedWindows.find((window) => window.kind === "weekly"),
-            ...sortedWindows,
-          ]),
-        ]
-          .filter((window) => window !== undefined)
-          .slice(0, maxWindowsPerProvider)
-          .sort((a, b) => a.remainingPercent - b.remainingPercent);
-        return {
-          name,
-          colors,
-          detail: !fresh
-            ? resolve(msg`Open ${{ app: "T3" }} to refresh`)
-            : pool.accounts.length > 1
-              ? resolve(
-                  msg`${plural(
-                    { count: pool.accounts.length },
-                    {
-                      one: part`${{ count: pool.accounts.length }} account · pooled`,
-                      other: part`${{ count: pool.accounts.length }} accounts · pooled`,
-                    },
-                  )}`,
-                )
-              : resolve(msg("Subscription remaining")),
-          expiresAt: fresh ? expiresAt : 0,
-          totalWindows: fresh ? pool.windows.length : 0,
-          windows: fresh
-            ? selectedWindows.map((window) => ({
-                kind: window.kind,
-                label: window.label,
-                remaining: Math.round(window.remainingPercent),
-                reset: window.resets[0]
-                  ? isUpcoming(window.resets[0])
-                    ? resolve(msg`Next reset ${{ time: resetTime(window.resets[0].at) }}`)
-                    : resolve(msg`Reset ${{ time: resetTime(window.resets[0].at) }}`)
-                  : resolve(msg("Reset time unavailable")),
-                accounts: widgetAccounts(window, resolve),
-              }))
-            : [],
-        };
-      }),
+    providers: Array.from({ length: rounds }, (_, round) =>
+      byProvider.flatMap((entries) => entries.slice(round, round + 1)),
+    ).flat(),
   };
 }
 
 export function buildSubscriptionUsageSnapshot(
   presentations: LimitPresentations,
   url: string,
-  maxWindowsPerProvider = 6,
+  maxWindowsPerAccount = 6,
   resolve: MessageResolver = m,
 ): SubscriptionUsageSnapshot {
   const configuredDrivers = new Set(
@@ -340,7 +314,7 @@ export function buildSubscriptionUsageSnapshot(
     collectLimitAccounts(presentations),
     0,
     configuredDrivers,
-    maxWindowsPerProvider,
+    maxWindowsPerAccount,
     resolve,
   );
   return {

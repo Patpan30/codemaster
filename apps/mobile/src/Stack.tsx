@@ -437,7 +437,7 @@ const SETTINGS_SCREENS = {
     linking: "settings/diagnostics",
     options: settingsPage(),
   }),
-  // These params snapshot the tap time, local filters, and freshly aggregated pools.
+  // These params snapshot the tapped limit and the local filters.
   // A linking path would round-trip them as URL query strings and preserve stale values.
   SettingsUsageAccount: createNativeStackScreen({
     screen: UsageLimitAccountScreen,
