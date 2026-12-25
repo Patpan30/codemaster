@@ -17,7 +17,6 @@ import {
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import {
-  getStartedThreadModelChangeBlockReason,
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
   hasThreadStartCheckpoint,
@@ -387,26 +386,90 @@ describe("resolveComposerProviderSelection", () => {
     expect(selection.unavailableProviderInstanceId).toBe(missingInstanceId);
   });
 
-  it("never picks an account of the other kind for a started thread whose own cannot run", () => {
+  it("puts no other account in place of an API account a started thread cannot use", () => {
     const oauth = entry("claudeAgent");
     const customApi = entry("claudeAgent", "claude_gateway", {
       availability: "unavailable",
       auth: { status: "unknown", type: "customApi" },
     });
+    const otherApi = entry("claudeAgent", "claude_openrouter", {
+      auth: { status: "authenticated", type: "customApi" },
+    });
     const pickFor = (lockedInstanceId: ProviderInstanceId | null) =>
       resolveComposerProviderSelection({
-        entries: [oauth, customApi],
+        entries: [oauth, customApi, otherApi],
         candidateInstanceIds: [customApi.instanceId, oauth.instanceId],
         // Claude and Codex threads can change accounts, so nothing locks their driver.
         lockedProvider: null,
         lockedInstanceId,
       });
 
-    const started = pickFor(customApi.instanceId);
-    expect(started.selectedProviderEntry).toBeUndefined();
-    expect(started.unavailableProviderInstanceId).toBe(customApi.instanceId);
+    // The thread's own account, then one picked while the thread ran on a login.
+    for (const own of [customApi.instanceId, oauth.instanceId]) {
+      const started = pickFor(own);
+      expect(started.selectedProviderEntry).toBeUndefined();
+      expect(started.unavailableProviderInstanceId).toBe(customApi.instanceId);
+    }
     expect(pickFor(null).selectedProviderEntry?.instanceId).toBe(oauth.instanceId);
   });
+
+  it("waits for an explicit replacement when the current or pending account was removed", () => {
+    const removed = ProviderInstanceId.make("claude_removed");
+    const login = entry("claudeAgent");
+    const customApi = entry("claudeAgent", "claude_gateway", {
+      auth: { status: "authenticated", type: "customApi" },
+    });
+    const pick = (candidateInstanceIds: ProviderInstanceId[], own: ProviderInstanceId) =>
+      resolveComposerProviderSelection({
+        entries: [login, customApi],
+        candidateInstanceIds,
+        lockedProvider: null,
+        lockedInstanceId: own,
+      }).selectedProviderEntry?.instanceId;
+
+    for (const replacement of [login.instanceId, customApi.instanceId]) {
+      expect(pick([removed, replacement], removed)).toBeUndefined();
+      expect(pick([removed, replacement], replacement)).toBeUndefined();
+      expect(pick([replacement, removed], removed)).toBe(replacement);
+    }
+  });
+
+  it("moves a started thread to an account of the other kind when the user picks it", () => {
+    const oauth = entry("claudeAgent");
+    const customApi = entry("claudeAgent", "claude_gateway", {
+      auth: { status: "authenticated", type: "customApi" },
+    });
+    const pick = (picked: ProviderInstanceId, own: ProviderInstanceId) =>
+      resolveComposerProviderSelection({
+        entries: [oauth, customApi],
+        candidateInstanceIds: [picked, own],
+        lockedProvider: null,
+        lockedInstanceId: own,
+      }).selectedProviderEntry?.instanceId;
+
+    expect(pick(customApi.instanceId, oauth.instanceId)).toBe(customApi.instanceId);
+    expect(pick(oauth.instanceId, customApi.instanceId)).toBe(oauth.instanceId);
+  });
+
+  it.each(["isolated", "shared"])(
+    "keeps showing a running session's account while an API pick in the %s folder waits to be sent",
+    (groupKey) => {
+      const oauth = entry("claudeAgent", "claudeAgent", { continuation: { groupKey: "shared" } });
+      const customApi = entry("claudeAgent", "claude_gateway", {
+        auth: { status: "authenticated", type: "customApi" },
+        continuation: { groupKey },
+      });
+
+      expect(
+        resolveComposerProviderSelection({
+          entries: [oauth, customApi],
+          candidateInstanceIds: [customApi.instanceId, oauth.instanceId],
+          lockedProvider: oauth.driverKind,
+          lockedInstanceId: oauth.instanceId,
+        }).selectedProviderEntry?.instanceId,
+      ).toBe(oauth.instanceId);
+    },
+  );
 });
 
 describe("waitForRevertedMessage", () => {
@@ -1284,55 +1347,5 @@ describe("reconcileProjectedSubagent", () => {
     expect(reconciled?.startedAt).toBe("2026-03-29T00:00:12.000Z");
     expect(reconciled?.completedAt).toBe("2026-03-29T00:00:20.000Z");
     expect(reconciled?.result).toBeNull();
-  });
-});
-
-describe("getStartedThreadModelChangeBlockReason", () => {
-  it("blocks switching a started thread between OAuth and custom API even when handoff is supported", () => {
-    const oauthId = ProviderInstanceId.make("claudeAgent");
-    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
-    const providers = [
-      {
-        instanceId: oauthId,
-        auth: { status: "authenticated" as const, type: "claudeai" },
-      },
-      {
-        instanceId: customApiId,
-        auth: {
-          status: "authenticated" as const,
-          type: "customApi",
-          endpoint: "https://openrouter.ai",
-        },
-      },
-    ];
-
-    const oauthToCustom = getStartedThreadModelChangeBlockReason({
-      hasStartedSession: true,
-      supportsProviderSwitchingViaHandoff: true,
-      currentModelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
-      nextModelSelection: { instanceId: customApiId, model: "qwen/qwen3-coder" },
-      providers,
-    });
-    expect(oauthToCustom).not.toBeNull();
-    expect(oauthToCustom?.description).toContain("custom API");
-
-    const customToOauth = getStartedThreadModelChangeBlockReason({
-      hasStartedSession: true,
-      supportsProviderSwitchingViaHandoff: true,
-      currentModelSelection: { instanceId: customApiId, model: "qwen/qwen3-coder" },
-      nextModelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
-      providers,
-    });
-    expect(customToOauth).not.toBeNull();
-
-    expect(
-      getStartedThreadModelChangeBlockReason({
-        hasStartedSession: false,
-        supportsProviderSwitchingViaHandoff: true,
-        currentModelSelection: { instanceId: oauthId, model: "claude-opus-4-6" },
-        nextModelSelection: { instanceId: customApiId, model: "qwen/qwen3-coder" },
-        providers,
-      }),
-    ).toBeNull();
   });
 });

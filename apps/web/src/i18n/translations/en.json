@@ -6477,8 +6477,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Start a new chat to switch accounts",
-  "ec2e101c811b7dc9": "Threads cannot switch between a custom API provider and an OAuth account.",
   "145baffff9aafcf6": "Start a new chat to switch providers",
   "7b703205a4518826": "This thread does not support switching providers after it has started.",
   "7b4c5b2f6a7cacd3": "The thread has changed. Select a message to rewind again.",
@@ -9330,6 +9328,7 @@
   "ed9c6eb7c5321dcf": "Attach the interrupted file again or remove it",
   "9c1fd8d1616cfe23": "Attach the interrupted files again or remove them",
   "2221248c726b52db": "Select at least one model.",
+  "9af5309feeafdaea": "Choose another account",
   "971b21465081ce11": "Sending when ready",
   "80391d61ed9e0839": "Resume thread",
   "c15fea239e040477": "Open composer to compact and send",
@@ -9380,6 +9379,7 @@
   "5ab6871c01dee1db": "Type your own answer, or leave this blank to use the selected option",
   "dda50387fe076103": "Choose a project above to start a thread",
   "94722bcbd8fb621e": "Enable a provider in Settings to send a message",
+  "067a815811c2d82e": "The selected account is unavailable. Choose another account to continue.",
   "aa043d5d3cbc027c": "Use suggested prompt",
   "6f4555929091e289": "Secure key",
   "c26bcadea290b1d5": ["Secure all (", ["count"], ")"],

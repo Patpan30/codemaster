@@ -7341,8 +7341,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Rozpocznij nowy czat, aby przełączyć konto",
-  "ec2e101c811b7dc9": "Wątki nie mogą przełączać się między dostawcą niestandardowego API a kontem OAuth.",
   "145baffff9aafcf6": "Rozpocznij nowy czat, aby zmienić dostawcę",
   "7b703205a4518826": "Ten wątek nie obsługuje zmiany dostawców po uruchomieniu.",
   "7b4c5b2f6a7cacd3": "Wątek się zmienił. Wybierz wiadomość, aby cofnąć ponownie.",
@@ -10463,6 +10461,7 @@
   "ed9c6eb7c5321dcf": "Załącz ponownie przerwany plik albo usuń go",
   "9c1fd8d1616cfe23": "Załącz ponownie przerwane pliki albo usuń je",
   "2221248c726b52db": "Wybierz co najmniej jeden model.",
+  "9af5309feeafdaea": "Wybierz inne konto",
   "971b21465081ce11": "Wysyłanie, gdy gotowe",
   "80391d61ed9e0839": "Wznów wątek",
   "c15fea239e040477": "Otwórz kompozytor, aby skompaktować i wysłać",
@@ -10515,6 +10514,7 @@
   "5ab6871c01dee1db": "Wpisz własną odpowiedź albo zostaw puste, aby użyć wybranej opcji",
   "dda50387fe076103": "Wybierz projekt powyżej, aby rozpocząć wątek",
   "94722bcbd8fb621e": "Włącz dostawcę w Ustawieniach, aby wysłać wiadomość",
+  "067a815811c2d82e": "Wybrane konto jest niedostępne. Wybierz inne konto, aby kontynuować.",
   "aa043d5d3cbc027c": "Użyj sugerowanego promptu",
   "6f4555929091e289": "Zabezpiecz klucz",
   "c26bcadea290b1d5": ["Zabezpiecz wszystkie (", ["count"], ")"],

@@ -10,7 +10,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
-  areAuthTypesSwitchCompatible,
   collectProviderUsageLimits,
   isCustomApiAuth,
   sameUsageLimitCommandCoverage,
@@ -228,17 +227,16 @@ describe("new thread model fallback", () => {
     expect(isCustomApiAuth(openRouterClaude.auth)).toBe(true);
     expect(isCustomApiAuth(manualRouterClaude.auth)).toBe(false);
     expect(isCustomApiAuth(primaryClaude.auth)).toBe(false);
-    expect(areAuthTypesSwitchCompatible(primaryClaude.auth, openRouterClaude.auth)).toBe(false);
-    expect(areAuthTypesSwitchCompatible(openRouterClaude.auth, primaryClaude.auth)).toBe(false);
-    // Manual router accounts (customEndpoint) stay switch-compatible with OAuth.
-    expect(areAuthTypesSwitchCompatible(primaryClaude.auth, manualRouterClaude.auth)).toBe(true);
-    expect(areAuthTypesSwitchCompatible(manualRouterClaude.auth, primaryClaude.auth)).toBe(true);
-    expect(areAuthTypesSwitchCompatible(primaryClaude.auth, sharedPersonalClaude.auth)).toBe(true);
 
-    // Reverse direction: a custom API account never fails over to an OAuth account.
+    // A custom API never fails over, even to another account on the same gateway.
     expect(
       resolveHealthySiblingAccounts({
-        providers: [openRouterClaude, primaryClaude, sharedPersonalClaude],
+        providers: [
+          openRouterClaude,
+          { ...openRouterClaude, instanceId: ProviderInstanceId.make("claudeAgent_other_key") },
+          primaryClaude,
+          sharedPersonalClaude,
+        ],
         currentSelection: {
           instanceId: openRouterClaude.instanceId,
           model: "claude-opus-4-6",

@@ -38,7 +38,7 @@ import {
   groupByProvider,
   resolveDefaultableModelSelection,
   resolveNewTaskModelSelection,
-  resolveSelectableModelSelection,
+  resolveDraftModelSelection,
   serverConfigForCwd,
 } from "../../lib/modelOptions";
 import { scopedProjectKey } from "../../lib/scopedEntities";
@@ -470,9 +470,7 @@ export function NewTaskFlowProvider(
     managedPolicy,
   );
 
-  // Antigravity keeps unavailable selections so sign-out or a catalog change
-  // cannot switch the user's model.
-  const draftModelSelection = resolveSelectableModelSelection(
+  const draftModelSelection = resolveDraftModelSelection(
     selectedEnvironmentServerConfig,
     selectedProjectDraft.modelSelection ?? null,
     selectedProject?.id ?? null,
@@ -838,7 +836,7 @@ export function NewTaskFlowProvider(
     const draft = getComposerDraftSnapshot(selectedProjectDraftKey);
     const text = trimMessageText(draft.text);
     const draftModelSelection =
-      resolveSelectableModelSelection(
+      resolveDraftModelSelection(
         selectedEnvironmentServerConfig,
         draft.modelSelection ?? null,
         selectedProject.id,

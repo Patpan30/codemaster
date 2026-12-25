@@ -6,6 +6,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   OrchestrationV2StoredEvent,
+  type ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
@@ -36,6 +37,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
+import { nativeSessionOwners } from "../persistence/nativeSessionOwners.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 
@@ -94,6 +96,14 @@ const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =
       : [event.threadId],
   );
 
+type NativeThreadClaim = Pick<
+  OrchestrationV2ProviderThread,
+  "driver" | "appThreadId" | "nativeThreadRef"
+> & {
+  /** Current and previous owners of this home. Copies in independent homes stay distinct. */
+  readonly providerInstanceIds: ReadonlyArray<ProviderInstanceId>;
+};
+
 type EffectCancellation = Omit<
   Parameters<EffectOutbox.EffectOutboxV2Shape["cancelUnsettled"]>[0],
   "threadId"
@@ -121,10 +131,7 @@ export interface EventSinkV2Shape {
   readonly write: (input: {
     readonly skipUnchangedNode?: boolean;
     /** Return no events if another thread owns this native session at commit time. */
-    readonly unlessNativeThreadOwned?: Pick<
-      OrchestrationV2ProviderThread,
-      "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
-    >;
+    readonly unlessNativeThreadOwned?: NativeThreadClaim;
     /** Return no events unless this holds at commit time. */
     readonly onlyIf?: Effect.Effect<boolean>;
     readonly guardPendingRequestCancellations?: boolean;
@@ -140,10 +147,7 @@ export interface EventSinkV2Shape {
     readonly updateDelegatedCompletionOnly?: boolean;
     /** Each provider-thread.updated keeps the stored row's contextUsage. */
     readonly keepStoredContextUsage?: boolean;
-    readonly unlessNativeThreadOwned?: Pick<
-      OrchestrationV2ProviderThread,
-      "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
-    >;
+    readonly unlessNativeThreadOwned?: NativeThreadClaim;
     readonly onlyIf?: Effect.Effect<boolean>;
     readonly guardPendingRequestCancellations?: boolean;
     readonly commandId?: CommandId;
@@ -790,12 +794,12 @@ const layerBase: Layer.Layer<
           const imported = input.unlessNativeThreadOwned;
           if (imported?.nativeThreadRef != null) {
             const owners = yield* sql`
-              SELECT provider_thread_id
-              FROM orchestration_v2_projection_provider_threads
+              SELECT 1
+              FROM (${nativeSessionOwners(sql)})
               WHERE driver = ${imported.driver}
-                AND provider_instance_id = ${imported.providerInstanceId}
+                AND provider_instance_id IN ${sql.in(imported.providerInstanceIds)}
                 AND thread_id IS NOT ${imported.appThreadId}
-                AND json_extract(payload_json, '$.nativeThreadRef.nativeId') = ${imported.nativeThreadRef.nativeId}
+                AND native_id = ${imported.nativeThreadRef.nativeId}
               LIMIT 1
             `;
             if (owners.length > 0) return { committed: [], outcomes: [] };

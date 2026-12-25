@@ -234,6 +234,7 @@ function ClaudeAccountForm({
     const plan = planClaudeAccountSave(
       {
         providerInstances: environment.serverConfig.settings.providerInstances,
+        retiredProviderInstances: environment.serverConfig.settings.retiredProviderInstances,
         policy: environment.serverConfig.managedPolicy,
         instanceId,
         draft,

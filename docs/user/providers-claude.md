@@ -67,6 +67,7 @@ To route Claude Code through an Anthropic Messages-compatible API gateway, vendo
 - Enter a display name, choose a profile sharing mode (**Share skills & history** or **Isolated profile**), and enter your Base URL (`POST /v1/messages` compatible; a trailing `/v1` is normalized automatically) and API key.
 - Click **Fetch models** to load models from the endpoint, or add model IDs manually. Pick a default model and, optionally, a **Background model** for built-in Explore subagents and summaries (defaults to your default model).
 - Click **Test connection** to verify reachability, credentials, API format, and the chosen model from the server before saving.
-- Custom API providers never fall back to an Anthropic OAuth login, never mix threads with OAuth accounts, and track token usage only on **Usage** (without cost estimates).
+- Custom API providers never fall back to an Anthropic OAuth login, and track token usage only on **Usage** (without cost estimates).
+- To move a thread between this provider and a subscription account, pick the other one in the model picker. It gets the conversation as a [portable handoff](./portable-handoffs.md). Automatic failover never moves a thread to or from a custom API.
 - Bedrock, Vertex, and other cloud settings from your shell or Claude settings don't apply here, and neither do extra headers set there. To send your own headers, add `ANTHROPIC_CUSTOM_HEADERS` to this provider's **Environment → Variables**.
 - You can still configure a manual router instance with `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, an empty `ANTHROPIC_API_KEY`, and **Add custom model** in **Environment → Variables** if you prefer.

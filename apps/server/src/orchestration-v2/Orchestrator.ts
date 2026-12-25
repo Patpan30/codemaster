@@ -8396,6 +8396,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         command.dispatchMode.type !== "start_immediately" ||
         source === undefined ||
+        (command.accountFailover &&
+          (source.providerInstanceId !== projection.thread.providerInstanceId ||
+            source.providerInstanceId === command.modelSelection?.instanceId ||
+            limited?.class !== "usage_limit" ||
+            command.modelSelection === undefined)) ||
         (source.status !== "interrupted" &&
           !(source.status === "failed" && limited?.class === "usage_limit")) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
@@ -8408,6 +8413,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: "This thread can no longer be resumed from that run.",
         });
+      }
+      // A suggested fallback can go stale while the banner is open. Explicit model picks
+      // use the normal handoff path and may deliberately cross the login/API boundary.
+      if (command.accountFailover && command.modelSelection && providerAdapters.getMetadata) {
+        const from = yield* providerAdapters
+          .getMetadata(source.providerInstanceId)
+          .pipe(mapDispatchError(command));
+        const to = yield* providerAdapters
+          .getMetadata(command.modelSelection.instanceId)
+          .pipe(mapDispatchError(command));
+        if (from.driver !== to.driver || from.isCustomApi || to.isCustomApi || !to.enabled) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "This account is no longer available for failover.",
+          });
+        }
       }
     }
     if (command.usageLimitContinuationOfRunId !== undefined) {
@@ -20229,6 +20251,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: input.threadId,
           modelSelection: input.modelSelection,
           manualContinuationOfRunId: input.sourceRunId,
+          accountFailover: true as const,
           text: "Continue where you left off.",
           attachments: [],
           dispatchMode: { type: "start_immediately" as const },
@@ -20266,6 +20289,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     thread.limitRecovery.autoResume === false) ||
                   projection.runtimeRequests.some((request) => request.status === "pending") ||
                   latest?.id !== input.sourceRunId ||
+                  latest.providerInstanceId !== input.expectedProviderInstanceId ||
                   latest.status !== "failed" ||
                   failure?.class !== "usage_limit" ||
                   latest.manualContinuationOfRunId !== undefined

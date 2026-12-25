@@ -44,21 +44,19 @@ export function decideProviderSessionTransition(input: {
 
   const current = input.current;
   const target = input.target;
-  if (Boolean(current.isCustomApi) !== Boolean(target.isCustomApi)) {
-    return {
-      type: "reject",
-      reason:
-        "Threads cannot switch between a custom API provider and an OAuth account. Start a new thread instead.",
-    };
-  }
+  const instanceChanged = current.modelSelection.instanceId !== target.modelSelection.instanceId;
+  // A custom API can share a CLI home with other accounts, but usage is counted per CLI session,
+  // so it neither resumes another account's session nor lets one resume its own.
+  const separateSessions =
+    instanceChanged && (current.isCustomApi === true || target.isCustomApi === true);
   const continuationCompatible =
+    !separateSessions &&
     current.continuationIdentity.driverKind === target.continuationIdentity.driverKind &&
     current.continuationIdentity.continuationKey === target.continuationIdentity.continuationKey;
   if (!continuationCompatible || current.driver !== target.driver) {
     return { type: "create_with_handoff" };
   }
 
-  const instanceChanged = current.modelSelection.instanceId !== target.modelSelection.instanceId;
   const runtimeChanged = current.runtimeMode !== target.runtimeMode;
   const workspaceChanged = current.workspace !== target.workspace;
   const selectionChanged = !modelSelectionsEqual(current.modelSelection, target.modelSelection);

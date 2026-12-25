@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RunId, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  RunId,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
 
 import {
   canForkProjectedAssistantItem,
@@ -98,6 +102,16 @@ describe("thread workflows", () => {
       threadSupportsProviderHandoff({
         ...projection,
         providerThreads: [{ ...projection.providerThreads[0]!, nativeThreadRef: null }],
+      }),
+    ).toBe(true);
+    expect(
+      threadSupportsProviderHandoff({
+        ...projection,
+        thread: {
+          ...projection.thread,
+          // An agent can set the next turn's account before that turn runs.
+          modelSelection: { instanceId: ProviderInstanceId.make("cursor_work"), model: "grok-4.7" },
+        },
       }),
     ).toBe(true);
     expect(threadSupportsProviderHandoff({ ...projection, providerThreads: [] })).toBe(false);

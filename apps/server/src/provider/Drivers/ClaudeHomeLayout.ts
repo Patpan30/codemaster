@@ -380,58 +380,42 @@ const ensureSymlink = Effect.fnUntraced(function* (input: {
   readonly allowWindowsFileSkip: boolean;
 }): Effect.fn.Return<void, ClaudeShadowHomeError, Path.Path> {
   const path = yield* Path.Path;
-  const state = yield* readLinkState({
-    fileSystem: input.fileSystem,
-    sharedHomePath: input.sharedHomePath,
-    effectiveHomePath: input.effectiveHomePath,
-    entryName: input.entryName,
-    linkPath: input.linkPath,
-  });
+  const state = yield* readLinkState(input);
+  // Claude refreshes plugin metadata by renaming a file over the link. A refresh
+  // can also land between our initial read and the symlink call.
+  const isLocalPluginMetadata = (entry: LinkState) =>
+    entry._tag === "NotSymlink" &&
+    (input.entryName === "plugins/known_marketplaces.json" ||
+      input.entryName === "plugins/installed_plugins.json")
+      ? input.fileSystem.stat(input.linkPath).pipe(
+          Effect.map((info) => info.type === "File"),
+          Effect.orElseSucceed(() => false),
+        )
+      : Effect.succeed(false);
 
   const createLink = input.fileSystem.symlink(input.targetPath, input.linkPath).pipe(
     Effect.catchTags({
-      PlatformError: (cause) => {
+      PlatformError: Effect.fnUntraced(function* (cause: PlatformError.PlatformError) {
         if (cause.reason._tag === "AlreadyExists") {
-          return readLinkState({
-            fileSystem: input.fileSystem,
-            sharedHomePath: input.sharedHomePath,
-            effectiveHomePath: input.effectiveHomePath,
-            entryName: input.entryName,
-            linkPath: input.linkPath,
-          }).pipe(
-            Effect.flatMap((concurrent) => {
-              if (
-                concurrent._tag === "Symlink" &&
-                path.resolve(path.dirname(input.linkPath), concurrent.target) === input.targetPath
-              ) {
-                return Effect.void;
-              }
-              return Effect.fail(
-                new ClaudeShadowHomeFileSystemError({
-                  sharedHomePath: input.sharedHomePath,
-                  effectiveHomePath: input.effectiveHomePath,
-                  operation: "symlink",
-                  path: input.linkPath,
-                  targetPath: input.targetPath,
-                  entryName: input.entryName,
-                  cause,
-                }),
-              );
-            }),
-          );
+          const concurrent = yield* readLinkState(input);
+          if (
+            (concurrent._tag === "Symlink" &&
+              path.resolve(path.dirname(input.linkPath), concurrent.target) === input.targetPath) ||
+            (yield* isLocalPluginMetadata(concurrent))
+          ) {
+            return;
+          }
         }
-        return Effect.fail(
-          new ClaudeShadowHomeFileSystemError({
-            sharedHomePath: input.sharedHomePath,
-            effectiveHomePath: input.effectiveHomePath,
-            operation: "symlink",
-            path: input.linkPath,
-            targetPath: input.targetPath,
-            entryName: input.entryName,
-            cause,
-          }),
-        );
-      },
+        return yield* new ClaudeShadowHomeFileSystemError({
+          sharedHomePath: input.sharedHomePath,
+          effectiveHomePath: input.effectiveHomePath,
+          operation: "symlink",
+          path: input.linkPath,
+          targetPath: input.targetPath,
+          entryName: input.entryName,
+          cause,
+        });
+      }),
     }),
     // Windows refuses symlinks without Developer Mode, while directory junctions need no privilege.
     Effect.catch((error) =>
@@ -457,6 +441,7 @@ const ensureSymlink = Effect.fnUntraced(function* (input: {
     if (input.allowWindowsFileSkip && (yield* HostProcess.isWindows)) {
       return;
     }
+    if (yield* isLocalPluginMetadata(state)) return;
     return yield* new ClaudeShadowHomeEntryConflictError({
       sharedHomePath: input.sharedHomePath,
       effectiveHomePath: input.effectiveHomePath,

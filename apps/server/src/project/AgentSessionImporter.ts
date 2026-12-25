@@ -417,6 +417,10 @@ const make = Effect.gen(function* () {
             updatedAt,
           };
 
+          const unlessNativeThreadOwned = {
+            ...providerThread,
+            providerInstanceIds: outcome.homeInstanceIds,
+          };
           const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
             {
               id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:created`),
@@ -451,7 +455,7 @@ const make = Effect.gen(function* () {
           // A deleted thread comes back as its transcript alone. Finish its purge, then create
           // it again in the tombstone: clients reload a thread whose replay holds a creation.
           const committed = Option.isNone(existing)
-            ? yield* eventSink.write({ unlessNativeThreadOwned: providerThread, events })
+            ? yield* eventSink.write({ unlessNativeThreadOwned, events })
             : yield* threadCommands.withLock(
                 threadId,
                 Effect.gen(function* () {
@@ -468,7 +472,7 @@ const make = Effect.gen(function* () {
                   }
                   // The tombstone keeps the first import's creation event, and its id with it.
                   return yield* eventSink.write({
-                    unlessNativeThreadOwned: providerThread,
+                    unlessNativeThreadOwned,
                     events: yield* Effect.forEach(events, (event) =>
                       Effect.map(idAllocator.allocate.event({ threadId }), (id) => ({
                         ...event,

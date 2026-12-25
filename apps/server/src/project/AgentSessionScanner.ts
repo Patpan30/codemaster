@@ -8,6 +8,7 @@ import {
   AgentSessionScanError,
   ClaudeSettings,
   CodexSettings,
+  isCustomApiConfig,
   ProviderDriverKind,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
@@ -250,6 +251,8 @@ export type AgentSessionRecentThread =
       readonly source: AgentSessionImportSource;
       /** The root's linked worktree the session ran in, or null when it ran in the root. */
       readonly worktree: { readonly path: string; readonly branch: string | null } | null;
+      /** Instances that may own sessions in this home, including its previous users. */
+      readonly homeInstanceIds: ReadonlyArray<ProviderInstanceId>;
     }
   | { readonly _tag: "AlreadyImported"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
@@ -280,6 +283,13 @@ interface RawCandidate {
     readonly mtimeMs: number | null;
     readonly projectRoots?: ReadonlyArray<string> | undefined;
   }>;
+}
+
+interface AgentSessionHome {
+  readonly homePath: string;
+  readonly providerInstanceId: ProviderInstanceId;
+  /** Turned-off instances too: their threads still own the sessions they ran here. */
+  readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
 }
 
 interface TranscriptCandidate {
@@ -1999,30 +2009,22 @@ export const make = Effect.gen(function* () {
       Option.getOrUndefined,
     );
 
-    const bySource = new Map<
-      AgentSessionSource,
-      Array<{ homePath: string; providerInstanceId: ProviderInstanceId }>
-    >();
+    const bySource = new Map<AgentSessionSource, ReadonlyArray<AgentSessionHome>>();
     for (const source of ["claudeAgent", "codex", "pi"] as const) {
       const instances: Array<{
         readonly instanceId: ProviderInstanceId;
         readonly config: ProviderInstanceConfig;
       }> = Object.entries(settings.providerInstances)
-        .filter(
-          ([, instance]) => instance.driver === source && resolveProviderInstanceEnabled(instance),
-        )
+        .filter(([, instance]) => instance.driver === source)
         .map(([instanceId, config]) => ({
           instanceId: ProviderInstanceId.make(instanceId),
           config,
         }));
       if (!Object.hasOwn(settings.providerInstances, source)) {
-        const defaultInstance = {
+        instances.push({
           instanceId: ProviderInstanceId.make(source),
           config: { driver: ProviderDriverKind.make(source) },
-        };
-        if (resolveProviderInstanceEnabled(defaultInstance.config)) {
-          instances.push(defaultInstance);
-        }
+        });
       }
 
       instances.sort((left, right) => {
@@ -2030,10 +2032,12 @@ export const make = Effect.gen(function* () {
         const rightDefault = right.instanceId === source ? 0 : 1;
         return leftDefault - rightDefault;
       });
-      const homes: Array<{ homePath: string; providerInstanceId: ProviderInstanceId }> = [];
-      const seenHomes = new Set<string>();
+      const homes = new Map<string, AgentSessionHome>();
+      const instanceIdsByHome = new Map<string, Array<ProviderInstanceId>>();
+      const previousHomes = new Map<ProviderInstanceId, string>();
       for (const { instanceId, config: instance } of instances) {
         let homePath: string;
+        let isolated = false;
         if (source === "pi") {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment,
@@ -2061,6 +2065,7 @@ export const make = Effect.gen(function* () {
             Effect.provideService(HostProcess.HomeDirectory, homeDir),
           );
           homePath = layout.sharedHomePath;
+          isolated = layout.isManagedDirectory === true && layout.mode === "direct";
         } else {
           const config = decodeCodexSettings(instance.config ?? {});
           if (Option.isNone(config)) continue;
@@ -2075,15 +2080,38 @@ export const make = Effect.gen(function* () {
             Effect.provideService(HostProcess.HomeDirectory, homeDir),
           );
           homePath = layout.sharedHomePath;
+          isolated = layout.isManagedDirectory === true && layout.mode === "direct";
         }
 
-        const homeKey = `${source}\0${yield* directoryIdentity(homePath)}`;
-        if (seenHomes.has(homeKey)) continue;
-        seenHomes.add(homeKey);
-        homes.push({ homePath, providerInstanceId: instanceId });
-      }
+        const homeKey = yield* directoryIdentity(homePath);
+        const instanceIds = instanceIdsByHome.get(homeKey) ?? [];
+        instanceIdsByHome.set(homeKey, instanceIds);
+        instanceIds.push(instanceId);
+        if (resolveProviderInstanceEnabled(instance) && !homes.has(homeKey)) {
+          homes.set(homeKey, { homePath, providerInstanceId: instanceId, instanceIds });
+        }
 
-      bySource.set(source, homes);
+        // Switching to isolation leaves earlier API sessions in the shared home. Its old
+        // overlay link identifies that home without treating unrelated copies as shared.
+        if (isolated && isCustomApiConfig(instance.config)) {
+          const shadow = path.resolve(homePath, "..", "shadow");
+          const history = source === "claudeAgent" ? "projects" : "sessions";
+          const link = yield* fileSystem.readLink(path.join(shadow, history)).pipe(Effect.option);
+          if (Option.isSome(link)) {
+            const previousKey = yield* directoryIdentity(path.resolve(shadow, link.value, ".."));
+            if (previousKey !== homeKey) previousHomes.set(instanceId, previousKey);
+          }
+        }
+      }
+      for (const [id, key] of previousHomes) instanceIdsByHome.get(key)?.push(id);
+
+      // After removal the home is no longer configured. Keep exact native IDs owned by that
+      // account out of imports without retaining its filesystem path or credentials.
+      const retired = Object.entries(settings.retiredProviderInstances ?? {}).flatMap(
+        ([id, account]) => (account.driver === source ? [ProviderInstanceId.make(id)] : []),
+      );
+      for (const ids of instanceIdsByHome.values()) ids.push(...retired);
+      bySource.set(source, [...homes.values()]);
     }
     return bySource;
   });
@@ -2304,23 +2332,19 @@ export const make = Effect.gen(function* () {
     const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
 
     // Imports recorded since a budget-truncated collection can free budget for transcripts it cut off.
-    const cached = cachedCandidates;
-    let candidates: RawCandidate[];
-    if (cached === null || cached.metadataTruncated) {
+    if (cachedCandidates === null || cachedCandidates.metadataTruncated) {
       cachedCandidates = yield* collectCandidates();
-      candidates = cachedCandidates.candidates;
-    } else {
-      const homes = yield* resolveHomes();
-      candidates = cached.candidates.filter((candidate) =>
-        homes
-          .get(candidate.source)
-          ?.some(
-            (home) =>
-              home.providerInstanceId === candidate.providerInstanceId &&
-              home.homePath === candidate.homePath,
-          ),
-      );
     }
+    const homes = yield* resolveHomes();
+    const candidates = cachedCandidates.candidates.flatMap((candidate) => {
+      const home = homes
+        .get(candidate.source)
+        ?.find(
+          ({ providerInstanceId, homePath }) =>
+            providerInstanceId === candidate.providerInstanceId && homePath === candidate.homePath,
+        );
+      return home === undefined ? [] : [{ ...candidate, homeInstanceIds: home.instanceIds }];
+    });
 
     // The scan counts a linked worktree's sessions toward its main checkout, so import them with it.
     const candidateDirectories = candidates.flatMap((candidate) => {
@@ -2377,7 +2401,7 @@ export const make = Effect.gen(function* () {
     });
 
     const eligibleTranscripts: Array<{
-      readonly candidate: RawCandidate;
+      readonly candidate: (typeof candidates)[number];
       readonly transcript: RawCandidate["transcripts"][number] & { readonly mtimeMs: number };
     }> = [];
     for (const candidate of candidates) {
@@ -2623,6 +2647,7 @@ export const make = Effect.gen(function* () {
               savedTitle === undefined ? parsedThread : { ...parsedThread, title: savedTitle },
             source,
             worktree,
+            homeInstanceIds: candidate.homeInstanceIds,
           });
         }).pipe(importReadLock.withPermits(1)),
       ),

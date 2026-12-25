@@ -6606,8 +6606,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Inicia un nuevo chat para cambiar de cuenta",
-  "ec2e101c811b7dc9": "Los hilos no pueden cambiar entre un proveedor de API personalizada y una cuenta OAuth.",
   "145baffff9aafcf6": "Inicia un chat nuevo para cambiar de proveedor",
   "7b703205a4518826": "Este hilo no permite cambiar de proveedor una vez iniciado.",
   "7b4c5b2f6a7cacd3": "El hilo ha cambiado. Selecciona un mensaje para volver atrás de nuevo.",
@@ -9473,6 +9471,7 @@
   "ed9c6eb7c5321dcf": "Vuelve a adjuntar el archivo interrumpido o quítalo",
   "9c1fd8d1616cfe23": "Vuelve a adjuntar los archivos interrumpidos o quítalos",
   "2221248c726b52db": "Selecciona al menos un modelo.",
+  "9af5309feeafdaea": "Elige otra cuenta",
   "971b21465081ce11": "Se enviará cuando esté listo",
   "80391d61ed9e0839": "Reanudar hilo",
   "c15fea239e040477": "Abrir el cuadro de mensaje para compactar y enviar",
@@ -9523,6 +9522,7 @@
   "5ab6871c01dee1db": "Escribe tu propia respuesta o déjalo en blanco para usar la opción seleccionada",
   "dda50387fe076103": "Elige un proyecto arriba para iniciar un hilo",
   "94722bcbd8fb621e": "Activa un proveedor en Ajustes para enviar un mensaje",
+  "067a815811c2d82e": "La cuenta seleccionada no está disponible. Elige otra cuenta para continuar.",
   "aa043d5d3cbc027c": "Usar el prompt sugerido",
   "6f4555929091e289": "Proteger clave",
   "c26bcadea290b1d5": ["Proteger todas (", ["count"], ")"],

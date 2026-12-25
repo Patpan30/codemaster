@@ -343,6 +343,7 @@ export default function SideThreadPane(props: {
   return (
     <div
       data-side-chat-pane={threadId}
+      data-side-thread-key={scopedThreadKey(threadRef)}
       data-testid="side-thread-pane"
       className="flex h-full min-h-0 flex-col"
     >

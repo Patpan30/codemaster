@@ -152,7 +152,12 @@ const makeSweep = Effect.gen(function* () {
           }),
         ]);
         const latestRun = runRecords.runs[0];
-        if (!fullThread || !latestRun) continue;
+        if (
+          !fullThread ||
+          !latestRun ||
+          latestRun.providerInstanceId !== fullThread.providerInstanceId
+        )
+          continue;
         // Bound automatic account failover to at most one hop per user turn so exhausted pools cannot loop.
         if (
           latestRun.manualContinuationOfRunId !== undefined ||
@@ -164,7 +169,7 @@ const makeSweep = Effect.gen(function* () {
 
         const nextAccount = resolveHealthySiblingAccounts({
           providers,
-          currentSelection: fullThread.modelSelection,
+          currentSelection: latestRun.modelSelection,
           settings: preferences,
           projectId: fullThread.projectId,
           now: nowMs,

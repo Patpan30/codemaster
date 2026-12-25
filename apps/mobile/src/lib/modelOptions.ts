@@ -15,10 +15,10 @@ import type {
 } from "@t3tools/contracts";
 import {
   isManagedDriverAllowed,
+  isProviderAvailable,
   isProviderDriverKind,
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
-import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -129,7 +129,8 @@ function selectionDriver(
 ): string | undefined {
   return (
     config?.providers.find((candidate) => candidate.instanceId === instanceId)?.driver ??
-    config?.settings?.providerInstances[instanceId]?.driver
+    config?.settings?.providerInstances[instanceId]?.driver ??
+    config?.settings?.retiredProviderInstances?.[instanceId]?.driver
   );
 }
 
@@ -193,20 +194,18 @@ export function isModelSelectionUnavailable(
   const provider = config.providers.find(
     (candidate) => candidate.instanceId === selection.instanceId,
   );
-  if (isDisabledForProject(config, provider, selection.instanceId, projectId)) {
-    return true;
-  }
-  const driver =
-    provider?.driver ?? config.settings?.providerInstances[selection.instanceId]?.driver;
-  if (isDriverDisallowed(config, driver)) {
+  if (
+    !provider ||
+    !isProviderAvailable(provider) ||
+    isDisabledForProject(config, provider, selection.instanceId, projectId) ||
+    isDriverDisallowed(config, provider.driver)
+  ) {
     return true;
   }
   return (
-    driver === "antigravity" &&
-    (!provider ||
-      !provider.installed ||
+    provider.driver === "antigravity" &&
+    (!provider.installed ||
       provider.auth.status === "unauthenticated" ||
-      provider.availability === "unavailable" ||
       !findSelectedModel(provider, selection.model))
   );
 }
@@ -221,14 +220,14 @@ export function describeUnavailableModelSelection(
     (candidate) => candidate.instanceId === selection.instanceId,
   );
   const driver = selectionDriver(config, selection.instanceId);
+  const label = providerDisplayLabel({
+    driver: driver ?? selection.instanceId,
+    displayName:
+      provider?.displayName ??
+      config?.settings?.providerInstances[selection.instanceId]?.displayName,
+    instanceId: selection.instanceId,
+  });
   if (isDriverDisallowed(config, driver)) {
-    const label = providerDisplayLabel({
-      driver: driver ?? selection.instanceId,
-      displayName:
-        provider?.displayName ??
-        config?.settings?.providerInstances[selection.instanceId]?.displayName,
-      instanceId: selection.instanceId,
-    });
     return {
       title: m(msg("Provider not allowed")),
       detail: m(
@@ -236,17 +235,24 @@ export function describeUnavailableModelSelection(
       ),
     };
   }
-  return isDisabledForProject(config, provider, selection.instanceId, projectId)
-    ? {
-        title: m(msg("Model turned off for this project")),
-        detail: m(msg("Turn it back on from web or desktop, or choose another model.")),
-      }
-    : {
-        title: m(msg`${{ provider: "Antigravity" }} model unavailable`),
-        detail: m(
-          msg`Set up ${{ provider: "Antigravity" }} on web or desktop, or choose another model.`,
-        ),
-      };
+  if (isDisabledForProject(config, provider, selection.instanceId, projectId)) {
+    return {
+      title: isProjectDisabledOverride(config, selection.instanceId, projectId)
+        ? m(msg("Model turned off for this project"))
+        : m(msg("Model unavailable")),
+      detail: m(msg("Turn it back on from web or desktop, or choose another model.")),
+    };
+  }
+  if (!provider) {
+    return {
+      title: m(msg("Model unavailable")),
+      detail: m(msg("Set up this provider on web or desktop, or select another model.")),
+    };
+  }
+  return {
+    title: m(msg`${{ provider: label }} model unavailable`),
+    detail: m(msg`Set up ${{ provider: label }} on web or desktop, or choose another model.`),
+  };
 }
 
 export function resolveSelectableModelSelection(
@@ -266,6 +272,7 @@ export function resolveSelectableModelSelection(
     return isProjectDisabledOverride(config, selection.instanceId, projectId) ? null : selection;
   }
   return provider &&
+    isProviderAvailable(provider) &&
     isProviderEnabledForProject(config, provider, projectId) &&
     provider.installed &&
     provider.auth.status !== "unauthenticated"
@@ -275,6 +282,17 @@ export function resolveSelectableModelSelection(
         findSelectedModel(provider, selection.model)?.capabilities,
       )
     : null;
+}
+
+/** Keep explicit draft picks visible when the user must choose a different account. */
+export function resolveDraftModelSelection(
+  config: T3ServerConfig | null | undefined,
+  selection: ModelSelection | null,
+  projectId: ProjectId | null,
+): ModelSelection | null {
+  return isModelSelectionUnavailable(config, selection, projectId)
+    ? selection
+    : resolveSelectableModelSelection(config, selection, projectId);
 }
 
 export function resolveDefaultableModelSelection(
@@ -343,18 +361,12 @@ export function withStoredThreadModelOptions(
 // settings each rebuild options for every model it offers, hundreds with some providers.
 const modelOptionsCache = new WeakMap<T3ServerConfig, Map<string, ReadonlyArray<ModelOption>>>();
 
-interface ModelOptionsExtra {
-  readonly includeHidden?: boolean;
-  /** A started thread's account. The server won't move it between a custom API and other accounts. */
-  readonly startedInstanceId?: ModelSelection["instanceId"] | undefined;
-}
-
 export function buildModelOptions(
   config: T3ServerConfig | null | undefined,
   fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
   projectId: ProjectId | null,
-  extra: ModelOptionsExtra = {},
+  includeHidden = false,
 ): ReadonlyArray<ModelOption> {
   if (!config) {
     return computeModelOptions(
@@ -362,7 +374,7 @@ export function buildModelOptions(
       fallbackModelSelection,
       providerInstanceId,
       projectId,
-      extra,
+      includeHidden,
     );
   }
   let byArguments = modelOptionsCache.get(config);
@@ -374,8 +386,7 @@ export function buildModelOptions(
     fallbackModelSelection,
     providerInstanceId ?? null,
     projectId,
-    extra.includeHidden ?? false,
-    extra.startedInstanceId ?? null,
+    includeHidden,
   ]);
   let options = byArguments.get(key);
   if (!options) {
@@ -384,7 +395,7 @@ export function buildModelOptions(
       fallbackModelSelection,
       providerInstanceId,
       projectId,
-      extra,
+      includeHidden,
     );
     byArguments.set(key, options);
   }
@@ -396,14 +407,11 @@ function computeModelOptions(
   fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
   projectId: ProjectId | null,
-  { includeHidden = false, startedInstanceId }: ModelOptionsExtra,
+  includeHidden: boolean,
 ): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
   const lockedProvider = config?.providers.find(
     (provider) => provider.instanceId === providerInstanceId,
-  );
-  const threadProvider = config?.providers.find(
-    (provider) => provider.instanceId === (startedInstanceId ?? providerInstanceId),
   );
   const matchesLockedProvider = (provider: T3ServerConfig["providers"][number]) => {
     if (providerInstanceId === undefined || provider.instanceId === providerInstanceId) return true;
@@ -459,12 +467,11 @@ function computeModelOptions(
   for (const provider of config?.providers ?? []) {
     if (
       !matchesLockedProvider(provider) ||
-      (threadProvider && !areAuthTypesSwitchCompatible(threadProvider.auth, provider.auth)) ||
       isDriverDisallowed(config, provider.driver) ||
       !isProviderEnabledForProject(config, provider, projectId) ||
       !provider.installed ||
       provider.auth.status === "unauthenticated" ||
-      (provider.driver === "antigravity" && provider.availability === "unavailable")
+      !isProviderAvailable(provider)
     ) {
       continue;
     }
@@ -543,7 +550,10 @@ function computeModelOptions(
     ) {
       const instanceConfig = config?.settings?.providerInstances[fallbackModelSelection.instanceId];
       const providerDriver =
-        provider?.driver ?? instanceConfig?.driver ?? fallbackModelSelection.instanceId;
+        provider?.driver ??
+        instanceConfig?.driver ??
+        config?.settings?.retiredProviderInstances?.[fallbackModelSelection.instanceId]?.driver ??
+        fallbackModelSelection.instanceId;
       const providerBadge = providerBadgeFor(fallbackModelSelection.instanceId);
       const providerLabel =
         providerBadge?.displayName ??
@@ -569,7 +579,6 @@ function computeModelOptions(
         isLegacy: model?.isLegacy === true,
         isRetired: !model && provider?.installed === true && provider.models.length > 0,
         ...(isModelSelectionUnavailable(config, fallbackModelSelection, projectId) ||
-        (provider !== undefined && !isProviderEnabledForProject(config, provider, projectId)) ||
         provider?.updateRequiredModels?.some((gated) => gated.slug === slug)
           ? { isUnavailable: true }
           : {}),

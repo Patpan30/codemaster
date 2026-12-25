@@ -16,6 +16,7 @@ import {
   groupByProvider,
   isModelSelectionUnavailable,
   resolveDefaultableModelSelection,
+  resolveDraftModelSelection,
   resolveNewTaskModelSelection,
   resolveSelectableModelSelection,
   type ModelOption,
@@ -160,33 +161,6 @@ describe("mobile model options", () => {
     ).toEqual(["codex", "codex_work"]);
   });
 
-  it("offers a started thread only accounts of its own kind, custom API or not", () => {
-    const config = {
-      providers: [
-        { instanceId: "claude", driver: "claudeAgent", type: "oauth" },
-        { instanceId: "claude_api", driver: "claudeAgent", type: "customApi" },
-        { instanceId: "codex", driver: "codex", type: "chatgpt" },
-        { instanceId: "codex_api", driver: "codex", type: "customApi" },
-      ].map(({ type, ...provider }) => ({
-        ...provider,
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated", type },
-        models: [{ slug: "test", name: "Test", capabilities: null }],
-      })),
-    } as unknown as ServerConfig;
-    const accounts = (started?: string) =>
-      buildModelOptions(config, null, undefined, null, {
-        startedInstanceId: started === undefined ? undefined : ProviderInstanceId.make(started),
-      }).map((option) => option.providerKey);
-
-    expect(accounts()).toEqual(["claude", "claude_api", "codex", "codex_api"]);
-    expect(accounts("claude")).toEqual(["claude", "codex"]);
-    expect(accounts("codex_api")).toEqual(["claude_api", "codex_api"]);
-    // A removed account's kind is unknown, and the server lets its threads continue anywhere.
-    expect(accounts("removed")).toHaveLength(4);
-  });
-
   it.each(["disabled", "unavailable", "missing"] as const)(
     "retains the selected %s provider's fallback in a filtered catalog",
     (state) => {
@@ -255,7 +229,29 @@ describe("mobile model options", () => {
     expect(resolveSelectableModelSelection(config, disabled, null)).toBeNull();
     expect(resolveSelectableModelSelection(config, removed, null)).toBeNull();
     expect(isModelSelectionUnavailable(config, disabled, null)).toBe(true);
-    expect(isModelSelectionUnavailable(config, removed, null)).toBe(false);
+    expect(isModelSelectionUnavailable(config, removed, null)).toBe(true);
+    expect(describeUnavailableModelSelection(config, disabled, null).title).toBe(
+      "Model unavailable",
+    );
+    expect(resolveDraftModelSelection(config, removed, null)).toBe(removed);
+    expect(resolveDraftModelSelection(config, disabled, null)).toBe(disabled);
+    expect(isModelSelectionUnavailable(null, removed, null)).toBe(false);
+    const unavailable = {
+      ...config,
+      providers: config.providers.map((provider) => ({
+        ...provider,
+        availability: "unavailable" as const,
+        models: [{ slug: usable.model, name: "Test", capabilities: null, isCustom: false }],
+      })),
+    };
+    expect(isModelSelectionUnavailable(unavailable, usable, null)).toBe(true);
+    expect(describeUnavailableModelSelection(unavailable, usable, null).title).toBe(
+      "Codex model unavailable",
+    );
+    expect(resolveDefaultableModelSelection(unavailable, usable, null)).toBeNull();
+    expect(resolveDraftModelSelection(unavailable, usable, null)).toBe(usable);
+    expect(buildModelOptions(unavailable, null, undefined, null)).toHaveLength(0);
+    expect(buildModelOptions(unavailable, usable, undefined, null)[0]?.isUnavailable).toBe(true);
     expect(resolveSelectableModelSelection(null, disabled, null)).toBe(disabled);
   });
 
@@ -450,7 +446,7 @@ describe("synchronized mobile model visibility", () => {
         })),
       }) as unknown as ServerConfig;
     const slugs = (config: ServerConfig, includeHidden = false) =>
-      buildModelOptions(config, saved, provider, null, { includeHidden }).map((row) => row.slug);
+      buildModelOptions(config, saved, provider, null, includeHidden).map((row) => row.slug);
 
     const shown = withHidden([]);
     expect(isModelSelectionUnavailable(shown, saved, null)).toBe(false);
@@ -462,9 +458,7 @@ describe("synchronized mobile model visibility", () => {
 
     const hidden = withHidden(["first"]);
     expect(slugs(hidden)).toEqual(["hidden", "second", "custom"]);
-    expect(
-      buildModelOptions(hidden, saved, provider, null, { includeHidden: true })[1],
-    ).toMatchObject({
+    expect(buildModelOptions(hidden, saved, provider, null, true)[1]).toMatchObject({
       slug: "first",
       isHidden: true,
       selection: saved,

@@ -1,7 +1,6 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 import { mSource, getMessages, msg, plural, part } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -551,7 +550,7 @@ export function resolveComposerProviderSelection(input: {
   entries: ReadonlyArray<ProviderInstanceEntry>;
   candidateInstanceIds: ReadonlyArray<ProviderInstanceId | null | undefined>;
   lockedProvider: ProviderDriverKind | null;
-  /** The account a started thread runs on. */
+  /** The account a started thread runs on, or an explicit pick in a draft. */
   lockedInstanceId: ProviderInstanceId | null | undefined;
 }) {
   const requestedInstanceId = input.candidateInstanceIds.find(
@@ -566,18 +565,16 @@ export function resolveComposerProviderSelection(input: {
   const lockedContinuationGroupKey = input.lockedProvider
     ? (lockedEntry?.continuationGroupKey ?? null)
     : null;
-  // Missing metadata must not move Antigravity history into another Google profile.
-  const requiresExactInstance =
-    input.lockedProvider === "antigravity" &&
-    input.lockedInstanceId != null &&
-    lockedContinuationGroupKey === null;
+  // Defaults can replace a suggestion, but never a thread's account or an explicit pick.
+  // The outer view stays with the running account until a pending switch is sent.
+  const requiredInstanceId =
+    input.lockedInstanceId == null || input.lockedProvider !== null
+      ? input.lockedInstanceId
+      : (requestedInstanceId ?? input.lockedInstanceId);
   const compatibleEntries = input.entries.filter(
     (entry) =>
       (!input.lockedProvider || entry.driverKind === input.lockedProvider) &&
-      (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey) &&
-      (!lockedEntry ||
-        areAuthTypesSwitchCompatible(lockedEntry.snapshot.auth, entry.snapshot.auth)) &&
-      (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
+      (requiredInstanceId == null || entry.instanceId === requiredInstanceId),
   );
   const selectedProviderEntry =
     input.candidateInstanceIds
@@ -594,9 +591,7 @@ export function resolveComposerProviderSelection(input: {
     resolveSelectableProviderInstanceEntry(compatibleEntries, undefined);
   const unavailableProviderInstanceId = selectedProviderEntry
     ? undefined
-    : input.lockedProvider
-      ? (input.lockedInstanceId ?? requestedInstanceId)
-      : requestedInstanceId;
+    : (requiredInstanceId ?? requestedInstanceId);
   return {
     selectedProviderEntry,
     requestedInstanceId,
@@ -987,7 +982,6 @@ export function getStartedThreadModelChangeBlockReason(
     currentModelSelection: ModelSelection;
     currentProviderInstanceId?: ModelSelection["instanceId"] | null | undefined;
     nextModelSelection: ModelSelection;
-    providers?: ReadonlyArray<Pick<ServerProvider, "instanceId" | "auth">> | undefined;
   },
   resolve: MessageResolver = mSource,
 ): { title: string; description: string } | null {
@@ -998,28 +992,10 @@ export function getStartedThreadModelChangeBlockReason(
     ...input.currentModelSelection,
     instanceId: input.currentProviderInstanceId ?? input.currentModelSelection.instanceId,
   };
-  if (currentModelSelection.instanceId === input.nextModelSelection.instanceId) {
-    return null;
-  }
-  const currentProvider = input.providers?.find(
-    (provider) => provider.instanceId === currentModelSelection.instanceId,
-  );
-  const nextProvider = input.providers?.find(
-    (provider) => provider.instanceId === input.nextModelSelection.instanceId,
-  );
   if (
-    currentProvider !== undefined &&
-    nextProvider !== undefined &&
-    !areAuthTypesSwitchCompatible(currentProvider.auth, nextProvider.auth)
+    currentModelSelection.instanceId === input.nextModelSelection.instanceId ||
+    input.supportsProviderSwitchingViaHandoff === true
   ) {
-    return {
-      title: resolve(msg("Start a new chat to switch accounts")),
-      description: resolve(
-        msg("Threads cannot switch between a custom API provider and an OAuth account."),
-      ),
-    };
-  }
-  if (input.supportsProviderSwitchingViaHandoff === true) {
     return null;
   }
   return {

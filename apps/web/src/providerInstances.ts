@@ -12,7 +12,6 @@ import {
   type ServerSettings,
   type ServerProviderState,
 } from "@t3tools/contracts";
-import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
@@ -301,30 +300,35 @@ export function resolveProjectDefaultProviderModelSelection(
 export function resolveCycleAccountTarget(input: {
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
   readonly currentInstanceId: ProviderInstanceId | null;
+  readonly retiredProviderInstances?: ServerSettings["retiredProviderInstances"];
   readonly lockedProvider: ProviderDriverKind | null;
   readonly lockedContinuationGroupKey: string | undefined;
   readonly hasMultipleSelections: boolean;
 }): {
-  readonly current: ProviderInstanceEntry;
+  readonly current: { readonly instanceId: ProviderInstanceId; readonly displayName?: string };
   readonly next: ProviderInstanceEntry;
 } | null {
   if (input.hasMultipleSelections || input.currentInstanceId === null) return null;
   const current = input.entries.find((entry) => entry.instanceId === input.currentInstanceId);
-  if (!current) return null;
-  if (input.lockedProvider !== null && current.driverKind !== input.lockedProvider) return null;
+  const driver =
+    current?.driverKind ?? input.retiredProviderInstances?.[input.currentInstanceId]?.driver;
+  if (!driver || (input.lockedProvider !== null && (!current || driver !== input.lockedProvider)))
+    return null;
   const siblings = input.entries.filter(
     (entry) =>
-      entry.driverKind === current.driverKind &&
-      areAuthTypesSwitchCompatible(current.snapshot.auth, entry.snapshot.auth) &&
-      isProviderInstancePickerReady(entry) &&
-      (input.lockedProvider === null || entry.driverKind === input.lockedProvider) &&
+      entry.driverKind === driver &&
+      // A chat whose account cannot run can still leave it.
+      (entry.instanceId === input.currentInstanceId || isProviderInstancePickerReady(entry)) &&
       (input.lockedContinuationGroupKey === undefined ||
         entry.continuationGroupKey === input.lockedContinuationGroupKey),
   );
-  if (siblings.length < 2) return null;
-  const currentIndex = siblings.findIndex((entry) => entry.instanceId === current.instanceId);
-  if (currentIndex < 0) return null;
+  if (siblings.length === 0) return null;
+  const currentIndex = siblings.findIndex((entry) => entry.instanceId === input.currentInstanceId);
+  if (current && currentIndex < 0) return null;
   const next = siblings[(currentIndex + 1) % siblings.length];
-  if (!next || next.instanceId === current.instanceId) return null;
-  return { current, next };
+  if (!next || next.instanceId === input.currentInstanceId) return null;
+  return {
+    current: current ?? { instanceId: input.currentInstanceId },
+    next,
+  };
 }

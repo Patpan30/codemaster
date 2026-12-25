@@ -6,6 +6,7 @@ import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-r
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
 import {
+  parseScopedThreadKey,
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
@@ -177,6 +178,7 @@ import {
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
   useProjects,
+  useQuietThreadShell,
   useServerConfigs,
   useThreadHasSubagents,
   waitForProject,
@@ -184,6 +186,7 @@ import {
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
+  draftModelSelectionApplies,
   resolveThreadActionProjectRef,
   startNewThreadFromContext,
   threadHasStarted,
@@ -464,6 +467,8 @@ function CommandPaletteDialog(props: {
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
+        if (returnFocus instanceof HTMLElement && returnFocus.closest("[data-side-chat-pane]"))
+          return returnFocus;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
@@ -602,12 +607,19 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
-  const accountSwitchTarget = paletteRouteTarget
-    ? paletteRouteTarget.kind === "server"
-      ? paletteRouteTarget.threadRef
-      : paletteRouteTarget.draftId
-    : null;
-  const accountSwitchContext = activeThread ?? activeDraftThread;
+  const [sideThreadRef] = useState(() => {
+    const opener = getCommandPaletteReturnFocus();
+    if (!(opener instanceof HTMLElement)) return null;
+    const key = opener.closest<HTMLElement>("[data-side-chat-pane]")?.dataset.sideThreadKey;
+    return key ? parseScopedThreadKey(key) : null;
+  });
+  const sideThread = useQuietThreadShell(sideThreadRef);
+  const accountSwitchThread = sideThreadRef ? sideThread : activeThread;
+  const accountSwitchRef =
+    sideThreadRef ?? (paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null);
+  const accountSwitchTarget =
+    accountSwitchRef ?? (paletteRouteTarget?.kind === "draft" ? paletteRouteTarget.draftId : null);
+  const accountSwitchContext = sideThreadRef ? sideThread : (activeThread ?? activeDraftThread);
   const accountSwitchEnvironmentId =
     accountSwitchContext?.environmentId ??
     primaryEnvironmentId ??
@@ -618,11 +630,7 @@ function OpenCommandPaletteDialog(props: {
     accountSwitchTarget === null ? null : state.getComposerDraft(accountSwitchTarget),
   );
   const accountSwitchRouteKey =
-    paletteRouteTarget === null
-      ? null
-      : paletteRouteTarget.kind === "server"
-        ? scopedThreadKey(paletteRouteTarget.threadRef)
-        : paletteRouteTarget.draftId;
+    accountSwitchTarget === null ? null : composerTargetKey(accountSwitchTarget);
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -1775,44 +1783,48 @@ function OpenCommandPaletteDialog(props: {
         accountSwitchContext.projectId,
       );
       const currentInstanceId =
-        accountSwitchDraft?.activeProvider ??
-        activeThread?.runtime?.providerInstanceId ??
-        activeThread?.modelSelection.instanceId ??
+        (draftModelSelectionApplies(accountSwitchDraft, threadHasStarted(accountSwitchThread))
+          ? accountSwitchDraft?.activeProvider
+          : null) ??
+        accountSwitchThread?.runtime?.providerInstanceId ??
+        accountSwitchThread?.modelSelection.instanceId ??
         entries.find(isProviderInstancePickerReady)?.instanceId ??
         null;
       const serverDetail =
-        paletteRouteTarget?.kind === "server"
+        accountSwitchRef !== null
           ? Option.getOrNull(
-              appAtomRegistry.get(environmentThreadDetails.stateAtom(paletteRouteTarget.threadRef))
-                .data,
+              appAtomRegistry.get(environmentThreadDetails.stateAtom(accountSwitchRef)).data,
             )
           : null;
       const supportsHandoff =
-        paletteRouteTarget?.kind !== "server" || threadSupportsProviderHandoff(serverDetail);
+        accountSwitchRef === null || threadSupportsProviderHandoff(serverDetail);
       const lockedProvider =
-        !supportsHandoff && activeThread
+        !supportsHandoff && accountSwitchThread
           ? deriveLockedProvider({
-              thread: activeThread,
+              thread: accountSwitchThread,
               selectedProvider:
                 entries.find((entry) => entry.instanceId === currentInstanceId)?.driverKind ?? null,
-              threadProvider: activeThread.runtime?.providerName ?? null,
+              threadProvider: accountSwitchThread.runtime?.providerName ?? null,
               providers: envProviders,
             })
           : null;
       const lockedContinuationGroupKey =
-        !supportsHandoff && activeThread?.runtime?.providerInstanceId
-          ? entries.find((entry) => entry.instanceId === activeThread.runtime?.providerInstanceId)
-              ?.continuationGroupKey
+        !supportsHandoff && accountSwitchThread?.runtime?.providerInstanceId
+          ? entries.find(
+              (entry) => entry.instanceId === accountSwitchThread.runtime?.providerInstanceId,
+            )?.continuationGroupKey
           : undefined;
       const cycleTarget = resolveCycleAccountTarget({
         entries,
         currentInstanceId,
+        retiredProviderInstances: envSettings.retiredProviderInstances,
         lockedProvider,
         lockedContinuationGroupKey,
         hasMultipleSelections,
       });
       if (cycleTarget) {
         const { current: currentEntry, next: nextAccount } = cycleTarget;
+        const currentName = currentEntry.displayName ?? gt`Unavailable`;
         actionItems.push({
           kind: "action",
           value: "action:switch-provider-account",
@@ -1821,11 +1833,11 @@ function OpenCommandPaletteDialog(props: {
             "account",
             "subscription",
             "provider",
-            currentEntry.displayName,
+            currentName,
             nextAccount.displayName,
           ],
           title: gt`Switch provider account`,
-          description: `${currentEntry.displayName} → ${nextAccount.displayName}`,
+          description: `${currentName} → ${nextAccount.displayName}`,
           icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "composer.cycleAccount",
           run: async () => {
@@ -1835,10 +1847,10 @@ function OpenCommandPaletteDialog(props: {
               .getComposerDraft(accountSwitchTarget);
             const currentModel =
               latestDraft?.modelSelectionByProvider[currentEntry.instanceId]?.model ??
-              activeThread?.modelSelection.model;
+              accountSwitchThread?.modelSelection.model;
             const currentOptions =
               latestDraft?.modelSelectionByProvider[currentEntry.instanceId]?.options ??
-              activeThread?.modelSelection.options;
+              accountSwitchThread?.modelSelection.options;
             const resolvedModel = resolveAppModelSelectionForInstance(
               nextAccount.instanceId,
               accountSwitchSettings,
@@ -1856,15 +1868,15 @@ function OpenCommandPaletteDialog(props: {
               nextAccount.driverKind,
               nextAccount.models.find((model) => model.slug === resolvedModel)?.capabilities,
             );
-            if (activeThread) {
+            if (accountSwitchThread) {
               const blockReason = getStartedThreadModelChangeBlockReason(
                 {
-                  hasStartedSession: activeThread.runtime !== null,
+                  hasStartedSession: accountSwitchThread.runtime !== null,
                   supportsProviderSwitchingViaHandoff: supportsHandoff,
-                  currentModelSelection: activeThread.modelSelection,
-                  currentProviderInstanceId: activeThread.runtime?.providerInstanceId ?? null,
+                  currentModelSelection: accountSwitchThread.modelSelection,
+                  currentProviderInstanceId:
+                    accountSwitchThread.runtime?.providerInstanceId ?? null,
                   nextModelSelection: nextSelection,
-                  providers: envProviders,
                 },
                 messages,
               );
@@ -1883,7 +1895,7 @@ function OpenCommandPaletteDialog(props: {
               replaceOptions: true,
             });
             draftStore.setStickyModelSelection(nextSelection);
-            if (paletteRouteTarget?.kind === "server") {
+            if (accountSwitchRef !== null) {
               applyThreadModelPick(accountSwitchTarget);
             }
             toastManager.add({

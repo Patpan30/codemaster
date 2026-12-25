@@ -6684,8 +6684,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Neuen Chat starten, um das Konto zu wechseln",
-  "ec2e101c811b7dc9": "Threads können nicht zwischen einem benutzerdefinierten API-Anbieter und einem OAuth-Konto wechseln.",
   "145baffff9aafcf6": "Starte einen neuen Chat, um den Anbieter zu wechseln",
   "7b703205a4518826": "In diesem Thread kann der Anbieter nach dem Start nicht gewechselt werden.",
   "7b4c5b2f6a7cacd3": "Der Thread hat sich geändert. Wähle eine Nachricht, um erneut zurückzuspulen.",
@@ -9563,6 +9561,7 @@
   "ed9c6eb7c5321dcf": "Hänge die unterbrochene Datei erneut an oder entferne sie",
   "9c1fd8d1616cfe23": "Hänge die unterbrochenen Dateien erneut an oder entferne sie",
   "2221248c726b52db": "Wähle mindestens ein Modell.",
+  "9af5309feeafdaea": "Wähle ein anderes Konto",
   "971b21465081ce11": "Wird gesendet, sobald bereit",
   "80391d61ed9e0839": "Thread fortsetzen",
   "c15fea239e040477": "Eingabefeld öffnen, um zu komprimieren und zu senden",
@@ -9613,6 +9612,7 @@
   "5ab6871c01dee1db": "Gib deine eigene Antwort ein oder lass das Feld leer, um die ausgewählte Option zu verwenden",
   "dda50387fe076103": "Wähle oben ein Projekt, um einen Thread zu starten",
   "94722bcbd8fb621e": "Aktiviere einen Anbieter in den Einstellungen, um eine Nachricht zu senden",
+  "067a815811c2d82e": "Das ausgewählte Konto ist nicht verfügbar. Wähle ein anderes Konto, um fortzufahren.",
   "aa043d5d3cbc027c": "Vorgeschlagenen Prompt verwenden",
   "6f4555929091e289": "Schlüssel schützen",
   "c26bcadea290b1d5": ["Alle schützen (", ["count"], ")"],

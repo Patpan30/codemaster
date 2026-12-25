@@ -6550,8 +6550,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Starta en ny chatt för att byta konto",
-  "ec2e101c811b7dc9": "Trådar kan inte växla mellan en anpassad API-leverantör och ett OAuth-konto.",
   "145baffff9aafcf6": "Starta en ny chatt för att byta leverantör",
   "7b703205a4518826": "Den här tråden stöder inte byte av leverantör efter att den har startat.",
   "7b4c5b2f6a7cacd3": "Tråden har ändrats. Välj ett meddelande för att spola tillbaka igen.",
@@ -9429,6 +9427,7 @@
   "ed9c6eb7c5321dcf": "Bifoga den avbrutna filen igen eller ta bort den",
   "9c1fd8d1616cfe23": "Bifoga de avbrutna filerna igen eller ta bort dem",
   "2221248c726b52db": "Välj minst en modell.",
+  "9af5309feeafdaea": "Välj ett annat konto",
   "971b21465081ce11": "Skickar när det är klart",
   "80391d61ed9e0839": "Återuppta tråd",
   "c15fea239e040477": "Öppna inmatningsfältet för att komprimera och skicka",
@@ -9479,6 +9478,7 @@
   "5ab6871c01dee1db": "Skriv ditt eget svar eller lämna tomt för att använda det valda alternativet",
   "dda50387fe076103": "Välj ett projekt ovan för att starta en tråd",
   "94722bcbd8fb621e": "Aktivera en leverantör i Inställningar för att skicka ett meddelande",
+  "067a815811c2d82e": "Det valda kontot är inte tillgängligt. Välj ett annat konto för att fortsätta.",
   "aa043d5d3cbc027c": "Använd föreslagen prompt",
   "6f4555929091e289": "Skydda nyckel",
   "c26bcadea290b1d5": ["Skydda alla (", ["count"], ")"],

@@ -995,6 +995,26 @@ it.effect("auto_continue never fails over an OAuth thread onto a custom API prov
       const after = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(after.runs.length, 1);
       assert.equal(after.thread.modelSelection.instanceId, oauthId);
+      for (const instanceId of [customApiId, oauthId]) {
+        const result = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`failover:stale-banner:${instanceId}`),
+            messageId: MessageId.make(`failover:stale-banner:${instanceId}`),
+            threadId,
+            accountFailover: true,
+            manualContinuationOfRunId: runId,
+            modelSelection: { instanceId, model: "claude-opus-4-6" },
+            text: "Continue",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.result);
+        assert.equal(result._tag, "Failure");
+      }
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 1);
     }).pipe(Effect.provide(workerDeps));
   }),
 );

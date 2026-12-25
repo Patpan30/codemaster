@@ -6613,8 +6613,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Inicie um novo chat para trocar de conta",
-  "ec2e101c811b7dc9": "Conversas não podem alternar entre um provedor de API personalizada e uma conta OAuth.",
   "145baffff9aafcf6": "Inicie um novo chat para trocar de provedor",
   "7b703205a4518826": "Esta thread não permite trocar de provedor depois de iniciada.",
   "7b4c5b2f6a7cacd3": "A thread mudou. Selecione uma mensagem para voltar novamente.",
@@ -9513,6 +9511,7 @@
   "ed9c6eb7c5321dcf": "Anexe novamente o arquivo interrompido ou remova-o",
   "9c1fd8d1616cfe23": "Anexe novamente os arquivos interrompidos ou remova-os",
   "2221248c726b52db": "Selecione pelo menos um modelo.",
+  "9af5309feeafdaea": "Escolha outra conta",
   "971b21465081ce11": "Enviando quando estiver pronto",
   "80391d61ed9e0839": "Retomar thread",
   "c15fea239e040477": "Abrir o editor de mensagens para compactar e enviar",
@@ -9563,6 +9562,7 @@
   "5ab6871c01dee1db": "Digite sua própria resposta ou deixe em branco para usar a opção selecionada",
   "dda50387fe076103": "Escolha um projeto acima para iniciar uma thread",
   "94722bcbd8fb621e": "Ative um provedor nas Configurações para enviar uma mensagem",
+  "067a815811c2d82e": "A conta selecionada está indisponível. Escolha outra conta para continuar.",
   "aa043d5d3cbc027c": "Usar prompt sugerido",
   "6f4555929091e289": "Proteger chave",
   "c26bcadea290b1d5": ["Proteger todas (", ["count"], ")"],
