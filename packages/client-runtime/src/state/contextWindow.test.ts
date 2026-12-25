@@ -222,6 +222,22 @@ describe("compactBeforeSendTokens", () => {
     expect(compactBeforeSendTokens({ ...base, providers: customApiProviders })).toBe(293_611);
   });
 
+  it("sends as is when the switch to or from an API account in the same folder starts a new session", () => {
+    for (const [source, selected] of [
+      [claude, claudeWork],
+      [claudeWork, claude],
+    ] as const) {
+      const base = sendInput({ source, selected });
+      expect(compactBeforeSendTokens(base)).toBe(293_611);
+      const providers = base.providers.map((provider) =>
+        provider.instanceId === claudeWork
+          ? { ...provider, auth: { status: "authenticated" as const, type: "customApi" } }
+          : provider,
+      );
+      expect(compactBeforeSendTokens({ ...base, providers })).toBeNull();
+    }
+  });
+
   it("keeps the default fallback TTL for manual customEndpoint Claude providers", () => {
     const base = sendInput({ now: "2026-10-30T15:23:02.000Z" });
     const manualEndpointProviders = base.providers.map((provider) =>

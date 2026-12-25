@@ -3865,7 +3865,8 @@ describe("UsageService", () => {
           NodeFSP.writeFile(
             transcript,
             claudeLine(1, 100, "claude-fable-5", "oauth-session-1") +
-              claudeLine(2, 180, "claude-fable-5", "shared-custom-session-1"),
+              claudeLine(2, 180, "claude-fable-5", "shared-custom-session-1") +
+              claudeLine(5, 70, "claude-fable-5", "shared-custom-replaced-session"),
           ),
         );
 
@@ -3958,6 +3959,34 @@ describe("UsageService", () => {
             )
           `;
 
+          // Recovery replaced this session in the row above, so only the attempt still names it.
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_run_attempts (
+              attempt_id,
+              thread_id,
+              run_id,
+              attempt_ordinal,
+              root_node_id,
+              provider,
+              provider_instance_id,
+              provider_thread_id,
+              status,
+              payload_json
+            )
+            VALUES (
+              'attempt_shared_custom_1',
+              'thread_shared_custom_1',
+              'run_shared_custom_1',
+              1,
+              'node_shared_custom_1',
+              ${sharedCustomApiId},
+              ${sharedCustomApiId},
+              'pt_shared_custom_1',
+              'completed',
+              ${JSON.stringify({ nativeThreadId: "shared-custom-replaced-session" })}
+            )
+          `;
+
           const isolatedTranscriptDir = NodePath.join(
             config.stateDir,
             "providers",
@@ -4009,7 +4038,7 @@ describe("UsageService", () => {
           assert.strictEqual(sharedCustomBucket!.excludeFromCost, true);
           assert.strictEqual(sharedCustomBucket!.costUsd, 0);
           assert.strictEqual(sharedCustomBucket!.cacheSavingsUsd, 0);
-          assert.strictEqual(sharedCustomBucket!.totals.outputTokens, 180);
+          assert.strictEqual(sharedCustomBucket!.totals.outputTokens, 250);
 
           assert.isDefined(isolatedCustomBucket);
           assert.strictEqual(isolatedCustomBucket!.providerDisplayName, "Isolated Gateway");
@@ -4044,20 +4073,53 @@ describe("UsageService", () => {
           assert.isDefined(mergedShared);
           assert.strictEqual(mergedShared!.displayName, "Shared Gateway");
           assert.strictEqual(mergedShared!.endpointHost, "shared.example.com");
-          assert.strictEqual(mergedShared!.tokens.outputTokens, 180);
-          assert.strictEqual(mergedShared!.sessions, 1);
+          assert.strictEqual(mergedShared!.tokens.outputTokens, 250);
+          assert.strictEqual(mergedShared!.sessions, 2);
           const sharedSource = summary.sources.find(
             (source) => source.excludeFromCost !== true && source.fingerprint.provider === "claude",
           );
           assert.strictEqual(sharedSource?.distinctSessions, 1);
           assert.deepStrictEqual(sharedSource?.customApiDistinctSessions, {
-            [sharedCustomApiId]: 1,
+            [sharedCustomApiId]: 2,
           });
           assert.isDefined(mergedIsolated);
           assert.strictEqual(mergedIsolated!.displayName, "Isolated Gateway");
           assert.strictEqual(mergedIsolated!.endpointHost, "isolated.example.com");
           assert.strictEqual(mergedIsolated!.tokens.outputTokens, 250);
           assert.strictEqual(mergedIsolated!.sessions, 1);
+
+          const settingsService = yield* ServerSettings.ServerSettingsService;
+          const gateway = customSettings.providerInstances[sharedCustomApiId]!;
+          yield* settingsService.updateProviderInstance({
+            operation: "upsert",
+            instanceId: sharedCustomApiId,
+            instance: { ...gateway, config: { ...gateway.config, isolationMode: "isolated" } },
+          });
+          const afterMove = yield* service.readSummary({ ...WINDOW, awaitRefresh: true });
+          assert.strictEqual(
+            afterMove.buckets.find((bucket) => bucket.providerInstanceId === sharedCustomApiId)
+              ?.totals.outputTokens,
+            250,
+          );
+          assert.strictEqual(
+            afterMove.buckets.find(
+              (bucket) => bucket.provider === "claude" && bucket.excludeFromCost !== true,
+            )?.costUsd,
+            oauthBucket!.costUsd,
+          );
+          yield* settingsService.updateProviderInstance({
+            operation: "remove",
+            instanceId: sharedCustomApiId,
+          });
+          const afterRemoval = yield* service.readSummary({ ...WINDOW, awaitRefresh: true });
+          assert.isFalse(
+            afterRemoval.buckets.some((bucket) => bucket.providerInstanceId === sharedCustomApiId),
+          );
+          const login = afterRemoval.buckets.find(
+            (bucket) => bucket.provider === "claude" && bucket.excludeFromCost !== true,
+          );
+          assert.strictEqual(login?.totals.outputTokens, 100);
+          assert.strictEqual(login?.costUsd, oauthBucket!.costUsd);
         }).pipe(
           Effect.scoped,
           Effect.provide(

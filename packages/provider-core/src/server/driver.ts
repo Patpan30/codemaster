@@ -48,7 +48,7 @@ export interface ProviderInstance {
   readonly displayName: string | undefined;
   readonly accentColor?: string | undefined;
   readonly enabled: boolean;
-  /** True for custom API provider instances, which never mix with OAuth threads. */
+  /** True for a custom API account. Threads reach and leave it by handoff, never by resuming. */
   readonly isCustomApi?: boolean;
   readonly snapshot: ManagedServerProvider;
   readonly snapshotForCwd?: (

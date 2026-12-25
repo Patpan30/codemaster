@@ -22,7 +22,12 @@ const actions = vi.hoisted(() => ({
   managedPolicy: undefined as ManagedPolicySummary | undefined,
 }));
 const settingsHooks = vi.hoisted(() => ({
-  read: vi.fn(() => ({ providerInstances: {} })),
+  read: vi.fn<
+    () => {
+      providerInstances: Record<string, unknown>;
+      retiredProviderInstances?: Record<string, unknown>;
+    }
+  >(),
   mutate: vi.fn(),
   useMutation: vi.fn(),
 }));
@@ -192,6 +197,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     setup();
     settingsHooks.read.mockReturnValue({
       providerInstances: { codex_2: { driver: "codex", enabled: false } },
+      retiredProviderInstances: { codex_3: { driver: "codex", customApi: true } },
     });
     await using _screen = await render(dialog());
     await click("Configure manually");
@@ -199,7 +205,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     await click("Add instance");
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
       operation: "create",
-      instanceId: "codex_3",
+      instanceId: "codex_4",
       instance: {
         driver: "codex",
         enabled: true,

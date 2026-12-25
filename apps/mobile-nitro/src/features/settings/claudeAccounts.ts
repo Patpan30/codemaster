@@ -60,6 +60,7 @@ export function customApiAccountHost(
 export function planClaudeAccountSave(
   input: {
     readonly providerInstances: ServerSettings["providerInstances"];
+    readonly retiredProviderInstances?: ServerSettings["retiredProviderInstances"];
     readonly policy: ManagedPolicySummary | undefined;
     readonly instanceId: ProviderInstanceId | null;
     readonly draft: ClaudeAccountDraft;
@@ -83,7 +84,11 @@ export function planClaudeAccountSave(
       deriveAvailableInstanceId(
         (label) => deriveInstanceId(CLAUDE_DRIVER, label) || CLAUDE_DRIVER,
         name,
-        new Set([DEFAULT_CLAUDE_INSTANCE_ID, ...Object.keys(input.providerInstances)]),
+        new Set([
+          DEFAULT_CLAUDE_INSTANCE_ID,
+          ...Object.keys(input.providerInstances),
+          ...Object.keys(input.retiredProviderInstances ?? {}),
+        ]),
       ),
     );
   if (input.policy && isManagedSettingPath(input.policy, `providerInstances.${instanceId}`)) {

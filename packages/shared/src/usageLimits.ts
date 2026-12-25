@@ -288,16 +288,6 @@ export function isCustomApiAuth(
   return normalizedType === "customapi";
 }
 
-/**
- * Custom API providers never mix with OAuth/subscription accounts in either direction.
- */
-export function areAuthTypesSwitchCompatible(
-  left: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
-  right: Pick<ServerProvider["auth"], "type" | "endpoint"> | null | undefined,
-): boolean {
-  return isCustomApiAuth(left) === isCustomApiAuth(right);
-}
-
 function authCompatibilityBucket(auth: ServerProvider["auth"]): string {
   const endpoint = auth.endpoint?.trim().toLowerCase() ?? "";
   const normalizedType = auth.type?.trim().toLowerCase();
@@ -330,7 +320,12 @@ export function resolveHealthySiblingAccounts(input: {
   const currentProvider = input.providers.find(
     (entry) => entry.instanceId === input.currentSelection.instanceId,
   );
-  if (!currentProvider || currentProvider.driver === "acpRegistry") return [];
+  if (
+    !currentProvider ||
+    currentProvider.driver === "acpRegistry" ||
+    isCustomApiAuth(currentProvider.auth)
+  )
+    return [];
 
   const currentAuthBucket = authCompatibilityBucket(currentProvider.auth);
   const resolveAccountKey = accountKeyResolver(

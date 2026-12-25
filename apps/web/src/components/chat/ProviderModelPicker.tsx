@@ -103,6 +103,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
   model: string;
+  /** The active account is turned off or gone, so its model cannot run until another is picked. */
+  accountUnavailable?: boolean;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
   lockedProvider: ProviderDriverKind | null;
@@ -191,9 +193,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       : props.model || gt`Choose model`;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt`${{ model }} (Unavailable)` : model;
-  const triggerLabel = selectedModel
-    ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
-    : triggerTitle;
+  const isUnavailable = props.accountUnavailable === true || selectedModel?.isUnavailable === true;
+  const triggerLabel = withUnavailable(
+    selectedModel ? getDisplayModelName(selectedModel) : triggerTitle,
+    isUnavailable,
+  );
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
   const instanceBadgeText =
@@ -476,7 +480,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </SharedTooltipTrigger>
           )}
           {props.triggerSuffix}
-          {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
+          {isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>

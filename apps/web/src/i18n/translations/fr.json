@@ -6658,8 +6658,6 @@
       }
     ]
   ],
-  "0c83ef6a357ac8ab": "Démarrez une nouvelle discussion pour changer de compte",
-  "ec2e101c811b7dc9": "Les fils ne peuvent pas basculer entre un fournisseur d'API personnalisée et un compte OAuth.",
   "145baffff9aafcf6": "Démarrez une nouvelle discussion pour changer de fournisseur",
   "7b703205a4518826": "Ce fil ne permet pas de changer de fournisseur une fois commencé.",
   "7b4c5b2f6a7cacd3": "Le fil a changé. Sélectionnez un message pour revenir en arrière à nouveau.",
@@ -9539,6 +9537,7 @@
   "ed9c6eb7c5321dcf": "Joignez à nouveau le fichier interrompu ou retirez-le",
   "9c1fd8d1616cfe23": "Joignez à nouveau les fichiers interrompus ou retirez-les",
   "2221248c726b52db": "Sélectionnez au moins un modèle.",
+  "9af5309feeafdaea": "Choisissez un autre compte",
   "971b21465081ce11": "Envoi dès que prêt",
   "80391d61ed9e0839": "Reprendre le fil",
   "c15fea239e040477": "Ouvrir la zone de saisie pour compacter et envoyer",
@@ -9589,6 +9588,7 @@
   "5ab6871c01dee1db": "Saisissez votre propre réponse, ou laissez vide pour utiliser l’option sélectionnée",
   "dda50387fe076103": "Choisissez un projet ci-dessus pour démarrer un fil",
   "94722bcbd8fb621e": "Activez un fournisseur dans les Paramètres pour envoyer un message",
+  "067a815811c2d82e": "Le compte sélectionné est indisponible. Choisissez un autre compte pour continuer.",
   "aa043d5d3cbc027c": "Utiliser le prompt suggéré",
   "6f4555929091e289": "Protéger la clé",
   "c26bcadea290b1d5": ["Tout protéger (", ["count"], ")"],

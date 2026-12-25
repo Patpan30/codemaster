@@ -269,6 +269,7 @@ export function AddProviderInstanceDialog({
     "codex",
     "claudeAgent",
     ...Object.keys(settings.providerInstances ?? {}),
+    ...Object.keys(settings.retiredProviderInstances ?? {}),
   ]);
 
   const driverOption = providerClients.get(driver) ?? DEFAULT_DRIVER_OPTION;

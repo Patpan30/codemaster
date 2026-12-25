@@ -466,7 +466,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           )
         );
       });
-      return hasPickableFavorite ? "favorites" : props.activeInstanceId;
+      if (hasPickableFavorite) return "favorites";
+      if (activeEntry?.enabled && activeEntry.isAvailable) return props.activeInstanceId;
+      // An account that cannot run lists no models, so open on one that does.
+      const ready = instanceEntries.filter(isProviderInstancePickerReady);
+      return (
+        (ready.find((entry) => entry.driverKind === activeEntry?.driverKind) ?? ready[0])
+          ?.instanceId ?? props.activeInstanceId
+      );
     },
   );
   const { scanning: workspaceModelsScanning } = useProviderWorkspaceSnapshotRefresh({

@@ -320,7 +320,12 @@ import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
-import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
+import {
+  type AppModelOption,
+  getAppModelOptionsForInstance,
+  resolveAppModelSelectionForInstance,
+} from "../../modelSelection";
+import { isProviderInstancePickerReady, resolveCycleAccountTarget } from "../../providerInstances";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
 import {
@@ -451,6 +456,8 @@ export interface ChatComposerHandle {
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
+  /** Moves to the provider's next account; false when there is no other one. */
+  cycleAccount: () => boolean;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
   isModelPickerOpen: () => boolean;
@@ -640,7 +647,7 @@ export interface ChatComposerProps {
     instanceId: ProviderInstanceId,
     model: string,
     options?: { focusComposer?: boolean },
-  ) => void;
+  ) => boolean;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
@@ -1247,6 +1254,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderEntry,
     lockedContinuationGroupKey,
     unavailableProviderInstanceId,
+    unavailableModelSelection,
     selectedInstanceId,
     selectedProvider,
     selectedProviderModels,
@@ -1274,7 +1282,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const noProviderAvailable =
     selectedProviderEntry === undefined && multipleModelSelections === null;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
-  const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
+  const accountUnavailable =
+    noProviderAvailable &&
+    !providerCatalogPending &&
+    lockedProvider === null &&
+    providerInstanceEntries.some(isProviderInstancePickerReady);
+  const showProviderUnavailable =
+    noProviderAvailable && !providerCatalogPending && !accountUnavailable;
   const providerSetupInstanceId = noProviderAvailable
     ? (unavailableProviderInstanceId ??
       (lockedProvider === null
@@ -1335,6 +1349,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? attachmentBlockReason
       : (attachmentBlockReason ??
         runtimeModeCeilingDenial ??
+        (accountUnavailable ? gt`Choose another account` : null) ??
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
@@ -2515,7 +2530,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress &&
+      ((noProviderAvailable && !accountUnavailable) || projectSelectionRequired));
   const composerSuggestionsVisible =
     composerMenuOpen && !hiddenThread && !speechInput.freezesEditor;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
@@ -3241,7 +3257,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isComposerApprovalState &&
     !activePendingProgress &&
     !projectSelectionRequired &&
-    !showProviderUnavailable
+    !showProviderUnavailable &&
+    !accountUnavailable
       ? promptSuggestion
       : null;
 
@@ -3437,7 +3454,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
         selectedModelSelection={selectedModelSelection}
         onProviderModelSelect={onProviderModelSelect}
-        activeThreadModelSelection={activeThreadModelSelection}
+        unavailableModelSelection={unavailableModelSelection}
+        accountUnavailable={accountUnavailable}
         selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
         lockedProvider={lockedProvider}
         lockedContinuationGroupKey={lockedContinuationGroupKey}
@@ -4456,6 +4474,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setIsComposerModelPickerOpen(true);
   };
   const openModelPickerStable = useStableCallback(openModelPicker);
+  const cycleAccount = () => {
+    const target = resolveCycleAccountTarget({
+      entries: providerInstanceEntries,
+      currentInstanceId: unavailableModelSelection?.instanceId ?? selectedInstanceId,
+      retiredProviderInstances: settings.retiredProviderInstances,
+      lockedProvider,
+      lockedContinuationGroupKey: lockedContinuationGroupKey ?? undefined,
+      hasMultipleSelections: multipleModelSelections !== null,
+    });
+    if (!target) return false;
+    const model = resolveAppModelSelectionForInstance(
+      target.next.instanceId,
+      settings,
+      providerStatuses,
+      unavailableModelSelection?.model ?? selectedModel,
+    );
+    if (!model) return false;
+    if (onProviderModelSelect(target.next.instanceId, model)) {
+      toastManager.add({
+        type: "info",
+        title: gt`Switched to ${{ account: target.next.displayName }}`,
+      });
+    }
+    return true;
+  };
+  const cycleAccountStable = useStableCallback(cycleAccount);
 
   const composerBelongsToThread = (threadRef: ScopedThreadRef) =>
     threadRef.environmentId === environmentId && threadRef.threadId === activeThreadId;
@@ -4590,6 +4634,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           });
         }
       },
+      cycleAccount: cycleAccountStable,
       toggleModelPicker: () => {
         if (isComposerModelPickerOpen) {
           setIsComposerModelPickerOpen(false);
@@ -4803,6 +4848,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       applyPromptReplacementStable,
       isComposerModelPickerOpen,
       openModelPickerStable,
+      cycleAccountStable,
       readComposerSnapshotStable,
       resetComposerTrigger,
       setComposerTrigger,
@@ -5048,6 +5094,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     />
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
+                  ) : accountUnavailable ? (
+                    gt`Choose another account`
                   ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
                     <span dir="auto" className="block truncate text-start">
                       {offeredPromptSuggestion}
@@ -5254,7 +5302,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : accountUnavailable
+                                ? gt`The selected account is unavailable. Choose another account to continue.`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (

@@ -109,6 +109,26 @@ describe("scheduledTaskDraft", () => {
     });
   });
 
+  it("excludes removed and unavailable accounts from scheduled task defaults", () => {
+    const config = {
+      settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: selection },
+      providers: [
+        {
+          instanceId: selection.instanceId,
+          driver: "codex",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          availability: "unavailable",
+          models: [{ slug: selection.model, name: "GPT", capabilities: null }],
+        },
+      ],
+    } as unknown as ServerConfig;
+
+    expect(scheduledTaskDefaultModel(config, null)).toBeNull();
+    expect(scheduledTaskDefaultModel({ ...config, providers: [] }, null)).toBeNull();
+  });
+
   it("keeps a default model saved as the alias of the provider's default", () => {
     const antigravity = ProviderInstanceId.make("antigravity");
     const saved = {

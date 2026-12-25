@@ -3,7 +3,7 @@ import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
 
-/** Threads never move between a custom API and an OAuth account, so a failed or missing check must not hide which one this is. */
+/** Only the user moves a thread to or from a custom API, so a failed or missing check must not hide that this is one. */
 export const withCustomApiAuth = <Snapshot extends Pick<ServerProvider, "auth">>(
   snapshot: Snapshot,
 ): Snapshot => ({ ...snapshot, auth: { ...snapshot.auth, type: "customApi" } });

@@ -45,7 +45,8 @@ To route Codex through an OpenAI Responses-compatible API gateway, vendor endpoi
 - Enter a display name, choose a profile sharing mode (**Share skills & history** or **Isolated profile**), and enter your Base URL (`POST /v1/responses` compatible; Chat Completions-only endpoints are not supported by Codex) and API key.
 - Click **Fetch models** to load models from the endpoint, or add model IDs manually, then choose your default model.
 - Click **Test connection** to verify reachability, credentials, API format, and the chosen model from the server before saving.
-- Custom API providers do not require an OpenAI sign-in, never mix threads with OAuth accounts, hide OpenAI-only options (Fast/Ultrafast speeds, Daybreak, ChatGPT usage links, and subscription limits), and track token usage only on **Usage** (without cost estimates).
+- Custom API providers do not require an OpenAI sign-in, hide OpenAI-only options (Fast/Ultrafast speeds, Daybreak, ChatGPT usage links, and subscription limits), and track token usage only on **Usage** (without cost estimates).
+- To move a thread between this provider and a subscription account, pick the other one in the model picker. It gets the conversation as a [portable handoff](./portable-handoffs.md). Automatic failover never moves a thread to or from a custom API.
 
 ## Connect a ChatGPT account
 

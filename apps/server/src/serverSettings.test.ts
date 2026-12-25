@@ -248,6 +248,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect(
+    "reserves a removed account's id for native history without retaining its configuration",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const instanceId = ProviderInstanceId.make("claudeAgent_work");
+        const driver = ProviderDriverKind.make("claudeAgent");
+        yield* service.updateProviderInstance({
+          operation: "create",
+          instanceId,
+          instance: {
+            driver,
+            config: { customApiEnabled: true, customApiBaseUrl: "https://gateway.example" },
+          },
+        });
+        yield* service.updateProviderInstance({ operation: "remove", instanceId });
+        const fs = yield* FileSystem.FileSystem;
+        const { settingsPath } = yield* ServerConfig.ServerConfig;
+        const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(settingsPath));
+        assert.deepStrictEqual(saved.retiredProviderInstances, {
+          [instanceId]: { driver, customApi: true },
+        });
+        assert.isUndefined(saved.providerInstances[instanceId]);
+        for (const operation of ["create", "upsert"] as const) {
+          const failure = yield* service
+            .updateProviderInstance({
+              operation,
+              instanceId,
+              instance: { driver },
+            })
+            .pipe(Effect.flip);
+          assert.equal(failure.operation, "create-provider-instance");
+        }
+        const failure = yield* service
+          .updateSettings({
+            providerInstances: { [instanceId]: { driver } },
+          })
+          .pipe(Effect.flip);
+        assert.equal(failure.operation, "create-provider-instance");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("saves through a symlinked settings file without replacing the link", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

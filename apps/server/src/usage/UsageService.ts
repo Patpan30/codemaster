@@ -1,8 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
 import {
-  ClaudeSettings,
-  CodexSettings,
   customApiEndpointHost,
   defaultInstanceIdForDriver,
   isCustomApiConfig,
@@ -43,10 +41,9 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
+import { nativeSessionOwners } from "../persistence/nativeSessionOwners.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
-import { claudeCustomApiUsesPrimaryHome } from "../provider/Drivers/ClaudeHomeLayout.ts";
-import { codexCustomApiUsesPrimaryHome } from "../provider/Drivers/CodexHomeLayout.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -1148,6 +1145,7 @@ export const make = Effect.gen(function* () {
     usageHistoryRetentionDays: settings.usageHistoryRetentionDays,
     usagePriceOverrides: settings.usagePriceOverrides,
     usageModelAliases: settings.usageModelAliases,
+    retiredProviderInstances: settings.retiredProviderInstances,
     providerInstances: Object.entries(settings.providerInstances)
       .map(([id, instance]) => {
         const instanceConfig =
@@ -1196,6 +1194,9 @@ export const make = Effect.gen(function* () {
           usageInstanceEnabled(instance),
           instance.usageAccess ?? null,
           typeof instanceConfig?.["setupMode"] === "string" ? instanceConfig["setupMode"] : null,
+          typeof instanceConfig?.["isolationMode"] === "string"
+            ? instanceConfig["isolationMode"]
+            : null,
           typeof instanceConfig?.["homePath"] === "string" ? instanceConfig["homePath"] : null,
           typeof instanceConfig?.["binaryPath"] === "string" ? instanceConfig["binaryPath"] : null,
           instanceConfig?.["customApiEnabled"] === true,
@@ -1904,45 +1905,6 @@ export const make = Effect.gen(function* () {
     { readonly summary: UsageSummary; readonly scannedAtMs: number }
   >();
 
-  const decodeClaudeConfig = Schema.decodeUnknownOption(ClaudeSettings);
-  const decodeCodexConfig = Schema.decodeUnknownOption(CodexSettings);
-
-  const customApiInstanceUsesSharedDirectory = Effect.fn(
-    "UsageService.customApiInstanceUsesSharedDirectory",
-  )(function* (
-    id: ProviderInstanceId,
-    instance: ServerSettingsValue["providerInstances"][ProviderInstanceId],
-  ) {
-    if (instance.driver === "claudeAgent") {
-      const decoded = decodeClaudeConfig(instance.config);
-      if (Option.isNone(decoded)) return true;
-      const { sharesPrimaryHome } = yield* claudeCustomApiUsesPrimaryHome({
-        config: decoded.value,
-        stateDir: config.stateDir,
-        instanceId: id,
-        instanceEnvironment: instance.environment,
-        hostEnvironment,
-      }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      );
-      return sharesPrimaryHome;
-    }
-    if (instance.driver === "codex") {
-      const decoded = decodeCodexConfig(instance.config);
-      if (Option.isNone(decoded)) return true;
-      const { sharesPrimaryHome } = yield* codexCustomApiUsesPrimaryHome({
-        config: decoded.value,
-        stateDir: config.stateDir,
-        instanceId: id,
-        instanceEnvironment: instance.environment,
-        hostEnvironment,
-      }).pipe(Effect.provideService(Path.Path, path));
-      return sharesPrimaryHome;
-    }
-    return false;
-  });
-
   const resolveCustomApiSessionAttributions = Effect.fn(
     "UsageService.resolveCustomApiSessionAttributions",
   )(function* (settings: ServerSettingsValue) {
@@ -1962,10 +1924,7 @@ export const make = Effect.gen(function* () {
       ) {
         continue;
       }
-      const instanceId = ProviderInstanceId.make(id);
-      if (!(yield* customApiInstanceUsesSharedDirectory(instanceId, instance))) {
-        continue;
-      }
+      // An account now using an isolated home can still own earlier primary-home sessions.
       const baseUrl =
         typeof instance.config === "object" &&
         instance.config !== null &&
@@ -1983,22 +1942,21 @@ export const make = Effect.gen(function* () {
         },
       });
     }
-    if (instances.size === 0 || Option.isNone(sqlClient)) {
+    const retired = Object.entries(settings.retiredProviderInstances ?? {}).flatMap(
+      ([id, instance]) => (instance.customApi ? [id] : []),
+    );
+    if ((instances.size === 0 && retired.length === 0) || Option.isNone(sqlClient)) {
       return { attributed, suppressed, digest: "" };
     }
-    const idsJson = encodeCustomApiInstanceIds([...instances.keys()]);
+    const idsJson = encodeCustomApiInstanceIds([...instances.keys(), ...retired]);
     const rows = yield* sqlClient.value<{
       readonly provider_instance_id: string;
       readonly driver: string;
-      readonly native_id: string;
+      readonly native_id: string | null;
     }>`
-      SELECT
-        provider_instance_id,
-        driver,
-        json_extract(payload_json, '$.nativeThreadRef.nativeId') AS native_id
-      FROM orchestration_v2_projection_provider_threads
+      SELECT DISTINCT provider_instance_id, driver, native_id
+      FROM (${nativeSessionOwners(sqlClient.value)})
       WHERE provider_instance_id IN (SELECT value FROM json_each(${idsJson}))
-        AND json_extract(payload_json, '$.nativeThreadRef.nativeId') IS NOT NULL
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.catchCause(() =>
@@ -2006,7 +1964,7 @@ export const make = Effect.gen(function* () {
           [] as ReadonlyArray<{
             readonly provider_instance_id: string;
             readonly driver: string;
-            readonly native_id: string;
+            readonly native_id: string | null;
           }>,
         ),
       ),
@@ -2018,9 +1976,8 @@ export const make = Effect.gen(function* () {
         row.driver === "claudeAgent" ? "claude" : row.driver === "codex" ? "codex" : null;
       if (usageProvider === null) continue;
       const entry = instances.get(row.provider_instance_id);
-      if (entry === undefined) continue;
       const key = `${usageProvider}\u0000${row.native_id}`;
-      if (entry.allowed) {
+      if (entry?.allowed) {
         attributed.set(key, entry.attribution);
         digestParts.push(`${key}=${row.provider_instance_id}`);
       } else {

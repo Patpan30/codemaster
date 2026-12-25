@@ -11,6 +11,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
   defaultInstanceIdForDriver,
+  isCustomApiConfig,
   isProviderDriverKind,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -269,11 +270,10 @@ export function applyProviderInstanceMutation(
   }
   const driver = providerInstances[mutation.instanceId]?.driver;
   delete providerInstances[mutation.instanceId];
-  // Resetting a built-in default keeps its per-project switches; a custom id may be reused.
+  // Resetting a built-in default keeps its per-project switches.
   if (driver === undefined || mutation.instanceId === defaultInstanceIdForDriver(driver)) {
     return { ...settings, providerInstances };
   }
-  // A new instance given the same id must not inherit the removed one's per-project switch.
   const projectSettingsOverrides = { ...settings.projectSettingsOverrides };
   for (const [projectId, entry] of Object.entries(settings.projectSettingsOverrides)) {
     if (entry?.providerInstances?.[mutation.instanceId] === undefined) continue;
@@ -282,6 +282,42 @@ export function applyProviderInstanceMutation(
   }
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
+
+// Both an account mutation and replacement of the whole settings map can remove a provider.
+const preserveProviderIdentities = Effect.fnUntraced(function* (
+  current: ServerSettings,
+  next: ServerSettings,
+  settingsPath: string,
+) {
+  if (current.providerInstances === next.providerInstances) return next;
+  for (const id of Object.keys(next.providerInstances)) {
+    if (
+      !Object.hasOwn(current.providerInstances, id) &&
+      Object.hasOwn(current.retiredProviderInstances ?? {}, id)
+    ) {
+      return yield* new ServerSettingsError({
+        settingsPath,
+        operation: "create-provider-instance",
+        providerInstanceId: ProviderInstanceId.make(id),
+      });
+    }
+  }
+  const removed = Object.entries(current.providerInstances).filter(
+    ([id, { driver }]) =>
+      (driver === "claudeAgent" || driver === "codex") &&
+      id !== defaultInstanceIdForDriver(driver) &&
+      !Object.hasOwn(next.providerInstances, id),
+  );
+  if (removed.length === 0) return next;
+  const retired = { ...current.retiredProviderInstances };
+  for (const [id, instance] of removed) {
+    retired[ProviderInstanceId.make(id)] = {
+      driver: instance.driver,
+      customApi: isCustomApiConfig(instance.config),
+    };
+  }
+  return { ...next, retiredProviderInstances: retired };
+});
 
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
@@ -408,7 +444,11 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
-        Effect.flatMap(update),
+        Effect.flatMap((current) =>
+          update(current).pipe(
+            Effect.flatMap((next) => preserveProviderIdentities(current, next, "test settings")),
+          ),
+        ),
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
         Effect.map(resolveTextGenerationProvider),
@@ -1554,9 +1594,14 @@ const make = Effect.gen(function* () {
           });
         }
         // After vetting, which can keep stored variables a policy hides from clients.
+        const withIdentities = yield* preserveProviderIdentities(
+          current,
+          vettedProviders.settings,
+          settingsPath,
+        );
         const persisted = yield* persistSettingsSecrets(
           current,
-          withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
+          withoutRemovedSecretProviderReferences(current, withIdentities),
         );
         const next = yield* normalizeServerSettings(persisted.settings);
         const resolved = yield* Effect.uninterruptibleMask(() =>

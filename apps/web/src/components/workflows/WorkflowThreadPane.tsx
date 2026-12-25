@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -75,7 +76,11 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
     </p>
   ) : (
     // The attribute is how the embedded chat knows the keyboard is meant for it.
-    <div data-side-chat-pane className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-side-chat-pane
+      data-side-thread-key={scopedThreadKey(threadRef)}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <BackgroundThreadContext value>
         <ComposerHandleContext value={null}>
           <ChatView

@@ -53,6 +53,9 @@ export function useComposerProviderModel(
     threadStarted,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
+  const draftInstanceId = draftModelSelectionApplies(draftModelState, threadStarted)
+    ? draftModelState.activeProvider
+    : null;
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
     providerStatuses,
     settings,
@@ -60,14 +63,13 @@ export function useComposerProviderModel(
   );
   const selection = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
-    candidateInstanceIds: [
-      draftModelSelectionApplies(draftModelState, threadStarted)
-        ? draftModelState.activeProvider
-        : null,
-      ...candidateInstanceIds,
-    ],
+    candidateInstanceIds: [draftInstanceId, ...candidateInstanceIds],
     lockedProvider,
-    lockedInstanceId: threadStarted ? lockedInstanceId : null,
+    lockedInstanceId: threadStarted
+      ? lockedInstanceId
+      : draftModelState.modelSelectionExplicit
+        ? draftInstanceId
+        : null,
   });
   const selectedInstanceId =
     selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;
@@ -95,6 +97,12 @@ export function useComposerProviderModel(
   return {
     providerInstanceEntries,
     ...selection,
+    /** What the chat asked for, while no account can run it. The picker then names this instead. */
+    unavailableModelSelection: selection.selectedProviderEntry
+      ? null
+      : ((draftInstanceId
+          ? draftModelState.modelSelectionByProvider[draftInstanceId]
+          : undefined) ?? threadModelSelection),
     selectedInstanceId,
     selectedProvider,
     selectedProviderModels,

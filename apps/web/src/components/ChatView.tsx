@@ -277,11 +277,9 @@ import { useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
-  resolveCycleAccountTarget,
   resolveProjectDefaultProviderModelSelection,
   shouldShowInstanceBadge,
 } from "../providerInstances";
-import { resolveAppModelSelectionForInstance } from "../modelSelection";
 import {
   useClientSettings,
   useClientSettingsHydrated,
@@ -429,7 +427,6 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
-import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
   deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
@@ -1611,9 +1608,10 @@ export default function ChatView(props: ChatViewProps) {
       : providersByEnvironment.get(providerEnvironmentId)) ?? EMPTY_PROVIDERS,
     gitCwd,
   );
+  const threadStarted = threadHasStarted(activeThread);
   const composerModelSelectionApplies = draftModelSelectionApplies(
     { modelSelectionExplicit: composerModelSelectionExplicit },
-    threadHasStarted(activeThread),
+    threadStarted,
   );
   const selectedProviderByThreadId = composerModelSelectionApplies ? composerActiveProvider : null;
   // A handoff can start in the detail projection before the shell catches up.
@@ -1631,7 +1629,9 @@ export default function ChatView(props: ChatViewProps) {
   const lockedProvider = deriveLockedProvider({
     thread: activeThread,
     selectedProvider: selectedProviderByThreadId,
-    threadProvider,
+    threadProvider: threadProvider
+      ? (settings.retiredProviderInstances?.[threadProvider]?.driver ?? threadProvider)
+      : null,
     providers: providerStatuses,
   });
   const modelPickerLockedProvider = supportsProviderSwitchingViaHandoff ? null : lockedProvider;
@@ -1728,9 +1728,11 @@ export default function ChatView(props: ChatViewProps) {
       activeProjectDefaultModelSelection?.instanceId,
     ],
     lockedProvider,
-    lockedInstanceId: lockedProvider
+    lockedInstanceId: threadStarted
       ? (activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId)
-      : null,
+      : composerModelSelectionExplicit
+        ? selectedProviderByThreadId
+        : null,
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
@@ -2143,14 +2145,8 @@ export default function ChatView(props: ChatViewProps) {
     availableEditors,
     openInCwd: gitCwd,
   });
-  const manualCompactionProviderAvailable = hasAvailableCompactionProvider({
-    providers: providerInstanceEntries,
-    driverKind: selectedProvider,
-    instanceId: activeProviderInstanceId,
-    lockedInstanceId: lockedProvider
-      ? (activeRuntime?.providerInstanceId ?? activeThread?.modelSelection.instanceId ?? null)
-      : null,
-  });
+  const manualCompactionProviderAvailable =
+    activeProviderStatus?.slashCommands.some((command) => command.name === "compact") === true;
   const [resumeCompactionPermanentlyDismissed, setResumeCompactionPermanentlyDismissed] =
     useLocalStorage(
       `t3code:resume-compaction-dismissed:${environmentId}:${activeProviderInstanceId ?? "claudeAgent"}`,
@@ -3162,10 +3158,14 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  // An agent may have moved the thread since, but the account that ran out decides who takes over.
+  const limitedSelection = limitRecoveryRun
+    ? serverProjection?.runs.find((run) => run.id === limitRecoveryRun.runId)?.modelSelection
+    : undefined;
   const limitFailoverDeadlines = (() => {
-    if (limitRecoveryRun === null || activeThreadShell === null) return EMPTY_DEADLINES;
+    if (limitRecoveryRun === null || limitedSelection === undefined) return EMPTY_DEADLINES;
     const currentDriver = providerStatuses.find(
-      (entry) => entry.instanceId === activeThreadShell.modelSelection.instanceId,
+      (entry) => entry.instanceId === limitedSelection.instanceId,
     )?.driver;
     const deadlines: number[] = [];
     for (const provider of providerStatuses) {
@@ -3180,10 +3180,13 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const limitFailoverNowMs = useNowAfterDeadlines(limitFailoverDeadlines);
   const limitFailoverCandidate =
-    limitRecoveryRun !== null && activeThreadShell !== null
+    limitRecoveryRun !== null &&
+    activeThreadShell !== null &&
+    limitedSelection !== undefined &&
+    limitedSelection.instanceId === serverProjection?.thread.providerInstanceId
       ? (resolveHealthySiblingAccounts({
           providers: providerStatuses,
-          currentSelection: activeThreadShell.modelSelection,
+          currentSelection: limitedSelection,
           settings,
           projectId: activeThreadShell.projectId,
           now: limitFailoverNowMs,
@@ -3214,6 +3217,7 @@ export default function ChatView(props: ChatViewProps) {
               input: {
                 threadId: activeThreadShell.id,
                 manualContinuationOfRunId: limitRecoveryRun.runId,
+                accountFailover: true,
                 message: {
                   messageId: newMessageId(),
                   role: "user",
@@ -3479,38 +3483,6 @@ export default function ChatView(props: ChatViewProps) {
         );
         const next = logicalProjectEnvironments[(index + 1) % logicalProjectEnvironments.length];
         if (next) onEnvironmentChangeStable(next.environmentId);
-      },
-      "composer.cycleAccount": ({ event }) => {
-        const lockedContinuationKey =
-          !supportsProviderSwitchingViaHandoff && activeRuntime?.providerInstanceId
-            ? providerInstanceEntries.find(
-                (entry) => entry.instanceId === activeRuntime.providerInstanceId,
-              )?.continuationGroupKey
-            : undefined;
-        const target = resolveCycleAccountTarget({
-          entries: providerInstanceEntries,
-          currentInstanceId: activeProviderInstanceId ?? null,
-          lockedProvider: modelPickerLockedProvider,
-          lockedContinuationGroupKey: lockedContinuationKey,
-          hasMultipleSelections: multipleModelSelections !== null,
-        });
-        if (!target) return false;
-        if (event.repeat) return;
-        const preferredModel =
-          resolveAppModelSelectionForInstance(
-            target.next.instanceId,
-            settings,
-            providerStatuses,
-            activeUsageModel,
-          ) ?? "";
-        if (!preferredModel) return false;
-        const switched = onProviderModelSelectStable(target.next.instanceId, preferredModel);
-        if (switched) {
-          toastManager.add({
-            type: "info",
-            title: gt`Switched to ${{ account: target.next.displayName }}`,
-          });
-        }
       },
       "thread.steerQueuedMessage": ({ event }) => {
         if (event.isComposing || event.keyCode === 229) return false;
@@ -4674,7 +4646,10 @@ export default function ChatView(props: ChatViewProps) {
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
-                                providerCatalogKnown={serverConfig !== null}
+                                providerCatalogKnown={
+                                  serverConfig !== null &&
+                                  !(threadDetailLoading && serverProjection === null)
+                                }
                                 activeProjectDefaultModelSelection={
                                   activeProjectDefaultModelSelection
                                 }

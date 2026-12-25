@@ -4,7 +4,6 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { isCustomApiAuth } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -60,8 +59,6 @@ export interface ProviderAdapterRegistryV2Shape {
     },
     ProviderAdapterRegistryV2Error
   >;
-  /** Whether an account is a custom API, known even while it cannot run. Undefined once removed. */
-  readonly isCustomApi?: (instanceId: ProviderInstanceId) => Effect.Effect<boolean | undefined>;
 }
 
 export class ProviderAdapterRegistryV2 extends Context.Service<
@@ -181,14 +178,6 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           ...(instance.isCustomApi === true ? { isCustomApi: true } : {}),
           capabilities,
         };
-      }),
-      isCustomApi: Effect.fn("ProviderAdapterRegistry.isCustomApi")(function* (instanceId) {
-        const instance = yield* instances.getInstance(instanceId);
-        if (instance !== undefined) return instance.isCustomApi === true;
-        const unavailable = (yield* instances.listUnavailable).find(
-          (snapshot) => snapshot.instanceId === instanceId,
-        );
-        return unavailable && isCustomApiAuth(unavailable.auth);
       }),
     });
   }),

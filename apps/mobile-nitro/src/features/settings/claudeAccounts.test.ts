@@ -21,6 +21,9 @@ describe("planClaudeAccountSave", () => {
       planClaudeAccountSave(
         {
           providerInstances,
+          retiredProviderInstances: {
+            [ProviderInstanceId.make("claudeAgent_work_2")]: { driver: claude, customApi: true },
+          },
           policy: undefined,
           instanceId: null,
           draft: { name, configDir },
@@ -31,7 +34,7 @@ describe("planClaudeAccountSave", () => {
     expect(plan(" Work ", " ~/.claude-willy ")).toEqual({
       mutation: {
         operation: "create",
-        instanceId: "claudeAgent_work_2",
+        instanceId: "claudeAgent_work_3",
         instance: {
           driver: "claudeAgent",
           enabled: true,

@@ -17,6 +17,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -33,6 +34,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { managedProviderInstanceDirName } from "../provider/Drivers/ClaudeHomeLayout.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
@@ -43,6 +45,7 @@ interface ScannerTestInput {
   readonly importedWorkspaceRoots?: ReadonlyArray<string>;
   readonly configBaseDir?: string;
   readonly providerInstances?: ContractServerSettings["providerInstances"];
+  readonly retiredProviderInstances?: ContractServerSettings["retiredProviderInstances"];
   readonly importedTranscripts?: {
     readonly cwd: string;
     readonly sources: ReadonlyArray<AgentSessionImportSource>;
@@ -110,6 +113,9 @@ const layerScannerTest = (input: ScannerTestInput) =>
     Layer.provideMerge(
       Layer.mergeAll(
         ServerSettings.layerTest({
+          ...(input.retiredProviderInstances && {
+            retiredProviderInstances: input.retiredProviderInstances,
+          }),
           providerInstances: {
             [ProviderInstanceId.make("claudeAgent")]: {
               driver: ProviderDriverKind.make("claudeAgent"),
@@ -1296,34 +1302,86 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const customHome = yield* makeTempDir("t3code-codex-custom-");
         const workspace = yield* makeTempDir("t3code-workspace-");
 
-        yield* writeTranscript({
-          filePath: path.join(customHome, "sessions", "2026", "08", "24", "rollout-custom.jsonl"),
-          contents: [
-            encodeTranscriptRecord({
-              type: "session_meta",
-              payload: { id: "custom-session", cwd: workspace },
-            }),
-            encodeTranscriptRecord({
-              type: "event_msg",
-              payload: { type: "user_message", message: "Use my work account" },
-            }),
-          ].join("\n"),
-          mtimeMs: nowMs,
-        });
+        for (const [home, id, mtimeMs] of [
+          [customHome, "custom-session", nowMs],
+          [codexHomePath, "before-isolation", nowMs - 1_000],
+        ] as const) {
+          yield* writeTranscript({
+            filePath: path.join(home, "sessions", "2026", "08", "24", "rollout-custom.jsonl"),
+            contents: [
+              encodeTranscriptRecord({
+                type: "session_meta",
+                payload: { id, cwd: workspace },
+              }),
+              encodeTranscriptRecord({
+                type: "event_msg",
+                payload: { type: "user_message", message: "Use my work account" },
+              }),
+            ].join("\n"),
+            mtimeMs,
+          });
+        }
 
-        const threads = yield* runRecentThreads({
+        const configBaseDir = yield* makeTempDir("t3code-scanner-base-");
+        const moved = ProviderInstanceId.make("codex-moved");
+        if (symlinksSupported) {
+          const fs = yield* FileSystem.FileSystem;
+          const shadow = path.join(
+            configBaseDir,
+            "userdata",
+            "providers",
+            "codex",
+            "accounts",
+            managedProviderInstanceDirName(moved),
+            "shadow",
+          );
+          yield* fs.makeDirectory(shadow, { recursive: true });
+          yield* fs.symlink(path.join(codexHomePath, "sessions"), path.join(shadow, "sessions"));
+        }
+
+        const outcomes = yield* runRecentThreadOutcomes({
+          configBaseDir,
           claudeHomePath,
           codexHomePath,
           workspaceRoot: workspace,
+          retiredProviderInstances: {
+            [ProviderInstanceId.make("codex-retired")]: {
+              driver: ProviderDriverKind.make("codex"),
+              customApi: true,
+            },
+            [ProviderInstanceId.make("claude-retired")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              customApi: true,
+            },
+          },
           providerInstances: {
+            [moved]: {
+              driver: ProviderDriverKind.make("codex"),
+              config: { isolationMode: "isolated", customApiEnabled: true },
+            },
             [ProviderInstanceId.make("codex-work")]: {
               driver: ProviderDriverKind.make("codex"),
+              config: { homePath: customHome },
+            },
+            // Turned off, it still owns the sessions its threads ran in the shared home.
+            [ProviderInstanceId.make("codex-work-api")]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: false,
               config: { homePath: customHome },
             },
           },
         });
 
-        expect(threads[0]?.providerInstanceId).toBe("codex-work");
+        expect(outcomes).toMatchObject([
+          {
+            thread: { providerInstanceId: "codex-work" },
+            homeInstanceIds: ["codex-work", "codex-work-api", "codex-retired"],
+          },
+          {
+            thread: { providerInstanceId: "codex" },
+            homeInstanceIds: ["codex", ...(symlinksSupported ? [moved] : []), "codex-retired"],
+          },
+        ]);
       }),
     );
 

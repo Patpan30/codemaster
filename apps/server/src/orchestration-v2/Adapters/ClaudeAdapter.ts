@@ -500,6 +500,8 @@ const CLAUDE_STDERR_TAIL_LENGTH = 2_048;
 const CLAUDE_STDERR_DRAIN_TIMEOUT = Duration.seconds(1);
 // How often a working CLI's process tree is recorded when no agent scope will stop what it leaves.
 const CLAUDE_DESCENDANT_POLL = "1 second";
+// How long a turn's end waits for its last process tree read, which macOS can stall for seconds.
+const CLAUDE_SETTLE_WAIT = "1 second";
 // Names one CLI in the environment of every process it starts, so a detached job is found by it.
 const CLAUDE_CLI_MARKER_ENV = "T3CODE_CLAUDE_CLI";
 const CLAUDE_FORKED_SKILL_TRANSCRIPT_POLL = "1 second";
@@ -732,14 +734,15 @@ function claudeDescendants(
 }
 
 /** What one CLI started, validated by pid and start time on every successful read. */
-function makeClaudeDescendantTracker(cliPid: number) {
+function makeClaudeDescendantTracker(cliPid: number, spawnedAtSeconds: number) {
   const tracked = new Map<number, ClaudeProcessRow>();
   let cliStartSeconds: number | undefined;
   const record = (table: ClaudeProcessTable, cliRunning: boolean) => {
     // An empty table means the read failed. Keep the previous observations for a later read.
     if (table.byPid.size === 0) return;
-    if (cliRunning) cliStartSeconds ??= table.byPid.get(cliPid)?.startTimeSeconds;
-    const roots = cliRunning ? [cliPid] : [];
+    const cli = cliRunning ? table.byPid.get(cliPid) : undefined;
+    cliStartSeconds ??= cli?.startTimeSeconds;
+    const roots = cli && cli.startTimeSeconds === cliStartSeconds ? [cliPid] : [];
     for (const [pid, row] of tracked) {
       const current = table.byPid.get(pid);
       if (
@@ -763,16 +766,14 @@ function makeClaudeDescendantTracker(cliPid: number) {
   return {
     tracked: tracked as ReadonlyMap<number, ClaudeProcessRow>,
     record,
-    /** Processes the table lists that started no earlier than the CLI, other than its tree. */
+    // A CLI can exit before its first listing. The spawn time bounds the marker check in that case.
     startedSince: (table: ClaudeProcessTable) =>
-      cliStartSeconds === undefined
-        ? []
-        : [...table.byPid.values()].filter(
-            (row) =>
-              row.pid !== cliPid &&
-              !tracked.has(row.pid) &&
-              row.startTimeSeconds >= cliStartSeconds!,
-          ),
+      [...table.byPid.values()].filter(
+        (row) =>
+          row.pid !== cliPid &&
+          !tracked.has(row.pid) &&
+          row.startTimeSeconds >= (cliStartSeconds ?? spawnedAtSeconds),
+      ),
   };
 }
 
@@ -791,6 +792,21 @@ export function makeClaudeDescendantPoll(
   const indexedTable = readProcessTable.pipe(Effect.map(indexClaudeProcessTable));
   const read = <A>(apply: (table: ClaudeProcessTable) => A) =>
     reading.withPermits(1)(indexedTable.pipe(Effect.map(apply)));
+  // Turns that end before a read begins share it, so stalled reads cannot pile up.
+  const settling = new Set<ReturnType<typeof makeClaudeDescendantTracker>>();
+  let queuedRead: Fiber.Fiber<void> | undefined;
+  const settleRead = reading.withPermits(1)(
+    Effect.gen(function* () {
+      queuedRead = undefined;
+      if (settling.size === 0) return;
+      // A CLI can exit while the listing is in flight. Keep its tree from this snapshot
+      // so the exit read can still identify a child that has since been reparented.
+      const ended = [...settling];
+      settling.clear();
+      const table = yield* indexedTable;
+      for (const tracker of ended) tracker.record(table, true);
+    }),
+  );
   return {
     // A table read before a CLI started may list an older process under its pid, so a poll records
     // only into the CLIs working when its read began.
@@ -803,28 +819,36 @@ export function makeClaudeDescendantPoll(
                 const working = [...live];
                 return indexedTable.pipe(
                   Effect.map((rows) => {
-                    for (const tracker of working)
-                      if (live.has(tracker)) tracker.record(rows, true);
+                    for (const tracker of working) tracker.record(rows, true);
                   }),
                 );
               }),
             )
             .pipe(Effect.withSpan("ClaudeAgentSdkQueryRunner.trackDescendants")),
     ),
-    track: (cliPid: number) => {
-      const tracker = makeClaudeDescendantTracker(cliPid);
+    track: (cliPid: number, spawnedAtSeconds: number) => {
+      const tracker = makeClaudeDescendantTracker(cliPid, spawnedAtSeconds);
       let exited = false;
-      const refresh = read((rows) => void tracker.record(rows, !exited));
       return {
         tracked: tracker.tracked,
-        refresh,
+        refresh: reading.withPermits(1)(
+          Effect.suspend(() =>
+            exited
+              ? Effect.void
+              : indexedTable.pipe(Effect.map((rows) => tracker.record(rows, true))),
+          ),
+        ),
         /** Polls this CLI from now until its turn settles. */
         work: () => {
           if (!exited) live.add(tracker);
         },
-        settle: Effect.suspend(() => {
+        /** Reads the tree once more. A read that outlasts the wait still records when it ends. */
+        settle: Effect.gen(function* () {
           live.delete(tracker);
-          return exited ? Effect.void : refresh;
+          if (exited) return;
+          settling.add(tracker);
+          queuedRead ??= yield* Effect.forkDetach(settleRead);
+          yield* Fiber.await(queuedRead).pipe(Effect.timeoutOption(CLAUDE_SETTLE_WAIT));
         }),
         /**
          * Reads the table after the CLI exited: what it left that is still the same process, and
@@ -833,6 +857,7 @@ export function makeClaudeDescendantPoll(
         leftovers: Effect.sync(() => {
           exited = true;
           live.delete(tracker);
+          settling.delete(tracker);
         }).pipe(
           Effect.andThen(
             read((rows) => {
@@ -1699,6 +1724,7 @@ export const makeClaudeQueryRunner = (
     // re-parented once the CLI exits. So the CLI's tree is recorded while it runs, and what is
     // still the same process (pid and start time) is stopped after it exits.
     const descendantPoll = makeClaudeDescendantPoll(readProcessTable);
+    const clock = yield* Clock.Clock;
     // One poll serves every CLI. The first tracked CLI starts it; it stops once none is left.
     let polling: Fiber.Fiber<unknown> | undefined;
     const startPolling = () => {
@@ -1757,8 +1783,8 @@ export const makeClaudeQueryRunner = (
           Effect.orElseSucceed(() => []),
         );
     };
-    const trackDescendants = (cliPid: number, marker: string) => {
-      const tracker = descendantPoll.track(cliPid);
+    const trackDescendants = (cliPid: number, marker: string, spawnedAtSeconds: number) => {
+      const tracker = descendantPoll.track(cliPid, spawnedAtSeconds);
       const work = () => {
         tracker.work();
         startPolling();
@@ -1883,6 +1909,7 @@ export const makeClaudeQueryRunner = (
             let stderrDone = () => {};
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             const cliId = NodeCrypto.randomUUID();
+            const spawnedAtSeconds = Math.floor(clock.currentTimeMillisUnsafe() / 1000);
             const child = spawnClaudeProcessGroup(
               unit === undefined
                 ? {
@@ -1904,7 +1931,11 @@ export const makeClaudeQueryRunner = (
                   input.untracked ? undefined : input.threadId,
                 );
                 if (unregister) child.once("exit", unregister);
-                const tracker = trackDescendants(pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
+                const tracker = trackDescendants(
+                  pid,
+                  `${CLAUDE_CLI_MARKER_ENV}=${cliId}`,
+                  spawnedAtSeconds,
+                );
                 child.once("exit", () => runFork(tracker.stop));
                 descendants = tracker;
               };
@@ -2097,7 +2128,7 @@ export const makeClaudeQueryRunner = (
               }
             }),
           ),
-          // The result waits for the turn's last tree read, so a session closed on it keeps that job.
+          // The result waits briefly for the turn's last tree read, so a session closed on it keeps that job.
           Stream.tap((message) =>
             descendants === undefined
               ? Effect.void

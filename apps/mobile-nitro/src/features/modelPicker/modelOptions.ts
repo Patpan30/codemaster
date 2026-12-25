@@ -2,6 +2,7 @@ import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients"
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isManagedDriverAllowed,
+  isProviderAvailable,
   isProviderDriverKind,
   resolveReportedProviderEnabled,
   type ModelCapabilities,
@@ -12,7 +13,6 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
-import { areAuthTypesSwitchCompatible } from "@t3tools/shared/usageLimits";
 
 export type ModelOption = {
   readonly key: string;
@@ -71,30 +71,23 @@ export function findModelOption(
 /**
  * The models a thread may switch to, as apps/mobile's buildModelOptions lists them: providers the
  * policy allows, enabled for the project, installed and signed in; hidden models left out unless
- * selected; each provider's saved order. The current selection is always listed. The server won't
- * move a started thread, on account `startedInstanceId`, between a custom API and other accounts.
+ * selected; each provider's saved order.
  */
 export function buildModelOptions(
   config: ServerConfig | null,
   current: ModelSelection | null,
   projectId: ProjectId | null,
-  startedInstanceId?: ModelSelection["instanceId"],
 ): ReadonlyArray<ModelOption> {
-  if (config === null) return computeModelOptions(config, current, projectId, startedInstanceId);
+  if (config === null) return computeModelOptions(config, current, projectId);
   let byArguments = modelOptionsCache.get(config);
   if (!byArguments) {
     byArguments = new Map();
     modelOptionsCache.set(config, byArguments);
   }
-  const key = JSON.stringify([
-    current?.instanceId ?? null,
-    current?.model ?? null,
-    projectId,
-    startedInstanceId ?? null,
-  ]);
+  const key = JSON.stringify([current?.instanceId ?? null, current?.model ?? null, projectId]);
   let options = byArguments.get(key);
   if (!options) {
-    options = computeModelOptions(config, current, projectId, startedInstanceId);
+    options = computeModelOptions(config, current, projectId);
     byArguments.set(key, options);
   }
   return options;
@@ -109,14 +102,9 @@ function computeModelOptions(
   config: ServerConfig | null,
   current: ModelSelection | null,
   projectId: ProjectId | null,
-  startedInstanceId: ModelSelection["instanceId"] | undefined,
 ): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
-  const threadProvider = config?.providers.find(
-    (provider) => provider.instanceId === startedInstanceId,
-  );
   const usable = (provider: Provider) =>
-    (!threadProvider || areAuthTypesSwitchCompatible(threadProvider.auth, provider.auth)) &&
     (!isProviderDriverKind(provider.driver) ||
       isManagedDriverAllowed(config?.managedPolicy, provider.driver)) &&
     (config?.settings
@@ -124,7 +112,7 @@ function computeModelOptions(
       : provider.enabled) &&
     provider.installed &&
     provider.auth.status !== "unauthenticated" &&
-    !(provider.driver === "antigravity" && provider.availability === "unavailable");
+    isProviderAvailable(provider);
 
   for (const provider of config?.providers ?? []) {
     if (!usable(provider)) continue;
@@ -206,10 +194,6 @@ export function withOption(
   };
 }
 
-/**
- * apps/mobile's isModelSelectionUnavailable: the selection's provider is off for the project,
- * barred by policy, or an Antigravity model it can no longer run.
- */
 export function isModelSelectionUnavailable(
   config: ServerConfig | null,
   selection: ModelSelection | null,
@@ -219,36 +203,21 @@ export function isModelSelectionUnavailable(
   const provider = config.providers.find(
     (candidate) => candidate.instanceId === selection.instanceId,
   );
-  const projectOverride =
-    projectId && config.settings
-      ? config.settings.projectSettingsOverrides[projectId]?.providerInstances?.[
-          selection.instanceId
-        ]?.enabled
-      : undefined;
-  if (projectOverride === false) return true;
+  if (!provider || !isProviderAvailable(provider)) return true;
+  const enabled = config.settings
+    ? resolveReportedProviderEnabled(config.settings, projectId, provider)
+    : provider.enabled;
+  if (!enabled) return true;
   if (
-    provider !== undefined &&
-    !(config.settings
-      ? resolveReportedProviderEnabled(config.settings, projectId, provider)
-      : provider.enabled)
-  ) {
-    return true;
-  }
-  const driver =
-    provider?.driver ?? config.settings?.providerInstances[selection.instanceId]?.driver;
-  if (
-    driver !== undefined &&
-    isProviderDriverKind(driver) &&
-    !isManagedDriverAllowed(config.managedPolicy, driver)
+    isProviderDriverKind(provider.driver) &&
+    !isManagedDriverAllowed(config.managedPolicy, provider.driver)
   ) {
     return true;
   }
   return (
-    driver === "antigravity" &&
-    (!provider ||
-      !provider.installed ||
+    provider.driver === "antigravity" &&
+    (!provider.installed ||
       provider.auth.status === "unauthenticated" ||
-      provider.availability === "unavailable" ||
       !findSelectedModel(provider, selection.model))
   );
 }

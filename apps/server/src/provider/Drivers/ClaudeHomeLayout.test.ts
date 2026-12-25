@@ -131,6 +131,39 @@ it.layer(NodeServices.layer)("ClaudeHomeLayout", (it) => {
           yield* fileSystem.exists(path.join(shadowDir, "projects", "repo", "session-1.jsonl")),
         ).toBe(true);
 
+        // The CLI saves this file by renaming a new one over it, which replaces the link.
+        const marketplaces = path.join("plugins", "known_marketplaces.json");
+        yield* writeTextFile(path.join(primaryClaudeDir, marketplaces), "{}\n");
+        yield* materializeClaudeHomeLayout(personalLayout);
+        yield* fileSystem.remove(path.join(shadowDir, marketplaces));
+        yield* writeTextFile(path.join(shadowDir, marketplaces), '{"refreshed":{}}\n');
+        yield* materializeClaudeHomeLayout(personalLayout);
+        expect(yield* fileSystem.readFileString(path.join(shadowDir, marketplaces))).toBe(
+          '{"refreshed":{}}\n',
+        );
+
+        const installed = path.join(shadowDir, "plugins", "installed_plugins.json");
+        yield* fileSystem.remove(installed);
+        yield* materializeClaudeHomeLayout(personalLayout).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fileSystem,
+            symlink: (target, link) =>
+              link === installed
+                ? fileSystem
+                    .writeFileString(link, '{"local":true}\n')
+                    .pipe(Effect.andThen(fileSystem.symlink(target, link)))
+                : fileSystem.symlink(target, link),
+          }),
+        );
+        expect(yield* fileSystem.readFileString(installed)).toBe('{"local":true}\n');
+        if (!(yield* HostProcess.isWindows)) {
+          yield* fileSystem.remove(installed);
+          yield* fileSystem.makeDirectory(installed);
+          const conflict = yield* materializeClaudeHomeLayout(personalLayout).pipe(Effect.flip);
+          expect(conflict._tag).toBe("ClaudeShadowHomeEntryConflictError");
+          yield* fileSystem.remove(installed, { recursive: true });
+        }
+
         // Rejects a symlinked private credential file so two accounts can never silently share tokens.
         yield* fileSystem.symlink(
           path.join(primaryClaudeDir, ".credentials.json"),

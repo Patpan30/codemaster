@@ -12,6 +12,7 @@ import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
+import { isCustomApiAuth } from "@t3tools/shared/usageLimits";
 
 import { isReasoningSelect } from "./modelTraits.ts";
 import type { ThreadStructure } from "./state/models.ts";
@@ -63,7 +64,10 @@ export function resolvePendingHandoff(
   const target = providers.find((provider) => provider.instanceId === selection.instanceId);
   const needsHandoff =
     from.instanceId !== selection.instanceId &&
-    (source?.continuation?.groupKey === undefined ||
+    // The server starts a new session for these even when both accounts share a folder.
+    (isCustomApiAuth(source?.auth) ||
+      isCustomApiAuth(target?.auth) ||
+      source?.continuation?.groupKey === undefined ||
       source.driver !== target?.driver ||
       source.continuation.groupKey !== target.continuation?.groupKey);
   return needsHandoff ? { from: [from], to: selection } : null;

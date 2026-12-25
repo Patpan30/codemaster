@@ -574,11 +574,17 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'node "$1/job.cjs" & echo $! > "$1/leftover.pid"' sh "$dir"`,
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
+      // macOS can hide the marker on /bin/sleep. Open the FIFO in the marked process
+      // so the test only closes the session after that process has started.
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "job.cjs"),
+        'require("node:fs").openSync(__dirname + "/alive", "w"); setTimeout(() => {}, 600_000);',
+      );
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -625,7 +631,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         [processRow(1000, 10, 0), ...unrelated, orphan],
         [...unrelated, orphan],
       ];
-      const tracker = makeClaudeDescendantPoll(Effect.sync(() => tables.shift() ?? [])).track(1000);
+      const tracker = makeClaudeDescendantPoll(Effect.sync(() => tables.shift() ?? [])).track(
+        1000,
+        0,
+      );
       return Effect.gen(function* () {
         yield* tracker.refresh;
         yield* tracker.refresh;
@@ -651,8 +660,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         ];
       }),
     );
-    const first = descendantPoll.track(1000);
-    const second = descendantPoll.track(2000);
+    const first = descendantPoll.track(1000, 0);
+    const second = descendantPoll.track(2000, 0);
     return Effect.gen(function* () {
       first.work();
       second.work();
@@ -676,6 +685,83 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       assert.strictEqual(reads, 3);
     });
   });
+
+  it.effect(
+    "keeps jobs seen before the CLI exited even if the process table arrives after exit",
+    () =>
+      Effect.gen(function* () {
+        const listed = yield* Deferred.make<void>();
+        const tables = [
+          [processRow(1000, 10, 0), processRow(1100, 1000, 1)],
+          [processRow(1100, 1, 1)],
+        ];
+        const tracker = makeClaudeDescendantPoll(
+          Effect.map(Deferred.await(listed), () => tables.shift() ?? []),
+        ).track(1000, 0);
+        const settled = yield* Effect.forkChild(tracker.settle);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(settled);
+        assert.strictEqual(tracker.tracked.size, 0);
+
+        const closing = yield* Effect.forkChild(tracker.leftovers, { startImmediately: true });
+        yield* Deferred.succeed(listed, undefined);
+        assert.deepStrictEqual(
+          (yield* Fiber.join(closing)).tracked.map((row) => row.pid),
+          [1100],
+        );
+      }),
+  );
+
+  it.effect("checks for marked jobs when the CLI exits before its first process listing", () =>
+    Effect.gen(function* () {
+      const listed = yield* Deferred.make<void>();
+      const orphan = processRow(1100, 1, 6);
+      const tracker = makeClaudeDescendantPoll(
+        Effect.as(Deferred.await(listed), [processRow(900, 1, 4), orphan]),
+      ).track(1000, 5);
+      const settled = yield* Effect.forkChild(tracker.settle);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(settled);
+      const closing = yield* Effect.forkChild(tracker.leftovers, { startImmediately: true });
+      yield* Deferred.succeed(listed, undefined);
+      assert.deepStrictEqual(yield* Fiber.join(closing), { tracked: [], startedSince: [orphan] });
+    }),
+  );
+
+  it.effect("reads the process table once for the turns that end while a read stalls", () =>
+    Effect.gen(function* () {
+      const listed = yield* Deferred.make<void>();
+      const started = yield* Deferred.make<void>();
+      let reads = 0;
+      const descendantPoll = makeClaudeDescendantPoll(
+        Effect.gen(function* () {
+          reads++;
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(listed);
+          return [1000, 2000, 3000].flatMap((pid) => [
+            processRow(pid, 10, 0),
+            processRow(pid + 100, pid, 1),
+          ]);
+        }),
+      );
+      const first = descendantPoll.track(1000, 0);
+      const others = [2000, 3000].map((pid) => descendantPoll.track(pid, 0));
+      const settling = [yield* Effect.forkChild(first.settle)];
+      yield* Deferred.await(started);
+      for (const other of others) settling.push(yield* Effect.forkChild(other.settle));
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.joinAll(settling);
+
+      yield* Deferred.succeed(listed, undefined);
+      // Reads run one at a time, so this one follows those the ended turns still had waiting.
+      yield* first.refresh;
+      assert.deepStrictEqual(
+        [first, ...others].map((tracker) => [...tracker.tracked.keys()]),
+        [[1100], [2100], [3100]],
+      );
+      assert.strictEqual(reads, 3);
+    }),
+  );
 
   it.effect("spares LaunchServices .app bundles but still stops other marked macOS jobs", () =>
     Effect.gen(function* () {

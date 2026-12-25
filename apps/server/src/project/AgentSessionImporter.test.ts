@@ -107,6 +107,7 @@ function candidate(
       ],
     },
     worktree: null as { path: string; branch: string | null } | null,
+    homeInstanceIds: [providerInstanceId],
   } satisfies AgentSessionScanner.AgentSessionRecentThread;
 }
 
@@ -422,12 +423,37 @@ it.effect(
       );
       const deleted = candidate(CODEX_MODEL_SELECTION, "deleted");
       const ownedPi = candidate(PI_MODEL_SELECTION, "owned-pi", "pi");
+      const customApi = candidate(
+        { ...CODEX_MODEL_SELECTION, instanceId: ProviderInstanceId.make("codex-api") },
+        "custom-api",
+      );
       const owners = [
         yield* seedOwner(active),
         yield* seedOwner(archived, "archived"),
         yield* seedOwner(deleted, "deleted"),
         yield* seedOwner(ownedPi),
+        yield* seedOwner(customApi),
       ];
+      // Accounts can share a home, whose sessions the scan offers to only one of them.
+      const sharedHome = {
+        ...candidate(CODEX_MODEL_SELECTION, customApi.source.providerSessionId),
+        homeInstanceIds: [CODEX_MODEL_SELECTION.instanceId, customApi.source.providerInstanceId],
+      };
+      const replaced = {
+        ...candidate(CODEX_MODEL_SELECTION, "before-recovery"),
+        homeInstanceIds: sharedHome.homeInstanceIds,
+      };
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_run_attempts (
+          attempt_id, thread_id, run_id, attempt_ordinal, root_node_id, provider,
+          provider_instance_id, provider_thread_id, status, payload_json
+        )
+        SELECT 'attempt', thread_id, 'run', 1, 'node', provider, provider_instance_id,
+               provider_thread_id, 'completed', ${JSON.stringify({ nativeThreadId: nativeId(replaced) })}
+        FROM orchestration_v2_projection_provider_threads
+        WHERE provider_instance_id = ${customApi.source.providerInstanceId}
+      `;
       const before = yield* Effect.forEach(owners, (id) =>
         projections.getThreadRecords(id, ["providerThreads"]),
       );
@@ -445,13 +471,15 @@ it.effect(
         archived,
         deleted,
         ownedPi,
+        sharedHome,
+        replaced,
         otherInstance,
         unowned,
         unownedPi,
       ]);
 
       expect(yield* importer.run).toEqual({ importedCount: 3, skippedCount: 0 });
-      for (const source of [active, archived, deleted, ownedPi]) {
+      for (const source of [active, archived, deleted, ownedPi, sharedHome, replaced]) {
         const threadId = importId(source);
         expect(yield* Effect.option(projections.getThread(threadId))).toEqual(Option.none());
         expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual([]);

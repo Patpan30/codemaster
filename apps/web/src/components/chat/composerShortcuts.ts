@@ -9,6 +9,7 @@ const COMPOSER_SHORTCUT_KEYS = [
   "modelPicker.toggle",
   "composer.increaseEffort",
   "composer.decreaseEffort",
+  "composer.cycleAccount",
   "composer.host",
   "composer.effort",
   "composer.mode",
@@ -43,6 +44,11 @@ export function composerShortcutCommands(
     },
     "composer.decreaseEffort": ({ event }) => {
       if (!event.repeat) composerRef.current?.stepReasoningEffort(-1);
+    },
+    // The key goes through when the provider has no other account.
+    "composer.cycleAccount": ({ event }) => {
+      if (event.repeat) return;
+      return composerRef.current?.cycleAccount() ?? false;
     },
     "composer.host": openControl(composerRef, "composer.host"),
     "composer.effort": openControl(composerRef, "composer.effort"),

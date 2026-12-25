@@ -380,85 +380,41 @@ describe("resolveProviderInstanceInitials", () => {
 });
 
 describe("resolveCycleAccountTarget", () => {
-  it("never cycles between an OAuth account and a custom API provider", () => {
-    const claudeDriver = ProviderDriverKind.make("claudeAgent");
-    const oauthId = ProviderInstanceId.make("claudeAgent");
-    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
+  it("cycles through every account of a provider, custom APIs included", () => {
+    const account = (instanceId: string, type: string, enabled = true) =>
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId,
+        enabled,
+        auth: { status: "authenticated", type },
+      });
     const entries = deriveProviderInstanceEntries([
-      provider({
-        provider: claudeDriver,
-        instanceId: oauthId,
-        displayName: "Claude",
-        auth: { status: "authenticated", type: "claudeai", email: "user@example.com" },
-      }),
-      provider({
-        provider: claudeDriver,
-        instanceId: customApiId,
-        displayName: "OpenRouter",
-        auth: {
-          status: "authenticated",
-          type: "customApi",
-          label: "Custom API",
-          endpoint: "https://openrouter.ai",
-        },
-      }),
+      account("claudeAgent", "claudeai"),
+      account("claudeAgent_openrouter", "customApi"),
+      account("claudeAgent_off", "claudeai", false),
+      account("claudeAgent_work", "claudeai"),
     ]);
-
-    expect(
+    const nextAfter = (instanceId: string) =>
       resolveCycleAccountTarget({
         entries,
-        currentInstanceId: oauthId,
-        lockedProvider: claudeDriver,
-        lockedContinuationGroupKey: undefined,
-        hasMultipleSelections: false,
-      }),
-    ).toBeNull();
-
-    expect(
-      resolveCycleAccountTarget({
-        entries,
-        currentInstanceId: customApiId,
-        lockedProvider: claudeDriver,
-        lockedContinuationGroupKey: undefined,
-        hasMultipleSelections: false,
-      }),
-    ).toBeNull();
-  });
-
-  it("cycles among OAuth siblings while excluding custom API providers", () => {
-    const claudeDriver = ProviderDriverKind.make("claudeAgent");
-    const oauth1 = ProviderInstanceId.make("claudeAgent");
-    const oauth2 = ProviderInstanceId.make("claudeAgent_work");
-    const customApiId = ProviderInstanceId.make("claudeAgent_openrouter");
-    const entries = deriveProviderInstanceEntries([
-      provider({
-        provider: claudeDriver,
-        instanceId: oauth1,
-        auth: { status: "authenticated", type: "claudeai" },
-      }),
-      provider({
-        provider: claudeDriver,
-        instanceId: customApiId,
-        auth: {
-          status: "authenticated",
-          type: "customApi",
-          endpoint: "https://openrouter.ai",
+        currentInstanceId: ProviderInstanceId.make(instanceId),
+        retiredProviderInstances: {
+          [ProviderInstanceId.make("removed_api")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            customApi: true,
+          },
         },
-      }),
-      provider({
-        provider: claudeDriver,
-        instanceId: oauth2,
-        auth: { status: "authenticated", type: "claudeai" },
-      }),
-    ]);
+        lockedProvider: null,
+        lockedContinuationGroupKey: undefined,
+        hasMultipleSelections: false,
+      })?.next.instanceId;
 
-    const target = resolveCycleAccountTarget({
-      entries,
-      currentInstanceId: oauth1,
-      lockedProvider: claudeDriver,
-      lockedContinuationGroupKey: undefined,
-      hasMultipleSelections: false,
-    });
-    expect(target?.next.instanceId).toBe(oauth2);
+    expect(nextAfter("claudeAgent")).toBe("claudeAgent_openrouter");
+    expect(nextAfter("claudeAgent_openrouter")).toBe("claudeAgent_work");
+    expect(nextAfter("claudeAgent_work")).toBe("claudeAgent");
+    // Never switched to, but a chat whose account was turned off can still leave it.
+    expect(nextAfter("claudeAgent_off")).toBe("claudeAgent_work");
+    expect(nextAfter("removed_api")).toBe("claudeAgent");
+    expect(nextAfter("unknown")).toBeUndefined();
   });
 });
